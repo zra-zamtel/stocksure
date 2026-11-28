@@ -1,0 +1,72 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: stocksure-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stocksure}
+      POSTGRES_USER: ${POSTGRES_USER:-stocksure}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stocksure-dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stocksure} -d ${POSTGRES_DB:-stocksure}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: stocksure-backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      - DJANGO_DEBUG=1
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-dev-only-change-me-stocksure}
+      - DJANGO_ALLOWED_HOSTS=*
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-stocksure}:${POSTGRES_PASSWORD:-stocksure-dev}@db:5432/${POSTGRES_DB:-stocksure}
+      - PORT=8000
+      - CORS_ALLOW_ALL_ORIGINS=1
+      - EXPOSE_EMAIL_TOKEN=1
+      - EXPOSE_RESET_CODE=1
+      - ALLOW_PAYMENT_SIMULATION=1
+      - ZAMTEL_WEBHOOK_SECRET=local-demo-webhook-secret
+      - USSD_SHARED_SECRET=local-demo-ussd-secret
+      - AUTO_SEED_DEMO=${AUTO_SEED_DEMO:-0}
+    volumes:
+      - ./backend:/app
+      - backend_staticfiles:/app/staticfiles
+      - backend_media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mobile:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile
+    container_name: stocksure-mobile
+    restart: unless-stopped
+    ports:
+      - "${EXPO_PORT:-8081}:8081"
+    environment:
+      - EXPO_PUBLIC_API_URL=http://localhost:${BACKEND_PORT:-8000}
+      - CI=1
+    volumes:
+      - ./mobile:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    profiles:
+      - all
+      - mobile
+
+volumes:
+  postgres_data:
+  backend_staticfiles:
+  backend_media:

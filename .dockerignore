@@ -1,0 +1,16 @@
+.git/
+.github/
+.vscode/
+.claude/
+docs/
+*.md
+.gitignore
+.env
+.env.*
+backend/.venv/
+backend/db.sqlite3
+backend/staticfiles/
+backend/media/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
