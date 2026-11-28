@@ -1,4 +1,4 @@
-# Mobile development/web container
+# Mobile development container
 FROM node:22-alpine
 
 WORKDIR /app
@@ -18,4 +18,4 @@ EXPOSE 8081
 ENV EXPO_PUBLIC_API_URL=http://localhost:8000 \
     CI=1
 
-CMD ["npx", "expo", "start", "--web", "--port", "8081"]
+CMD ["npx", "expo", "start", "--port", "8081"]
