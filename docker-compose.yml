@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-stocksure}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stocksure-dev}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +16,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      stocksure-network:
+        aliases:
+          - db
 
   backend:
     build:
@@ -32,19 +36,22 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-stocksure}:${POSTGRES_PASSWORD:-stocksure-dev}@db:5432/${POSTGRES_DB:-stocksure}
       - PORT=8000
       - CORS_ALLOW_ALL_ORIGINS=1
-      - EXPOSE_EMAIL_TOKEN=1
-      - EXPOSE_RESET_CODE=1
+      - EXPOSE_EMAIL_TOKEN=${EXPOSE_EMAIL_TOKEN:-0}
+      - EXPOSE_RESET_CODE=${EXPOSE_RESET_CODE:-0}
       - ALLOW_PAYMENT_SIMULATION=1
       - ZAMTEL_WEBHOOK_SECRET=local-demo-webhook-secret
       - USSD_SHARED_SECRET=local-demo-ussd-secret
       - AUTO_SEED_DEMO=${AUTO_SEED_DEMO:-0}
     volumes:
       - ./backend:/app
+      - ./mobile:/mobile:ro
       - backend_staticfiles:/app/staticfiles
       - backend_media:/app/media
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - stocksure-network
 
   mobile:
     build:
@@ -65,6 +72,13 @@ services:
     profiles:
       - all
       - mobile
+    networks:
+      - stocksure-network
+
+networks:
+  stocksure-network:
+    name: stocksure-network
+    driver: bridge
 
 volumes:
   postgres_data:
