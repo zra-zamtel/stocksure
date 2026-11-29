@@ -44,6 +44,8 @@ class LedgerEntryViewSet(ShopScopedMixin, viewsets.ModelViewSet):
     def _guard_manual(self, entry):
         if entry.source == LedgerEntry.Source.SALE:
             raise Conflict("Sale entries come from recorded sales. Void the sale instead of editing it here.")
+        if entry.phone_expense_id:
+            raise Conflict("This expense came from the phone app. Change it there.")
 
     def perform_update(self, serializer):
         self._guard_manual(serializer.instance)
@@ -90,5 +92,6 @@ class LedgerEntryViewSet(ShopScopedMixin, viewsets.ModelViewSet):
             "expenses_by_category": reports.expense_breakdown(self.shop, start, end),
             "daily": reports.summary(self.shop, "daily", start, end),
             "note": "Verified = confirmed by matched payments or a balanced daily close. "
-                    "Trader-reported = typed in or not yet confirmed.",
+                    "Trader-reported = typed in or not yet confirmed. Sales from the phone app are "
+                    "shown as trader-reported; the Trading Record shows how each was confirmed.",
         })

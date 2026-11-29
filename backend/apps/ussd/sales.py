@@ -8,6 +8,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
+from apps.ledger.services import mirror_phone_sale
 from apps.sync.models import MobileMoneyTxn, Payment, Sale, SyncChange
 
 
@@ -42,6 +43,7 @@ def record_sale(shop, user, amount, method, *, provider="", reference="", at=Non
         created_at=now,
         updated_at=now,
     )
+    mirror_phone_sale(sale)
     payment_payload = {
         "id": payment.id,
         "saleId": sale.id,

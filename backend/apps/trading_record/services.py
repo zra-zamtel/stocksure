@@ -143,7 +143,9 @@ def summarise(shop: Shop, start: date, end: date, *, include_margin=False, inclu
 
     closes = list(Reconciliation.objects.filter(shop=shop, day__gte=start, day__lte=end))
     closed = [c for c in closes if c.counted_cash is not None]
-    balanced_days = {c.day for c in closed if c.counted_cash == c.expected_cash}
+    # Expected cash already has cash expenses and the owner's takings off it.
+    # Balanced means what it meant on the phone: within the close's tolerance.
+    balanced_days = {c.day for c in closed if abs(c.counted_cash - c.expected_cash) <= c.tolerance}
 
     # First time the server saw each sale, to show back-filled history.
     first_seen = dict(
