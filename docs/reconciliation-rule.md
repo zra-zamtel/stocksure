@@ -42,6 +42,31 @@ moves money into the turnover tax estimate.
 
 - `payment.mobile_money_reference` is optional at the counter.
 - `matchPayments()` returns `ambiguousSales` alongside matched and unmatched.
+- The owner settles one by picking the message that paid (`pairPayment()`),
+  which stores the pair like a matched one. A plain "yes" is not offered: it
+  would not say which message was used, and the matcher would then hand that
+  message to the other sale, showing two sales paid by one payment.
+- While a choice is open, its messages are not also listed as money with no
+  sale, so the same money cannot be recorded as a second sale.
+- An answer is saved a few seconds after it is given, or on leaving the screen,
+  and can be undone until then. Nothing is written before, so there is nothing
+  to reverse. Cancelling a sale asks first instead.
+- Unpaid sales from earlier days stay on the Money tab until the owner answers,
+  because the Tax screen counts them. They are read, not matched again, so a
+  past day's decisions stay as they are. Money from earlier days that no sale
+  claims stays the same way, and each shows how long it has been open.
+- Every answer is stored with who, when and why (`reconciliation_item`). The
+  reason decides what changes (`resolutionEffect()` in `core/money-day.ts`):
+  "customer paid" confirms or pairs the sale; "recorded twice", "staff mistake"
+  and "not a sale" cancel a sale or dismiss a message; "wrong number" dismisses
+  a message but leaves a sale; "network charge" and "something else" change
+  nothing but close the question. An answered item is no longer asked about or
+  counted as at risk on Tax. The matcher still sees its records, so money that
+  turns up later is still matched.
+- A closed day keeps the figures it was closed with. Matching still runs and
+  stores its pairs; it does not rewrite the day's record.
+- Expected cash is the change kept, plus cash sales, less cash expenses and the
+  owner's own takings. The matching rule itself is unaffected by any of this.
 - `sale.reconcile_status` uses `unresolved` for a needs-review sale, so the Tax
   screen keeps warning about it.
 - Matching stays one-to-one and deterministic. Ambiguity is judged from both
@@ -69,14 +94,15 @@ moves money into the turnover tax estimate.
 `mobile/src/core/core.test.ts` covers: reference agreement, no-reference single
 candidate, one-sided references (both directions), a typed reference breaking a tie, provider mismatch, time window, and the
 ambiguous case where two payments fit one sale. `mobile/src/db/repos.integration.test.ts`
-(IT-REC) covers the stored decisions: hand confirmation, ignored messages,
+(IT-REC) covers the stored decisions: choosing a message, hand confirmation,
+ignored messages,
 cross-midnight pairs in both directions, and release on void.
 
 ## Getting the messages in
 
 The app cannot read the shop phone's SMS inbox (not possible in Expo Go, and
 Google Play restricts the SMS permission). The owner copies the provider's
-"you have received" message and pastes it under Reconcile, "Paste a payment
+"you have received" message and pastes it on the Money tab, "Paste
 message". `core/momo-message.ts` reads the amount, reference, sender, time and
 provider; the owner checks them and types anything it could not read. The same
 reference cannot be added twice, so one payment never settles two sales.

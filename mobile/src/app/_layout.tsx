@@ -223,14 +223,30 @@ function RootNavigator() {
         <Stack.Screen name="sale/new" />
       </Stack.Protected>
 
+      <Stack.Protected redirectTo={gate} guard={signedIn && onboardingComplete && can('expense.record')}>
+        <Stack.Screen name="expense/new" />
+        <Stack.Screen name="expense/list" />
+      </Stack.Protected>
+
+      <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'expenseReview')}>
+        <Stack.Screen name="expense/review" />
+      </Stack.Protected>
+
+      <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'dayClose')}>
+        <Stack.Screen name="day/[day]" />
+      </Stack.Protected>
+
       <Stack.Protected redirectTo={gate} guard={signedIn && onboardingComplete}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="sales" />
         <Stack.Screen name="sale/[id]" />
+        {/* Owner and staff both count cash. */}
+        <Stack.Screen name="cash-count" />
       </Stack.Protected>
 
       <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'settings')}>
         <Stack.Screen name="settings" />
+        <Stack.Screen name="drawer-change" />
         <Stack.Screen name="smart-invoice" />
         <Stack.Screen name="hand-over" />
         <Stack.Screen name="ussd-pin" />

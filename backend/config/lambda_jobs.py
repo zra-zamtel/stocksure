@@ -15,8 +15,9 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
 from django.conf import settings  # noqa: E402
-from django.core.mail import send_mail  # noqa: E402
 from django.core.management import call_command  # noqa: E402
+
+from apps.accounts.emails import send_branded  # noqa: E402
 
 
 def _smtp_check(event):
@@ -24,14 +25,25 @@ def _smtp_check(event):
     if not isinstance(recipient, str) or "@" not in recipient:
         return {"ok": False, "error": 'Pass {"job": "smtp-check", "to": "you@example.com"}.'}
 
-    send_mail(
-        "StockSure SMTP check",
-        "SMTP delivery from the StockSure Lambda backend works.",
-        settings.DEFAULT_FROM_EMAIL,
-        [recipient],
-        fail_silently=False,
-    )
     console_backend = "console" in settings.EMAIL_BACKEND.lower()
+    send_branded(
+        to=recipient,
+        subject="StockSure email check",
+        preheader="This message proves the backend can send email.",
+        eyebrow="Backend check",
+        heading="Email delivery works",
+        paragraphs=[
+            "This message came from the StockSure backend.",
+            "If you can read it, confirmation codes and account notices can reach owners too.",
+        ],
+        details=[
+            ("Backend", "console (CloudWatch)" if console_backend else "SMTP"),
+            ("Host", settings.EMAIL_HOST or "not set"),
+        ],
+        note="This is an internal check. There is nothing to do.",
+        tone="success",
+        closing=None,
+    )
     return {
         "ok": True,
         "job": "smtp-check",

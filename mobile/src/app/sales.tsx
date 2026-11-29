@@ -1,5 +1,4 @@
 import { useAuth } from '@/auth/session';
-import type { AndroidSymbol } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import {
@@ -13,21 +12,13 @@ import {
   Screen,
   SectionTitle,
   StatTile,
-  type Tone,
 } from '@/components/ui';
-import type { ReconcileStatus } from '@/core/types';
 import { useDayTotals, useSales } from '@/db/hooks';
 import type { SaleSummary } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { formatDay, formatKwacha, formatTime, localDayKey } from '@/lib/format';
+import { saleStatusView } from '@/lib/sale-status';
 import { colors, spacing, themed, typeScale } from '@/theme/tokens';
-
-const statusView: Record<ReconcileStatus, { key: string; tone: Tone; icon: AndroidSymbol }> = {
-  matched: { key: 'sales.state.matched', tone: 'success', icon: 'check_circle' },
-  sale_no_payment: { key: 'sales.state.saleNoPayment', tone: 'warning', icon: 'schedule' },
-  payment_no_sale: { key: 'sales.state.paymentNoSale', tone: 'warning', icon: 'help' },
-  unresolved: { key: 'sales.state.unresolved', tone: 'neutral', icon: 'receipt_long' },
-};
 
 const METHOD_KEYS = {
   cash: 'sales.method.cash',
@@ -115,13 +106,13 @@ export default function SalesScreen() {
           </Text>
           <ListGroup>
             {group.sales.map((sale, index) => {
-              const voided = sale.status === 'void';
-              // A cash-only sale is checked by the day's cash count, not by
-              // payment messages, so "not matched yet" would mislead.
-              const cashOnly = sale.paymentMethod === 'cash' && sale.reconcileStatus === 'unresolved';
-              const status = statusView[sale.reconcileStatus as ReconcileStatus] ?? statusView.unresolved;
-              const label = voided ? t('sales.voided') : cashOnly ? t('sales.state.cash') : t(status.key);
-              const tone: Tone = voided ? 'danger' : cashOnly ? 'neutral' : status.tone;
+              const status = saleStatusView({
+                status: sale.status,
+                reconcileStatus: sale.reconcileStatus,
+                cashOnly: sale.paymentMethod === 'cash',
+              });
+              const label = t(status.key);
+              const tone = status.tone;
               const when = formatTime(sale.createdAt);
               const method = sale.paymentMethod ? t(METHOD_KEYS[sale.paymentMethod]) : null;
               const meta = [when, method, sale.recordedByName].filter(Boolean).join(' · ');
@@ -129,11 +120,11 @@ export default function SalesScreen() {
                 <ListRow
                   key={sale.id}
                   last={index === group.sales.length - 1}
-                  icon={voided ? 'block' : cashOnly ? 'payments' : status.icon}
+                  icon={status.icon}
                   iconTone={tone}
                   title={formatKwacha(sale.total)}
                   meta={meta}
-                  right={<Pill label={label} tone={tone} />}
+                  below={<Pill label={label} tone={tone} />}
                   accessibilityLabel={`${dayLabel(group.day)} ${when}, ${formatKwacha(sale.total)}, ${method ?? ''}, ${label}`}
                   onPress={() => router.push(`/sale/${sale.id}`)}
                 />

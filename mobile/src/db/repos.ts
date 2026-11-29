@@ -4,13 +4,32 @@ import {
   attributesKey,
   attributesOf,
   cleanAttributes,
-  cashVariance,
+  assertCan,
+  can,
+  cashFlow,
+  cashPaidOut,
+  cashStatus,
+  EXPENSE_CATEGORIES,
+  MAX_PRICE_NGWEE,
+  RESOLVE_REASONS,
+  resolutionEffect,
+  type CashStatus,
+  type ExpenseCategory,
+  type ExpenseStatus,
+  type PaidFrom,
+  type Provider,
+  type ReconcileItemKind,
+  type ReconcileItemStatus,
+  type ResolveReason,
+  fitsSale,
   generateInStoreBarcode,
   isValidPhone,
   localDayBounds,
   matchPayments,
   needsOverride,
   newId,
+  periodStatement,
+  type PeriodStatement,
   PROFILE_BY_ID,
   profileForShop,
   variantLabel,
@@ -40,6 +59,10 @@ import {
   type TaxRules,
   type VariantAttribute,
 } from '@/core';
+
+/** SQL fragment: nobody has answered the open item for this payment or message yet. */
+const unanswered = (column: string) =>
+  `NOT EXISTS (SELECT 1 FROM reconciliation_item ri WHERE ri.ref_id = ${column} AND ri.status <> 'open')`;
 
 /** SQL fragment: column falls in [?, ?). julianday() copes with both Z and +02:00 stamps. */
 const inRange = (column: string) =>
@@ -539,46 +562,48 @@ export async function recordSale(db: SQLiteDatabase, input: RecordSaleInput): Pr
  */
 export async function voidSale(db: SQLiteDatabase, saleId: string, reason: string): Promise<void> {
   const stamp = nowIso();
+  await db.withTransactionAsync(() => voidSaleIn(db, saleId, reason, stamp));
+}
 
-  await db.withTransactionAsync(async () => {
-    const flipped = await db.runAsync(
-      `UPDATE sale SET status = 'void', void_reason = ?, updated_at = ? WHERE id = ? AND status = 'active'`,
-      reason,
-      stamp,
-      saleId
+/** The writes of a void, for a caller that already holds a transaction. */
+async function voidSaleIn(db: SQLiteDatabase, saleId: string, reason: string, stamp: string): Promise<void> {
+  const flipped = await db.runAsync(
+    `UPDATE sale SET status = 'void', void_reason = ?, updated_at = ? WHERE id = ? AND status = 'active'`,
+    reason,
+    stamp,
+    saleId
+  );
+  if (flipped.changes === 0) {
+    const exists = await db.getFirstAsync('SELECT 1 FROM sale WHERE id = ?', saleId);
+    throw new Error(exists ? 'Sale is already void' : 'Sale not found');
+  }
+
+  const saleMovements = await db.getAllAsync<StockMovement>(
+    `SELECT id, variant_id AS variantId, quantity_change AS quantityChange, reason, note,
+            sale_id AS saleId, created_at AS createdAt, updated_at AS updatedAt
+       FROM stock_movement
+      WHERE sale_id = ? AND reason = 'sale'`,
+    saleId
+  );
+  const reversals = reversalFor(saleMovements, saleId, stamp, reason);
+
+  for (const movement of reversals) {
+    await db.runAsync(
+      `INSERT INTO stock_movement (id, variant_id, quantity_change, reason, note, sale_id, created_at, updated_at)
+       VALUES (?, ?, ?, 'void', ?, ?, ?, ?)`,
+      movement.id,
+      movement.variantId,
+      movement.quantityChange,
+      movement.note ?? null,
+      saleId,
+      movement.createdAt,
+      movement.updatedAt
     );
-    if (flipped.changes === 0) {
-      const exists = await db.getFirstAsync('SELECT 1 FROM sale WHERE id = ?', saleId);
-      throw new Error(exists ? 'Sale is already void' : 'Sale not found');
-    }
+  }
 
-    const saleMovements = await db.getAllAsync<StockMovement>(
-      `SELECT id, variant_id AS variantId, quantity_change AS quantityChange, reason, note,
-              sale_id AS saleId, created_at AS createdAt, updated_at AS updatedAt
-         FROM stock_movement
-        WHERE sale_id = ? AND reason = 'sale'`,
-      saleId
-    );
-    const reversals = reversalFor(saleMovements, saleId, stamp, reason);
-
-    for (const movement of reversals) {
-      await db.runAsync(
-        `INSERT INTO stock_movement (id, variant_id, quantity_change, reason, note, sale_id, created_at, updated_at)
-         VALUES (?, ?, ?, 'void', ?, ?, ?, ?)`,
-        movement.id,
-        movement.variantId,
-        movement.quantityChange,
-        movement.note ?? null,
-        saleId,
-        movement.createdAt,
-        movement.updatedAt
-      );
-    }
-
-    await enqueueSync(db, 'sale', saleId, 'update', {
-      sale: { id: saleId, status: 'void', voidReason: reason, updatedAt: stamp },
-      stockMovements: reversals,
-    });
+  await enqueueSync(db, 'sale', saleId, 'update', {
+    sale: { id: saleId, status: 'void', voidReason: reason, updatedAt: stamp },
+    stockMovements: reversals,
   });
 }
 
@@ -596,6 +621,8 @@ export interface ShopRecord {
   tpin?: string;
   providers: string[];
   onboardingCompleted: boolean;
+  /** Change kept in the cash drawer before any sale. */
+  cashFloat: Ngwee;
 }
 
 export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
@@ -612,10 +639,12 @@ export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
     tpin: string | null;
     providersJson: string;
     onboardingCompleted: number;
+    cashFloat: number;
   }>(
     `SELECT id, name, type, profile_id AS profileId, town, language, uses_barcodes AS usesBarcodes,
             low_stock_default AS lowStockDefault, turnover_tax_registered AS turnoverTaxRegistered,
-            tpin, providers_json AS providersJson, onboarding_completed AS onboardingCompleted
+            tpin, providers_json AS providersJson, onboarding_completed AS onboardingCompleted,
+            cash_float AS cashFloat
        FROM shop LIMIT 1`
   );
   if (!row) return null;
@@ -633,6 +662,7 @@ export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
     tpin: row.tpin ?? undefined,
     providers: JSON.parse(row.providersJson) as string[],
     onboardingCompleted: row.onboardingCompleted === 1,
+    cashFloat: row.cashFloat,
   };
 }
 
@@ -1142,6 +1172,62 @@ export async function saveMoneySettings(
       turnoverTaxRegistered: input.turnoverTaxRegistered,
       tpin,
       updatedAt: stamp,
+    });
+  });
+}
+
+/**
+ * The change the owner keeps in the cash drawer. It syncs with the shop, so a
+ * staff phone judges its cash count the same way as the owner's.
+ *
+ * A count already saved that day is checked again against the new amount: it is
+ * changed from beside the result, usually because the result looked wrong.
+ */
+export async function saveCashFloat(db: SQLiteDatabase, amount: Ngwee, day: string = todayLocal()): Promise<void> {
+  if (!Number.isInteger(amount) || amount < 0) throw new Error('Enter an amount of K0 or more');
+  const shop = await db.getFirstAsync<{ id: string }>('SELECT id FROM shop LIMIT 1');
+  if (!shop) throw new Error('Complete the shop details first');
+
+  // A closed day keeps the figures it was closed with.
+  const count = await db.getFirstAsync<{
+    id: string;
+    countedCash: number;
+    note: string | null;
+    createdAt: string;
+    countedAt: string;
+  }>(
+    `SELECT id, counted_cash AS countedCash, note, created_at AS createdAt, updated_at AS countedAt
+       FROM reconciliation WHERE day = ? AND counted_cash IS NOT NULL AND status = 'open'`,
+    day
+  );
+  let expected = 0;
+  if (count) {
+    const moves = await cashMovesFor(db, day, count.countedAt);
+    expected = cashFlow(amount, moves.cashSales, moves.cashOut, count.countedCash).expected;
+  }
+
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE shop SET cash_float = ?, updated_at = ? WHERE id = ?', amount, stamp, shop.id);
+    await enqueueSync(db, 'shop', shop.id, 'update', { id: shop.id, cashFloat: amount, updatedAt: stamp });
+    if (!count) return;
+
+    // updated_at stays the time of the count, which is what it is judged against.
+    await db.runAsync(
+      'UPDATE reconciliation SET opening_float = ?, expected_cash = ? WHERE id = ?',
+      amount,
+      expected,
+      count.id
+    );
+    await enqueueSync(db, 'reconciliation', count.id, 'update', {
+      id: count.id,
+      day,
+      openingFloat: amount,
+      countedCash: count.countedCash,
+      expectedCash: expected,
+      note: count.note ?? '',
+      createdAt: count.createdAt,
+      updatedAt: count.countedAt,
     });
   });
 }
@@ -1842,6 +1928,8 @@ export interface TaxSnapshot {
   period: TaxPeriodRef | null;
   /** Active sales in this period that the owner has not reconciled yet. */
   unresolvedSales: number;
+  /** The mobile money in those sales that is not confirmed. */
+  atRisk: Ngwee;
 }
 
 /**
@@ -1857,7 +1945,7 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
       LIMIT 1`,
     today
   );
-  if (!period) return { turnover: 0, yearToDate: 0, potBalance: 0, period: null, unresolvedSales: 0 };
+  if (!period) return { turnover: 0, yearToDate: 0, potBalance: 0, period: null, unresolvedSales: 0, atRisk: 0 };
 
   const [start] = localDayBounds(period.startsOn);
   const [, end] = localDayBounds(period.endsOn);
@@ -1867,6 +1955,7 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
     yearToDate: number;
     potBalance: number;
     unresolvedSales: number;
+    atRisk: number;
   }>(
     `SELECT
        COALESCE((SELECT SUM(total) FROM sale WHERE status = 'active' AND ${inRange('created_at')}), 0) AS turnover,
@@ -1874,16 +1963,23 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
        COALESCE((SELECT COUNT(*) FROM sale
                   WHERE status = 'active'
                     AND reconcile_status <> 'matched'
-                    -- Cash-only sales have nothing to reconcile against a message.
+                    -- Cash-only sales have nothing to reconcile against a message,
+                    -- and an answered one is no longer in question.
                     AND EXISTS (SELECT 1 FROM payment p
-                                 WHERE p.sale_id = sale.id AND p.method = 'mobile_money')
+                                 WHERE p.sale_id = sale.id AND p.method = 'mobile_money' AND ${unanswered('p.id')})
                     AND ${inRange('created_at')}), 0) AS unresolvedSales,
+       COALESCE((SELECT SUM(p.amount) FROM payment p JOIN sale s ON s.id = p.sale_id
+                  WHERE s.status = 'active' AND s.reconcile_status <> 'matched'
+                    AND p.method = 'mobile_money' AND p.confirmed_at IS NULL AND ${unanswered('p.id')}
+                    AND ${inRange('s.created_at')}), 0) AS atRisk,
        COALESCE((SELECT SUM(CASE WHEN kind = 'paid' THEN -amount ELSE amount END)
                    FROM tax_pot_entry
                   WHERE period_id = ?), 0) AS potBalance`,
     start,
     end,
     yearStart,
+    end,
+    start,
     end,
     start,
     end,
@@ -1895,6 +1991,7 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
     potBalance: row?.potBalance ?? 0,
     period,
     unresolvedSales: row?.unresolvedSales ?? 0,
+    atRisk: row?.atRisk ?? 0,
   };
 }
 
@@ -2018,59 +2115,157 @@ export async function payTaxPot(
   return { amount: balance, paidAt: stamp };
 }
 
-/** Cash at closing is upserted per day, with expected cash derived, not typed. */
+/** One record per shop per day, with the same id on every phone, so two phones' rows are one row. */
+const reconciliationId = (shopId: string | undefined, day: string) =>
+  shopId ? `rec_${shopId}_${day}` : newId('rec');
+
+const shopCash = (db: SQLiteDatabase) =>
+  db.getFirstAsync<{ id: string; cashFloat: number }>('SELECT id, cash_float AS cashFloat FROM shop LIMIT 1');
+
+/** Cash taken on that day, counting only what had been sold by `until` when given. */
+async function cashSalesFor(db: SQLiteDatabase, day: string, until?: string): Promise<Ngwee> {
+  const [start, end] = localDayBounds(day);
+  const row = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(p.amount), 0) AS total
+       FROM payment p
+       JOIN sale s ON s.id = p.sale_id
+      WHERE p.method = 'cash' AND s.status = 'active' AND ${inRange('s.created_at')}
+        ${until ? 'AND julianday(s.created_at) <= julianday(?)' : ''}`,
+    ...(until ? [start, end, until] : [start, end])
+  );
+  return row?.total ?? 0;
+}
+
+/**
+ * What moved through the drawer on that day, up to `until` when given: cash
+ * sales in; cash expenses (whatever the owner decides about them later) and the
+ * owner's own takings out. Mobile money never touches the drawer.
+ */
+async function cashMovesFor(
+  db: SQLiteDatabase,
+  day: string,
+  until?: string
+): Promise<{ cashSales: Ngwee; cashOut: Ngwee }> {
+  const [start, end] = localDayBounds(day);
+  const upTo = (column: string) => (until ? `AND julianday(${column}) <= julianday(?)` : '');
+  const range = until ? [start, end, until] : [start, end];
+  const expenses = await db.getAllAsync<{ amount: number; paidFrom: PaidFrom }>(
+    `SELECT amount, paid_from AS paidFrom FROM expense WHERE ${inRange('spent_at')} ${upTo('spent_at')}`,
+    ...range
+  );
+  const drawings = await db.getAllAsync<{ amount: number }>(
+    `SELECT amount FROM money_movement WHERE kind = 'owner_drawing' AND ${inRange('at')} ${upTo('at')}`,
+    ...range
+  );
+  return { cashSales: await cashSalesFor(db, day, until), cashOut: cashPaidOut(expenses, drawings) };
+}
+
+/** Whether cash came in or went out on that day after `since`, so a count made then is stale. */
+async function cashMovedAfter(db: SQLiteDatabase, day: string, since: string): Promise<boolean> {
+  const [start, end] = localDayBounds(day);
+  const later = (column: string) => `${inRange(column)} AND julianday(${column}) > julianday(?)`;
+  const row = await db.getFirstAsync<{ moved: number }>(
+    `SELECT (
+       EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                WHERE p.method = 'cash' AND s.status = 'active' AND ${later('s.created_at')})
+       OR EXISTS (SELECT 1 FROM expense WHERE paid_from = 'cash' AND ${later('spent_at')})
+       OR EXISTS (SELECT 1 FROM money_movement WHERE ${later('at')})
+     ) AS moved`,
+    start,
+    end,
+    since,
+    start,
+    end,
+    since,
+    start,
+    end,
+    since
+  );
+  return row?.moved === 1;
+}
+
+/** A closed day takes no new counts or money out until the owner opens it again. */
+export class DayClosedError extends Error {
+  constructor() {
+    super('This day is closed. The owner can open it again.');
+    this.name = 'DayClosedError';
+  }
+}
+
+async function assertDayOpen(db: SQLiteDatabase, day: string): Promise<void> {
+  const row = await db.getFirstAsync<{ status: string }>('SELECT status FROM reconciliation WHERE day = ?', day);
+  if (row?.status === 'closed') throw new DayClosedError();
+}
+
+/**
+ * Saves the day's cash count and queues it for the server, with expected cash
+ * derived, not typed. Staff count once and blind: their change carries no
+ * expected figure, and the server works it out. Only the owner may replace a
+ * saved count.
+ */
 export async function saveCashCount(
   db: SQLiteDatabase,
   day: string,
   countedCash: Ngwee,
   note?: string,
-  overwrite = false
+  byOwner = false,
+  countedBy?: string
 ): Promise<{ expected: Ngwee; variance: Ngwee }> {
-  const [start, end] = localDayBounds(day);
-  const cash = await db.getFirstAsync<{
-    cashSales: number;
-    openingFloat: number | null;
-    countedCash: number | null;
-  }>(
-    `SELECT
-       COALESCE((SELECT SUM(p.amount)
-                   FROM payment p
-                   JOIN sale s ON s.id = p.sale_id
-                  WHERE p.method = 'cash' AND s.status = 'active' AND ${inRange('s.created_at')}), 0) AS cashSales,
-       (SELECT opening_float FROM reconciliation WHERE day = ?) AS openingFloat,
-       (SELECT counted_cash FROM reconciliation WHERE day = ?) AS countedCash`,
-    start,
-    end,
-    day,
+  const shop = await shopCash(db);
+  const saved = await db.getFirstAsync<{ countedCash: number | null }>(
+    'SELECT counted_cash AS countedCash FROM reconciliation WHERE day = ?',
     day
   );
-
-  if (!overwrite && cash?.countedCash !== null && cash?.countedCash !== undefined) {
+  await assertDayOpen(db, day);
+  if (!byOwner && saved && saved.countedCash !== null) {
     throw new Error('A cash count for today has already been saved');
   }
 
-  const openingFloat = cash?.openingFloat ?? 0;
-  const expected = openingFloat + (cash?.cashSales ?? 0);
-  const variance = countedCash - expected;
   const stamp = nowIso();
+  const openingFloat = shop?.cashFloat ?? 0;
+  const moves = await cashMovesFor(db, day, stamp);
+  const { expected, variance } = cashFlow(openingFloat, moves.cashSales, moves.cashOut, countedCash);
+  // The server's note column holds 255 characters.
+  const kept = (note ?? '').slice(0, 255);
 
-  await db.runAsync(
-    `INSERT INTO reconciliation (id, day, opening_float, counted_cash, expected_cash, note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(day) DO UPDATE SET
-       counted_cash = excluded.counted_cash,
-       expected_cash = excluded.expected_cash,
-       note = excluded.note,
-       updated_at = excluded.updated_at`,
-    newId('rec'),
-    day,
-    openingFloat,
-    countedCash,
-    expected,
-    note ?? null,
-    stamp,
-    stamp
-  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO reconciliation (id, day, opening_float, counted_cash, expected_cash, note, counted_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(day) DO UPDATE SET
+         opening_float = excluded.opening_float,
+         counted_cash = excluded.counted_cash,
+         expected_cash = excluded.expected_cash,
+         note = excluded.note,
+         counted_by = excluded.counted_by,
+         updated_at = excluded.updated_at`,
+      reconciliationId(shop?.id, day),
+      day,
+      openingFloat,
+      countedCash,
+      expected,
+      kept || null,
+      countedBy ?? null,
+      stamp,
+      stamp
+    );
+    const row = await db.getFirstAsync<{ id: string; createdAt: string }>(
+      'SELECT id, created_at AS createdAt FROM reconciliation WHERE day = ?',
+      day
+    );
+    await enqueueSync(db, 'reconciliation', row!.id, 'update', {
+      id: row!.id,
+      day,
+      openingFloat,
+      countedCash,
+      note: kept,
+      ...(countedBy ? { countedBy } : {}),
+      // The server refuses these from a staff phone.
+      ...(byOwner ? { expectedCash: expected } : {}),
+      createdAt: row!.createdAt,
+      updatedAt: stamp,
+    });
+  });
 
   return { expected, variance };
 }
@@ -2108,6 +2303,8 @@ export interface ReconciledMatch {
 
 export interface SaleWithoutPayment {
   saleId: string;
+  /** The mobile money payment still waiting, which an answer is recorded against. */
+  paymentId: string;
   total: Ngwee;
   createdAt: string;
   provider?: string;
@@ -2124,6 +2321,8 @@ export interface PaymentWithoutSale {
 }
 
 export interface ReconcileCash {
+  /** What the owner keeps in the drawer now. */
+  drawerChange: Ngwee;
   openingFloat: Ngwee;
   expected: Ngwee;
   countedCash?: Ngwee;
@@ -2131,16 +2330,48 @@ export interface ReconcileCash {
   note?: string;
   /** When the count was last saved, for the "Saved at 17:40" confirmation. */
   countedAt?: string;
+  cashSales: Ngwee;
+  /** Cash expenses and the owner's takings. */
+  cashOut: Ngwee;
+  /** How far the count may differ and still be balanced. */
+  tolerance: Ngwee;
+  status?: CashStatus;
+  closed: boolean;
+  closedAt?: string;
+}
+
+/** A sale the matcher would not guess about, with the messages that could have paid it. */
+export interface SaleToChoose extends SaleWithoutPayment {
+  /** Oldest first. */
+  messages: PaymentWithoutSale[];
 }
 
 export interface ReconcileDayResult {
   day: string;
   matched: ReconciledMatch[];
   salesWithoutPayment: SaleWithoutPayment[];
-  /** More than one payment fits: the owner must choose. */
-  needsReview: SaleWithoutPayment[];
+  /** More than one pairing fits: the owner must choose. */
+  needsReview: SaleToChoose[];
+  /** Money no sale claims. A message still up for choosing is not listed here. */
   paymentsWithoutSale: PaymentWithoutSale[];
+  /** Mobile money sales from before this day still waiting, newest first. */
+  earlier: SaleToChoose[];
+  /** Money from before this day that no sale claims, newest first. */
+  earlierPayments: PaymentWithoutSale[];
   cash: ReconcileCash;
+  /** Cash came in or went out after the count, so it is stale. */
+  movedAfterCount: boolean;
+}
+
+/** How many things the Money tab is asking about. The tab's badge shows the same number. */
+export function openQuestionCount(day: ReconcileDayResult): number {
+  return (
+    day.salesWithoutPayment.length +
+    day.needsReview.length +
+    day.paymentsWithoutSale.length +
+    day.earlier.length +
+    day.earlierPayments.length
+  );
 }
 
 /**
@@ -2156,7 +2387,9 @@ export interface ReconcileDayResult {
 export async function reconcileDay(
   db: SQLiteDatabase,
   day: string = todayLocal(),
-  windowMinutes = 30
+  windowMinutes = 30,
+  /** With save off nothing is written, so it is safe beside another run. */
+  { save = true }: { save?: boolean } = {}
 ): Promise<ReconcileDayResult> {
   const [start, end] = localDayBounds(day);
   const marginMs = windowMinutes * 60_000;
@@ -2227,23 +2460,24 @@ export async function reconcileDay(
   const open = payments.filter((payment) => !payment.confirmedAt && !payment.matchedTxnId);
   const openTxns = txns.filter((txn) => txn.settled !== 1);
 
-  const result = matchPayments(
-    open.map((payment) => ({
-      id: payment.paymentId,
-      amount: payment.amount,
-      reference: payment.reference ?? undefined,
-      provider: payment.provider ?? undefined,
-      at: payment.createdAt,
-    })),
-    openTxns.map((txn) => ({
-      id: txn.id,
-      amount: txn.amount,
-      reference: txn.reference ?? undefined,
-      provider: txn.provider,
-      at: txn.receivedAt,
-    })),
-    windowMinutes
-  );
+  type SaleSide = Pick<(typeof payments)[number], 'paymentId' | 'saleId' | 'amount' | 'reference' | 'provider' | 'createdAt'>;
+  type MessageSide = Pick<(typeof txns)[number], 'id' | 'provider' | 'amount' | 'sender' | 'reference' | 'receivedAt'>;
+  const asSale = (payment: SaleSide) => ({
+    id: payment.paymentId,
+    amount: payment.amount,
+    reference: payment.reference ?? undefined,
+    provider: payment.provider ?? undefined,
+    at: payment.createdAt,
+  });
+  const asMessage = (txn: MessageSide) => ({
+    id: txn.id,
+    amount: txn.amount,
+    reference: txn.reference ?? undefined,
+    provider: txn.provider,
+    at: txn.receivedAt,
+  });
+
+  const result = matchPayments(open.map(asSale), openTxns.map(asMessage), windowMinutes);
 
   // matchPayments calls its first argument "sales"; here those are payment ids.
   const newPairs = new Map(result.matched.map((match) => [match.saleId, match.receivedId]));
@@ -2258,32 +2492,37 @@ export async function reconcileDay(
   const ambiguousPaymentIds = new Set(result.ambiguousSales);
   const stamp = nowIso();
 
-  const cashRow = await db.getFirstAsync<{ cashSales: number }>(
-    `SELECT COALESCE(SUM(p.amount), 0) AS cashSales
-       FROM payment p
-       JOIN sale s ON s.id = p.sale_id
-      WHERE p.method = 'cash'
-        AND s.status = 'active'
-        AND ${inRange('s.created_at')}`,
-    start,
-    end
-  );
-
+  const shop = await shopCash(db);
   const existing = await db.getFirstAsync<{
     openingFloat: number;
     countedCash: number | null;
+    expectedCash: number;
     note: string | null;
     updatedAt: string | null;
+    status: 'open' | 'closed';
+    closedAt: string | null;
+    tolerance: number;
   }>(
-    `SELECT opening_float AS openingFloat, counted_cash AS countedCash, note, updated_at AS updatedAt
+    `SELECT opening_float AS openingFloat, counted_cash AS countedCash, expected_cash AS expectedCash, note,
+            updated_at AS updatedAt, status, closed_at AS closedAt, tolerance
        FROM reconciliation WHERE day = ?`,
     day
   );
 
-  const openingFloat = existing?.openingFloat ?? 0;
+  const closed = existing?.status === 'closed';
+  const tolerance = existing?.tolerance ?? 0;
   const countedCash = existing?.countedCash ?? undefined;
-  // Expected cash comes from the same helper the UI uses, so the two cannot drift.
-  const cash = cashVariance(openingFloat, cashRow?.cashSales ?? 0, countedCash ?? 0);
+  const countedAt = countedCash === undefined ? undefined : existing?.updatedAt ?? undefined;
+  // A saved count is judged against the drawer as it was then: a later sale or
+  // a changed float must not turn it into "missing" or "extra".
+  const openingFloat = countedCash === undefined ? shop?.cashFloat ?? 0 : existing?.openingFloat ?? 0;
+  const moves = await cashMovesFor(db, day, countedAt);
+  // Expected cash comes from the same helper the UI uses, so the two cannot
+  // drift. A closed day shows the figure it was closed with.
+  const live = cashFlow(openingFloat, moves.cashSales, moves.cashOut, countedCash ?? 0, tolerance);
+  const expected = closed ? existing.expectedCash : live.expected;
+  const variance = (countedCash ?? 0) - expected;
+  const movedAfterCount = countedAt === undefined ? false : await cashMovedAfter(db, day, countedAt);
 
   const isMatched = (payment: (typeof payments)[number]) =>
     Boolean(payment.confirmedAt) || txnByPaymentId.has(payment.paymentId);
@@ -2292,10 +2531,27 @@ export async function reconcileDay(
   const salesWithoutPayment = inDayPayments.filter(
     (payment) => !isMatched(payment) && !ambiguousPaymentIds.has(payment.paymentId)
   );
-  const ambiguousSales = inDayPayments.filter((payment) => ambiguousPaymentIds.has(payment.paymentId));
-  const paymentsWithoutSale = txns.filter((txn) => txn.inDay === 1 && !matchedTxnIds.has(txn.id));
+  // Each sale to choose for, with its messages. A sale from the neighbouring day
+  // is shown when one of them arrived today, so that message can be settled here.
+  // What the owner has already answered is not asked again, and an answered
+  // sale no longer holds back the messages that could have paid it.
+  const answered = await answeredRefs(db);
+  const choices = payments
+    .filter((payment) => ambiguousPaymentIds.has(payment.paymentId) && !answered.has(payment.paymentId))
+    .map((payment) => ({
+      payment,
+      messages: openTxns
+        .filter((txn) => fitsSale(asSale(payment), asMessage(txn), windowMinutes))
+        .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime()),
+    }))
+    .filter(({ payment, messages }) => payment.inDay === 1 || messages.some((txn) => txn.inDay === 1));
+  // Offering one of these as "money with no sale" too could record a sale twice.
+  const underReview = new Set(choices.flatMap(({ messages }) => messages.map((txn) => txn.id)));
+  const paymentsWithoutSale = txns.filter(
+    (txn) => txn.inDay === 1 && !matchedTxnIds.has(txn.id) && !underReview.has(txn.id)
+  );
 
-  await db.withTransactionAsync(async () => {
+  const store = () => db.withTransactionAsync(async () => {
     for (const [paymentId, txnId] of newPairs) {
       await db.runAsync('UPDATE payment SET matched_txn_id = ?, updated_at = ? WHERE id = ?', txnId, stamp, paymentId);
       await enqueueSync(db, 'payment', paymentId, 'update', { id: paymentId, matchedTxnId: txnId, updatedAt: stamp });
@@ -2335,31 +2591,93 @@ export async function reconcileDay(
          sale_no_payment_count = excluded.sale_no_payment_count,
          payment_no_sale_count = excluded.payment_no_sale_count,
          expected_cash = excluded.expected_cash,
-         updated_at = excluded.updated_at`,
-      newId('rec'),
+         opening_float = excluded.opening_float,
+         -- Once counted, updated_at is when the count was saved.
+         updated_at = CASE WHEN reconciliation.counted_cash IS NULL
+                           THEN excluded.updated_at ELSE reconciliation.updated_at END
+       -- A closed day is left as it was closed.
+       WHERE reconciliation.status = 'open'`,
+      reconciliationId(shop?.id, day),
       day,
       matchedPayments.length,
       salesWithoutPayment.length,
       paymentsWithoutSale.length,
       openingFloat,
       countedCash ?? null,
-      cash.expected,
+      expected,
       existing?.note ?? null,
       stamp,
       stamp
     );
   });
+  if (save) await store();
 
-  const toSaleRow = (payment: (typeof payments)[number]): SaleWithoutPayment => ({
+  const toSaleRow = (payment: SaleSide): SaleWithoutPayment => ({
     saleId: payment.saleId,
+    paymentId: payment.paymentId,
     total: payment.amount,
     createdAt: payment.createdAt,
     provider: payment.provider ?? undefined,
     reference: payment.reference ?? undefined,
   });
+  const toMessageRow = (txn: MessageSide): PaymentWithoutSale => ({
+    txnId: txn.id,
+    provider: txn.provider,
+    amount: txn.amount,
+    sender: txn.sender ?? undefined,
+    reference: txn.reference ?? undefined,
+    receivedAt: txn.receivedAt,
+  });
+
+  // Earlier sales still waiting for their money, and earlier money with no
+  // sale. They are only read, never matched again here: a past day's decisions
+  // stay as they are, and this is where the owner can still answer for them.
+  const choosingToday = new Set(choices.map(({ payment }) => payment.paymentId));
+  const unpaid = (
+    await db.getAllAsync<SaleSide>(
+      `SELECT p.id AS paymentId, p.sale_id AS saleId, p.amount, p.mobile_money_reference AS reference,
+              p.provider, s.created_at AS createdAt
+         FROM payment p
+         JOIN sale s ON s.id = p.sale_id
+        WHERE p.method = 'mobile_money' AND s.status = 'active' AND s.reconcile_status <> 'matched'
+          AND p.confirmed_at IS NULL AND p.matched_txn_id IS NULL
+          AND julianday(s.created_at) < julianday(?)
+        ORDER BY julianday(s.created_at) DESC`,
+      start
+    )
+  ).filter((payment) => !choosingToday.has(payment.paymentId) && !newPairs.has(payment.paymentId));
+  const free = await db.getAllAsync<MessageSide>(
+    `SELECT id, provider, amount, sender, reference, received_at AS receivedAt
+       FROM mobile_money_txn
+      WHERE status <> 'ignored'
+        AND NOT EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                         WHERE p.matched_txn_id = mobile_money_txn.id AND s.status = 'active')
+      ORDER BY julianday(received_at)`
+  );
+
+  const earlier = unpaid
+    .filter((payment) => !answered.has(payment.paymentId))
+    .map((payment) => ({
+      ...toSaleRow(payment),
+      messages: free.filter((txn) => fitsSale(asSale(payment), asMessage(txn), windowMinutes)).map(toMessageRow),
+    }));
+  // A message offered for a sale above is not also listed on its own.
+  const offered = new Set(earlier.flatMap((sale) => sale.messages.map((message) => message.txnId)));
+  const earlierPayments = free
+    .filter(
+      (txn) =>
+        new Date(txn.receivedAt).getTime() < new Date(start).getTime() &&
+        !matchedTxnIds.has(txn.id) &&
+        !underReview.has(txn.id) &&
+        !offered.has(txn.id) &&
+        !answered.has(txn.id)
+    )
+    .reverse();
 
   return {
     day,
+    earlier,
+    earlierPayments: earlierPayments.map(toMessageRow),
     matched: matchedPayments.map((payment) => ({
       saleId: payment.saleId,
       paymentId: payment.paymentId,
@@ -2369,24 +2687,25 @@ export async function reconcileDay(
       reference: payment.reference ?? undefined,
       at: payment.createdAt,
     })),
-    salesWithoutPayment: salesWithoutPayment.map(toSaleRow),
-    needsReview: ambiguousSales.map(toSaleRow),
-    paymentsWithoutSale: paymentsWithoutSale.map((txn) => ({
-      txnId: txn.id,
-      provider: txn.provider,
-      amount: txn.amount,
-      sender: txn.sender ?? undefined,
-      reference: txn.reference ?? undefined,
-      receivedAt: txn.receivedAt,
-    })),
+    salesWithoutPayment: salesWithoutPayment.filter((row) => !answered.has(row.paymentId)).map(toSaleRow),
+    needsReview: choices.map(({ payment, messages }) => ({ ...toSaleRow(payment), messages: messages.map(toMessageRow) })),
+    paymentsWithoutSale: paymentsWithoutSale.filter((txn) => !answered.has(txn.id)).map(toMessageRow),
     cash: {
+      drawerChange: shop?.cashFloat ?? 0,
       openingFloat,
-      expected: cash.expected,
+      expected,
       countedCash,
-      variance: countedCash === undefined ? undefined : cash.variance,
+      variance: countedCash === undefined ? undefined : variance,
       note: existing?.note ?? undefined,
-      countedAt: countedCash === undefined ? undefined : existing?.updatedAt ?? undefined,
+      countedAt,
+      cashSales: moves.cashSales,
+      cashOut: moves.cashOut,
+      tolerance,
+      status: countedCash === undefined ? undefined : cashStatus(variance, tolerance),
+      closed,
+      closedAt: existing?.closedAt ?? undefined,
     },
+    movedAfterCount,
   };
 }
 
@@ -2397,36 +2716,81 @@ export async function reconcileDay(
  */
 export async function markSalePaid(db: SQLiteDatabase, saleId: string): Promise<void> {
   const stamp = nowIso();
-  await db.withTransactionAsync(async () => {
-    const open = await db.getAllAsync<{ id: string }>(
-      `SELECT id FROM payment
-        WHERE sale_id = ? AND method = 'mobile_money' AND confirmed_at IS NULL`,
-      saleId
-    );
-    if (open.length === 0) throw new Error('This sale has no mobile money payment waiting');
+  await db.withTransactionAsync(() => markSalePaidIn(db, saleId, stamp));
+}
 
-    for (const payment of open) {
-      await db.runAsync('UPDATE payment SET confirmed_at = ?, updated_at = ? WHERE id = ?', stamp, stamp, payment.id);
-      await enqueueSync(db, 'payment', payment.id, 'update', {
-        id: payment.id,
-        confirmedAt: stamp,
-        updatedAt: stamp,
-      });
-    }
-    await db.runAsync("UPDATE sale SET reconcile_status = 'matched', updated_at = ? WHERE id = ?", stamp, saleId);
-    await enqueueSync(db, 'sale', saleId, 'update', {
-      sale: { id: saleId, reconcileStatus: 'matched', updatedAt: stamp },
+async function markSalePaidIn(db: SQLiteDatabase, saleId: string, stamp: string): Promise<void> {
+  const open = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM payment
+      WHERE sale_id = ? AND method = 'mobile_money' AND confirmed_at IS NULL`,
+    saleId
+  );
+  if (open.length === 0) throw new Error('This sale has no mobile money payment waiting');
+
+  for (const payment of open) {
+    await db.runAsync('UPDATE payment SET confirmed_at = ?, updated_at = ? WHERE id = ?', stamp, stamp, payment.id);
+    await enqueueSync(db, 'payment', payment.id, 'update', {
+      id: payment.id,
+      confirmedAt: stamp,
+      updatedAt: stamp,
     });
+  }
+  await db.runAsync("UPDATE sale SET reconcile_status = 'matched', updated_at = ? WHERE id = ?", stamp, saleId);
+  await enqueueSync(db, 'sale', saleId, 'update', {
+    sale: { id: saleId, reconcileStatus: 'matched', updatedAt: stamp },
   });
+}
+
+/**
+ * The owner picks which message paid for a sale when more than one pairing
+ * fitted. It is stored like a pair the matcher made, so the message cannot
+ * settle another sale and any other message stays open.
+ */
+export async function pairPayment(db: SQLiteDatabase, paymentId: string, txnId: string): Promise<void> {
+  const stamp = nowIso();
+  await db.withTransactionAsync(() => pairPaymentIn(db, paymentId, txnId, stamp));
+}
+
+async function pairPaymentIn(db: SQLiteDatabase, paymentId: string, txnId: string, stamp: string): Promise<void> {
+  const payment = await db.getFirstAsync<{ saleId: string; amount: number }>(
+    `SELECT p.sale_id AS saleId, p.amount
+       FROM payment p
+       JOIN sale s ON s.id = p.sale_id
+      WHERE p.id = ? AND p.method = 'mobile_money' AND s.status = 'active'
+        AND p.confirmed_at IS NULL AND p.matched_txn_id IS NULL`,
+    paymentId
+  );
+  if (!payment) throw new Error('This sale has no mobile money payment waiting');
+
+  const free = await db.getFirstAsync<{ id: string }>(
+    `SELECT t.id FROM mobile_money_txn t
+      WHERE t.id = ? AND t.status <> 'ignored' AND t.amount = ?
+        AND NOT EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                         WHERE p.matched_txn_id = t.id AND s.status = 'active')`,
+    txnId,
+    payment.amount
+  );
+  if (!free) throw new Error('That message cannot pay for this sale');
+
+  await db.runAsync('UPDATE payment SET matched_txn_id = ?, updated_at = ? WHERE id = ?', txnId, stamp, paymentId);
+  await enqueueSync(db, 'payment', paymentId, 'update', { id: paymentId, matchedTxnId: txnId, updatedAt: stamp });
+  await db.runAsync("UPDATE sale SET reconcile_status = 'matched', updated_at = ? WHERE id = ?", stamp, payment.saleId);
+  await enqueueSync(db, 'sale', payment.saleId, 'update', {
+    sale: { id: payment.saleId, reconcileStatus: 'matched', updatedAt: stamp },
+  });
+  await db.runAsync("UPDATE mobile_money_txn SET status = 'matched', updated_at = ? WHERE id = ?", stamp, txnId);
+  await enqueueSync(db, 'mobile_money_txn', txnId, 'update', { id: txnId, status: 'matched', updatedAt: stamp });
 }
 
 /** A payment that was not a sale at all: dismissed, kept for the audit trail. */
 export async function ignorePayment(db: SQLiteDatabase, txnId: string): Promise<void> {
   const stamp = nowIso();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync("UPDATE mobile_money_txn SET status = 'ignored', updated_at = ? WHERE id = ?", stamp, txnId);
-    await enqueueSync(db, 'mobile_money_txn', txnId, 'update', { id: txnId, status: 'ignored', updatedAt: stamp });
-  });
+  await db.withTransactionAsync(() => ignorePaymentIn(db, txnId, stamp));
+}
+
+async function ignorePaymentIn(db: SQLiteDatabase, txnId: string, stamp: string): Promise<void> {
+  await db.runAsync("UPDATE mobile_money_txn SET status = 'ignored', updated_at = ? WHERE id = ?", stamp, txnId);
+  await enqueueSync(db, 'mobile_money_txn', txnId, 'update', { id: txnId, status: 'ignored', updatedAt: stamp });
 }
 
 /**
@@ -2629,6 +2993,805 @@ export async function addPaymentMessage(db: SQLiteDatabase, input: PaymentMessag
     await enqueueSync(db, 'mobile_money_txn', row.id, 'create', row);
   });
   return row.id;
+}
+
+// ---- Money out, the day close and answered items --------------------------
+
+/** Who is acting. Every write below checks their role before it touches a row. */
+export interface Actor {
+  id: string;
+  name: string;
+  role: Role;
+}
+
+export interface Expense {
+  id: string;
+  category: ExpenseCategory;
+  amount: Ngwee;
+  paidFrom: PaidFrom;
+  provider: Provider | null;
+  note: string | null;
+  spentAt: string;
+  status: ExpenseStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdBy: string;
+  createdByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseInput {
+  category: ExpenseCategory;
+  amount: Ngwee;
+  paidFrom: PaidFrom;
+  /** Mobile money only. */
+  provider?: Provider;
+  note?: string;
+  /** Defaults to now. */
+  spentAt?: string;
+}
+
+export interface OwnerDrawing {
+  id: string;
+  kind: 'owner_drawing';
+  amount: Ngwee;
+  note: string | null;
+  at: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const EXPENSE_COLUMNS = `e.id, e.category, e.amount, e.paid_from AS paidFrom, e.provider, e.note, e.spent_at AS spentAt,
+  e.status, e.reviewed_by AS reviewedBy, e.reviewed_at AS reviewedAt, e.created_by AS createdBy,
+  e.created_by_name AS createdByName, e.created_at AS createdAt, e.updated_at AS updatedAt`;
+
+function assertAmount(amount: Ngwee): void {
+  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_PRICE_NGWEE) {
+    throw new Error('Enter an amount above K0');
+  }
+}
+
+/** The server's note columns hold 255 characters. */
+const cleanNote = (note: string | undefined) => note?.trim().slice(0, 255) || null;
+
+/**
+ * Writes down money spent on the shop. The owner's own entry counts at once;
+ * a staff claim waits for the owner. Cash leaves the drawer either way.
+ */
+export async function createExpense(db: SQLiteDatabase, actor: Actor, input: ExpenseInput): Promise<Expense> {
+  assertCan(actor.role, 'expense.record');
+  assertAmount(input.amount);
+  if (!EXPENSE_CATEGORIES.includes(input.category)) throw new Error('Pick what the money was spent on');
+  if (input.paidFrom !== 'cash' && input.paidFrom !== 'mobile_money') throw new Error('Pick how it was paid');
+
+  const stamp = nowIso();
+  const reviewed = can(actor.role, 'expense.approve');
+  const expense: Expense = {
+    id: newId('exp'),
+    category: input.category,
+    amount: input.amount,
+    paidFrom: input.paidFrom,
+    provider: input.paidFrom === 'mobile_money' ? input.provider ?? null : null,
+    note: cleanNote(input.note),
+    spentAt: input.spentAt ?? stamp,
+    status: reviewed ? 'approved' : 'pending',
+    reviewedBy: reviewed ? actor.id : null,
+    reviewedAt: reviewed ? stamp : null,
+    createdBy: actor.id,
+    createdByName: actor.name.trim() || null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+
+  await db.withTransactionAsync(async () => {
+    await assertDayOpen(db, todayLocal(new Date(expense.spentAt)));
+    await db.runAsync(
+      `INSERT INTO expense (id, category, amount, paid_from, provider, note, spent_at, status, reviewed_by,
+         reviewed_at, created_by, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      expense.id,
+      expense.category,
+      expense.amount,
+      expense.paidFrom,
+      expense.provider,
+      expense.note,
+      expense.spentAt,
+      expense.status,
+      expense.reviewedBy,
+      expense.reviewedAt,
+      expense.createdBy,
+      expense.createdByName,
+      stamp,
+      stamp
+    );
+    await enqueueSync(db, 'expense', expense.id, 'create', expense);
+  });
+  return expense;
+}
+
+/** Newest first. Someone who cannot review sees only what they wrote down. */
+export async function listExpensesForDay(
+  db: SQLiteDatabase,
+  day: string,
+  viewer: Pick<Actor, 'id' | 'role'>
+): Promise<Expense[]> {
+  const [start, end] = localDayBounds(day);
+  const everyone = can(viewer.role, 'expense.approve');
+  return db.getAllAsync<Expense>(
+    `SELECT ${EXPENSE_COLUMNS} FROM expense e
+      WHERE ${inRange('e.spent_at')} ${everyone ? '' : 'AND e.created_by = ?'}
+      ORDER BY julianday(e.spent_at) DESC, e.id DESC`,
+    ...(everyone ? [start, end] : [start, end, viewer.id])
+  );
+}
+
+/** Claims waiting for the owner, from any day, oldest first. */
+export async function listPendingExpenses(
+  db: SQLiteDatabase,
+  viewer: Pick<Actor, 'id' | 'role'>
+): Promise<Expense[]> {
+  const everyone = can(viewer.role, 'expense.approve');
+  return db.getAllAsync<Expense>(
+    `SELECT ${EXPENSE_COLUMNS} FROM expense e
+      WHERE e.status = 'pending' ${everyone ? '' : 'AND e.created_by = ?'}
+      ORDER BY julianday(e.spent_at), e.id`,
+    ...(everyone ? [] : [viewer.id])
+  );
+}
+
+/**
+ * The owner's decision on a claim: a shop expense, or not. Either way the cash
+ * stays out of the drawer; only profit changes. It can be decided again.
+ */
+export async function reviewExpense(
+  db: SQLiteDatabase,
+  actor: Actor,
+  expenseId: string,
+  decision: 'approved' | 'rejected'
+): Promise<void> {
+  assertCan(actor.role, 'expense.approve');
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    const changed = await db.runAsync(
+      'UPDATE expense SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?',
+      decision,
+      actor.id,
+      stamp,
+      stamp,
+      expenseId
+    );
+    if (changed.changes === 0) throw new Error('That expense is no longer here');
+    const row = await db.getFirstAsync<Expense>(`SELECT ${EXPENSE_COLUMNS} FROM expense e WHERE e.id = ?`, expenseId);
+    await enqueueSync(db, 'expense', expenseId, 'update', row);
+  });
+}
+
+/** Cash the owner took from the drawer for themselves. Not a shop cost. */
+export async function createOwnerDrawing(
+  db: SQLiteDatabase,
+  actor: Actor,
+  input: { amount: Ngwee; note?: string; at?: string }
+): Promise<OwnerDrawing> {
+  // Only the owner decides what money leaves the business.
+  assertCan(actor.role, 'expense.approve');
+  assertAmount(input.amount);
+  const stamp = nowIso();
+  const drawing: OwnerDrawing = {
+    id: newId('mv'),
+    kind: 'owner_drawing',
+    amount: input.amount,
+    note: cleanNote(input.note),
+    at: input.at ?? stamp,
+    createdBy: actor.id,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await db.withTransactionAsync(async () => {
+    await assertDayOpen(db, todayLocal(new Date(drawing.at)));
+    await db.runAsync(
+      `INSERT INTO money_movement (id, kind, amount, note, at, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      drawing.id,
+      drawing.kind,
+      drawing.amount,
+      drawing.note,
+      drawing.at,
+      drawing.createdBy,
+      stamp,
+      stamp
+    );
+    await enqueueSync(db, 'money_movement', drawing.id, 'create', drawing);
+  });
+  return drawing;
+}
+
+export async function listDrawingsForDay(db: SQLiteDatabase, day: string): Promise<OwnerDrawing[]> {
+  const [start, end] = localDayBounds(day);
+  return db.getAllAsync<OwnerDrawing>(
+    `SELECT id, kind, amount, note, at, created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt
+       FROM money_movement
+      WHERE ${inRange('at')}
+      ORDER BY julianday(at) DESC, id DESC`,
+    start,
+    end
+  );
+}
+
+export interface ReconciliationItem {
+  id: string;
+  kind: ReconcileItemKind;
+  /** The payment id for a sale, the message id for a payment with no sale. */
+  refId: string;
+  /** The local day of the sale or message. */
+  day: string;
+  status: ReconcileItemStatus;
+  reason: ResolveReason | null;
+  note: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const ITEM_COLUMNS = `id, kind, ref_id AS refId, day, status, reason, note, resolved_by AS resolvedBy,
+  resolved_at AS resolvedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
+export async function listReconciliationItems(
+  db: SQLiteDatabase,
+  filter: { day?: string; status?: ReconcileItemStatus } = {}
+): Promise<ReconciliationItem[]> {
+  const where = [filter.day ? 'day = ?' : null, filter.status ? 'status = ?' : null].filter(Boolean);
+  return db.getAllAsync<ReconciliationItem>(
+    `SELECT ${ITEM_COLUMNS} FROM reconciliation_item
+      ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY day, created_at, id`,
+    ...[filter.day, filter.status].filter((value): value is string => Boolean(value))
+  );
+}
+
+/** The sale or message an item is about, and the day it belongs to. */
+async function itemTarget(
+  db: SQLiteDatabase,
+  kind: ReconcileItemKind,
+  refId: string
+): Promise<{ day: string; saleId: string } | null> {
+  const row =
+    kind === 'payment_no_sale'
+      ? await db.getFirstAsync<{ at: string; saleId: string }>(
+          `SELECT received_at AS at, '' AS saleId FROM mobile_money_txn WHERE id = ?`,
+          refId
+        )
+      : await db.getFirstAsync<{ at: string; saleId: string }>(
+          'SELECT s.created_at AS at, s.id AS saleId FROM payment p JOIN sale s ON s.id = p.sale_id WHERE p.id = ?',
+          refId
+        );
+  return row ? { day: todayLocal(new Date(row.at)), saleId: row.saleId } : null;
+}
+
+/** One row per thing, with the same id on every phone, so a second answer replaces the first. */
+async function writeItem(
+  db: SQLiteDatabase,
+  input: {
+    kind: ReconcileItemKind;
+    refId: string;
+    day: string;
+    status: ReconcileItemStatus;
+    reason: ResolveReason | null;
+    note: string | null;
+    resolvedBy: string | null;
+  },
+  stamp: string
+): Promise<void> {
+  const id = `ri_${input.refId}`;
+  const existed = await db.getFirstAsync('SELECT 1 FROM reconciliation_item WHERE id = ?', id);
+  await db.runAsync(
+    `INSERT INTO reconciliation_item (id, kind, ref_id, day, status, reason, note, resolved_by, resolved_at,
+       created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       kind = excluded.kind, day = excluded.day, status = excluded.status, reason = excluded.reason,
+       note = excluded.note, resolved_by = excluded.resolved_by, resolved_at = excluded.resolved_at,
+       updated_at = excluded.updated_at`,
+    id,
+    input.kind,
+    input.refId,
+    input.day,
+    input.status,
+    input.reason,
+    input.note,
+    input.resolvedBy,
+    input.resolvedBy ? stamp : null,
+    stamp,
+    stamp
+  );
+  const row = await db.getFirstAsync<ReconciliationItem>(
+    `SELECT ${ITEM_COLUMNS} FROM reconciliation_item WHERE id = ?`,
+    id
+  );
+  await enqueueSync(db, 'reconciliation_item', id, existed ? 'update' : 'create', row);
+}
+
+/** What a cancelled sale says about why, when the answer is what cancelled it. */
+const VOID_REASONS: Partial<Record<ResolveReason, string>> = {
+  duplicate: 'Recorded twice',
+  staff_error: 'Staff error',
+  not_a_sale: 'No payment received',
+};
+
+/**
+ * The owner answers an open item with a reason. The records behind it change as
+ * the reason says (see resolutionEffect), and who answered, when and why is
+ * kept, all in one transaction.
+ */
+export async function resolveReconciliationItem(
+  db: SQLiteDatabase,
+  actor: Actor,
+  input: {
+    kind: ReconcileItemKind;
+    refId: string;
+    reason: ResolveReason;
+    note?: string;
+    /** The message that paid, when a sale had more than one to choose from. */
+    txnId?: string;
+  }
+): Promise<void> {
+  assertCan(actor.role, 'reconcile.resolve');
+  if (!RESOLVE_REASONS.includes(input.reason)) throw new Error('Pick a reason');
+  const effect = resolutionEffect(input.kind, input.reason);
+  if (effect === 'pair' && !input.txnId) throw new Error('Pick the message that paid for this sale');
+  const stamp = nowIso();
+
+  await db.withTransactionAsync(async () => {
+    const target = await itemTarget(db, input.kind, input.refId);
+    if (!target) throw new Error('That item is no longer here');
+    if (effect === 'mark_paid') await markSalePaidIn(db, target.saleId, stamp);
+    if (effect === 'pair') await pairPaymentIn(db, input.refId, input.txnId!, stamp);
+    if (effect === 'void') await voidSaleIn(db, target.saleId, VOID_REASONS[input.reason] ?? input.reason, stamp);
+    if (effect === 'ignore') await ignorePaymentIn(db, input.refId, stamp);
+    await writeItem(
+      db,
+      {
+        kind: input.kind,
+        refId: input.refId,
+        day: target.day,
+        status: 'resolved',
+        reason: input.reason,
+        note: cleanNote(input.note),
+        resolvedBy: actor.id,
+      },
+      stamp
+    );
+  });
+}
+
+/** Cash came in or went out after the count, so the day cannot be closed on it. */
+export class RecountNeededError extends Error {
+  constructor() {
+    super('Money came in or went out after the count. Count the cash again.');
+    this.name = 'RecountNeededError';
+  }
+}
+
+export interface AcceptedItem {
+  kind: ReconcileItemKind;
+  refId: string;
+  reason: ResolveReason;
+  note?: string;
+}
+
+interface CloseRow {
+  id: string;
+  openingFloat: number;
+  countedCash: number | null;
+  expectedCash: number;
+  note: string | null;
+  countedBy: string | null;
+  status: 'open' | 'closed';
+  closedAt: string | null;
+  closedBy: string | null;
+  tolerance: number;
+  createdAt: string;
+  /** Once counted, when the count was saved. Closing leaves it alone. */
+  updatedAt: string;
+}
+
+const closeRow = (db: SQLiteDatabase, day: string) =>
+  db.getFirstAsync<CloseRow>(
+    `SELECT id, opening_float AS openingFloat, counted_cash AS countedCash, expected_cash AS expectedCash, note,
+            counted_by AS countedBy, status, closed_at AS closedAt, closed_by AS closedBy, tolerance,
+            created_at AS createdAt, updated_at AS updatedAt
+       FROM reconciliation WHERE day = ?`,
+    day
+  );
+
+async function queueClose(db: SQLiteDatabase, day: string): Promise<void> {
+  const row = (await closeRow(db, day))!;
+  await enqueueSync(db, 'reconciliation', row.id, 'update', { ...row, day, note: row.note ?? '' });
+}
+
+/**
+ * Closes the day on its cash count. The figures are fixed from here: matching
+ * may still run, but nothing rewrites them. Items given a reason are accepted
+ * as they are; the others stay in the open queue.
+ */
+export async function closeDay(
+  db: SQLiteDatabase,
+  actor: Actor,
+  day: string = todayLocal(),
+  { tolerance = 0, accept = [] }: { tolerance?: Ngwee; accept?: readonly AcceptedItem[] } = {}
+): Promise<void> {
+  assertCan(actor.role, 'reconciliation.close');
+  if (!Number.isInteger(tolerance) || tolerance < 0) throw new Error('Enter an amount of K0 or more');
+  const stamp = nowIso();
+
+  await db.withTransactionAsync(async () => {
+    const row = await closeRow(db, day);
+    if (!row || row.countedCash === null) throw new Error('Count the cash before closing the day');
+    if (row.status === 'closed') throw new DayClosedError();
+    // Only today's drawer can be counted again; a past day closes on the count it has.
+    if (day === todayLocal() && (await cashMovedAfter(db, day, row.updatedAt))) throw new RecountNeededError();
+
+    const moves = await cashMovesFor(db, day, row.updatedAt);
+    const { expected } = cashFlow(row.openingFloat, moves.cashSales, moves.cashOut, row.countedCash, tolerance);
+    await db.runAsync(
+      `UPDATE reconciliation SET status = 'closed', closed_at = ?, closed_by = ?, tolerance = ?, expected_cash = ?
+        WHERE id = ?`,
+      stamp,
+      actor.id,
+      tolerance,
+      expected,
+      row.id
+    );
+    for (const item of accept) {
+      if (!RESOLVE_REASONS.includes(item.reason)) throw new Error('Pick a reason');
+      const target = await itemTarget(db, item.kind, item.refId);
+      if (!target) throw new Error('That item is no longer here');
+      await writeItem(
+        db,
+        {
+          kind: item.kind,
+          refId: item.refId,
+          day: target.day,
+          status: 'accepted',
+          reason: item.reason,
+          note: cleanNote(item.note),
+          resolvedBy: actor.id,
+        },
+        stamp
+      );
+    }
+    await queueClose(db, day);
+  });
+}
+
+/** Opens a closed day again. Items accepted with that close are open once more. */
+export async function reopenDay(db: SQLiteDatabase, actor: Actor, day: string): Promise<void> {
+  assertCan(actor.role, 'reconciliation.close');
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    const changed = await db.runAsync(
+      `UPDATE reconciliation SET status = 'open', closed_at = NULL, closed_by = NULL
+        WHERE day = ? AND status = 'closed'`,
+      day
+    );
+    if (changed.changes === 0) throw new Error('That day is not closed');
+    for (const item of await listReconciliationItems(db, { day, status: 'accepted' })) {
+      await writeItem(db, { ...item, status: 'open', resolvedBy: null }, stamp);
+    }
+    await queueClose(db, day);
+  });
+}
+
+// ---- The open queue, the receipt and past days -----------------------------
+
+/** Something that does not add up and nobody has answered yet. */
+export interface OpenItem {
+  kind: ReconcileItemKind;
+  /** The payment id for a sale, the message id for a payment with no sale. */
+  refId: string;
+  /** The sale's id; empty for a message. */
+  saleId: string;
+  /** The local day of the sale or message. */
+  day: string;
+  at: string;
+  amount: Ngwee;
+  provider: string | null;
+}
+
+/** Items the owner has already answered, or accepted at a close. */
+async function answeredRefs(db: SQLiteDatabase): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ refId: string }>(
+    "SELECT ref_id AS refId FROM reconciliation_item WHERE status <> 'open'"
+  );
+  return new Set(rows.map((row) => row.refId));
+}
+
+/**
+ * Every open item, from any day, oldest first. It reads what matching has
+ * already stored and decides nothing, so it is safe from any screen. A message
+ * that could pay a waiting sale is shown with that sale, not on its own.
+ */
+export async function listOpenItems(db: SQLiteDatabase, windowMinutes = 30): Promise<OpenItem[]> {
+  const answered = await answeredRefs(db);
+  const sales = await db.getAllAsync<{
+    paymentId: string;
+    saleId: string;
+    amount: number;
+    provider: string | null;
+    reference: string | null;
+    at: string;
+  }>(
+    `SELECT p.id AS paymentId, p.sale_id AS saleId, p.amount, p.provider, p.mobile_money_reference AS reference,
+            s.created_at AS at
+       FROM payment p
+       JOIN sale s ON s.id = p.sale_id
+      WHERE p.method = 'mobile_money' AND s.status = 'active' AND s.reconcile_status <> 'matched'
+        AND p.confirmed_at IS NULL AND p.matched_txn_id IS NULL`
+  );
+  const messages = await db.getAllAsync<{
+    id: string;
+    amount: number;
+    provider: string;
+    reference: string | null;
+    at: string;
+  }>(
+    `SELECT id, amount, provider, reference, received_at AS at
+       FROM mobile_money_txn
+      WHERE status <> 'ignored'
+        AND NOT EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                         WHERE p.matched_txn_id = mobile_money_txn.id AND s.status = 'active')`
+  );
+
+  const claimed = new Set<string>();
+  const items: OpenItem[] = [];
+  for (const sale of sales.filter((row) => !answered.has(row.paymentId))) {
+    const candidate = {
+      id: sale.paymentId,
+      amount: sale.amount,
+      reference: sale.reference ?? undefined,
+      provider: sale.provider ?? undefined,
+      at: sale.at,
+    };
+    const fitting = messages.filter((message) =>
+      fitsSale(candidate, { ...message, reference: message.reference ?? undefined }, windowMinutes)
+    );
+    for (const message of fitting) claimed.add(message.id);
+    items.push({
+      kind: fitting.length > 0 ? 'needs_review' : 'sale_no_payment',
+      refId: sale.paymentId,
+      saleId: sale.saleId,
+      day: todayLocal(new Date(sale.at)),
+      at: sale.at,
+      amount: sale.amount,
+      provider: sale.provider,
+    });
+  }
+  for (const message of messages) {
+    if (claimed.has(message.id)) continue;
+    items.push({
+      kind: 'payment_no_sale',
+      refId: message.id,
+      saleId: '',
+      day: todayLocal(new Date(message.at)),
+      at: message.at,
+      amount: message.amount,
+      provider: message.provider,
+    });
+  }
+  return items
+    .filter((item) => !answered.has(item.refId))
+    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime() || a.refId.localeCompare(b.refId));
+}
+
+export interface AcceptedLine {
+  item: ReconciliationItem;
+  amount: Ngwee;
+  provider: string | null;
+}
+
+/** Everything on one day's close receipt. */
+export interface DayReceipt {
+  day: string;
+  closed: boolean;
+  closedAt: string | null;
+  closedByName: string | null;
+  countedByName: string | null;
+  countedAt: string | null;
+  countedCash: Ngwee | null;
+  note: string | null;
+  openingFloat: Ngwee;
+  /** Money in: what was sold that day, by how it was paid. */
+  cashSales: Ngwee;
+  mobileSales: Ngwee;
+  /** Money out: every expense and drawing of the day. */
+  expenses: Expense[];
+  drawings: OwnerDrawing[];
+  /** The drawer as counted: cash in and out up to the count. */
+  drawerSales: Ngwee;
+  drawerOut: Ngwee;
+  expected: Ngwee;
+  difference: Ngwee | null;
+  status: CashStatus | null;
+  tolerance: Ngwee;
+  accepted: AcceptedLine[];
+  stillOpen: OpenItem[];
+  /** Something was recorded after the count, so the drawer figures leave it out. */
+  changedAfter: boolean;
+}
+
+async function nameOf(db: SQLiteDatabase, id: string | null | undefined): Promise<string | null> {
+  if (!id) return null;
+  const row = await db.getFirstAsync<{ name: string }>(
+    'SELECT name FROM owner WHERE id = ? UNION ALL SELECT name FROM staff WHERE id = ? LIMIT 1',
+    id,
+    id
+  );
+  return row?.name ?? null;
+}
+
+export async function dayReceipt(db: SQLiteDatabase, day: string, viewer: Actor): Promise<DayReceipt> {
+  // The receipt shows the day's totals, which are the owner's to see.
+  assertCan(viewer.role, 'reconciliation.close');
+  const row = await closeRow(db, day);
+  const closed = row?.status === 'closed';
+  const countedCash = row?.countedCash ?? null;
+  const countedAt = row && countedCash !== null ? row.updatedAt : null;
+  const openingFloat = row && countedCash !== null ? row.openingFloat : (await shopCash(db))?.cashFloat ?? 0;
+  const tolerance = row?.tolerance ?? 0;
+
+  const [start, end] = localDayBounds(day);
+  const paid = await db.getAllAsync<{ method: PaymentInput['method']; total: number }>(
+    `SELECT p.method, SUM(p.amount) AS total
+       FROM payment p JOIN sale s ON s.id = p.sale_id
+      WHERE s.status = 'active' AND ${inRange('s.created_at')}
+      GROUP BY p.method`,
+    start,
+    end
+  );
+  const paidBy = (method: PaymentInput['method']) => paid.find((line) => line.method === method)?.total ?? 0;
+
+  const moves = await cashMovesFor(db, day, countedAt ?? undefined);
+  const live = cashFlow(openingFloat, moves.cashSales, moves.cashOut, countedCash ?? 0, tolerance);
+  const expected = closed ? row.expectedCash : live.expected;
+  const difference = countedCash === null ? null : countedCash - expected;
+  const changedAfter =
+    countedAt !== null && ((await cashMovedAfter(db, day, countedAt)) || live.expected !== expected);
+
+  const accepted: AcceptedLine[] = [];
+  for (const item of await listReconciliationItems(db, { day, status: 'accepted' })) {
+    const target = await db.getFirstAsync<{ amount: number; provider: string | null }>(
+      item.kind === 'payment_no_sale'
+        ? 'SELECT amount, provider FROM mobile_money_txn WHERE id = ?'
+        : 'SELECT amount, provider FROM payment WHERE id = ?',
+      item.refId
+    );
+    accepted.push({ item, amount: target?.amount ?? 0, provider: target?.provider ?? null });
+  }
+
+  return {
+    day,
+    closed,
+    closedAt: row?.closedAt ?? null,
+    closedByName: await nameOf(db, row?.closedBy),
+    countedByName: await nameOf(db, row?.countedBy),
+    countedAt,
+    countedCash,
+    note: row?.note ?? null,
+    openingFloat,
+    cashSales: paidBy('cash'),
+    mobileSales: paidBy('mobile_money'),
+    expenses: await listExpensesForDay(db, day, viewer),
+    drawings: await listDrawingsForDay(db, day),
+    drawerSales: moves.cashSales,
+    drawerOut: moves.cashOut,
+    expected,
+    difference,
+    status: difference === null ? null : cashStatus(difference, tolerance),
+    tolerance,
+    accepted,
+    stillOpen: (await listOpenItems(db)).filter((item) => item.day === day),
+    changedAfter,
+  };
+}
+
+export interface DayHistoryRow {
+  day: string;
+  closed: boolean;
+  /** Null while the drawer was not counted. */
+  difference: Ngwee | null;
+  status: CashStatus | null;
+  openCount: number;
+}
+
+/** Past days that had anything to them, newest first. */
+export async function listDayHistory(
+  db: SQLiteDatabase,
+  today: string = todayLocal(),
+  days = 30
+): Promise<DayHistoryRow[]> {
+  const since = addDaysIso(today, -days);
+  const [sinceAt] = localDayBounds(since);
+  const closes = await db.getAllAsync<{
+    day: string;
+    status: string;
+    countedCash: number | null;
+    expectedCash: number;
+    tolerance: number;
+  }>(
+    `SELECT day, status, counted_cash AS countedCash, expected_cash AS expectedCash, tolerance
+       FROM reconciliation WHERE day >= ? AND day < ?`,
+    since,
+    today
+  );
+  // A day with sales or spending belongs here even if Money was never opened on it.
+  const activity = await db.getAllAsync<{ at: string }>(
+    `SELECT created_at AS at FROM sale WHERE status = 'active' AND julianday(created_at) >= julianday(?)
+     UNION ALL SELECT spent_at AS at FROM expense WHERE julianday(spent_at) >= julianday(?)
+     UNION ALL SELECT at FROM money_movement WHERE julianday(at) >= julianday(?)`,
+    sinceAt,
+    sinceAt,
+    sinceAt
+  );
+  const open = await listOpenItems(db);
+  const busy = new Set([...activity.map((row) => todayLocal(new Date(row.at))), ...open.map((item) => item.day)]);
+  const byDay = new Map(closes.map((row) => [row.day, row]));
+
+  return [...new Set([...byDay.keys(), ...busy])]
+    .filter((day) => day >= since && day < today)
+    .sort((a, b) => b.localeCompare(a))
+    .map((day) => {
+      const row = byDay.get(day);
+      const difference = row && row.countedCash !== null ? row.countedCash - row.expectedCash : null;
+      return {
+        day,
+        closed: row?.status === 'closed',
+        difference,
+        status: difference === null ? null : cashStatus(difference, row!.tolerance),
+        openCount: open.filter((item) => item.day === day).length,
+      };
+    })
+    // A day the app merely looked at, with nothing on it, is left out.
+    .filter((row) => row.closed || row.difference !== null || busy.has(row.day));
+}
+
+/** Money in and out over whole local days, from `fromDay` to `toDay` inclusive. */
+export async function moneyStatement(
+  db: SQLiteDatabase,
+  viewer: Pick<Actor, 'role'>,
+  fromDay: string,
+  toDay: string
+): Promise<PeriodStatement> {
+  assertCan(viewer.role, 'money.insights');
+  const [start] = localDayBounds(fromDay);
+  const [, end] = localDayBounds(toDay);
+  const sold = await db.getFirstAsync<{ salesTotal: number; costOfGoods: number }>(
+    `SELECT
+       COALESCE((SELECT SUM(total) FROM sale WHERE status = 'active' AND ${inRange('created_at')}), 0) AS salesTotal,
+       COALESCE((SELECT SUM(l.buy_price * l.quantity) FROM sale_line l JOIN sale s ON s.id = l.sale_id
+                  WHERE s.status = 'active' AND ${inRange('s.created_at')}), 0) AS costOfGoods`,
+    start,
+    end,
+    start,
+    end
+  );
+  const expenses = await db.getAllAsync<Pick<Expense, 'category' | 'amount' | 'paidFrom' | 'status'>>(
+    `SELECT category, amount, paid_from AS paidFrom, status FROM expense WHERE ${inRange('spent_at')}`,
+    start,
+    end
+  );
+  const drawings = await db.getAllAsync<{ amount: number }>(
+    `SELECT amount FROM money_movement WHERE ${inRange('at')}`,
+    start,
+    end
+  );
+  return periodStatement({
+    salesTotal: sold?.salesTotal ?? 0,
+    costOfGoods: sold?.costOfGoods ?? 0,
+    expenses,
+    drawings,
+  });
 }
 
 // ---- Smart Invoice (simulated ZRA bridge) ----------------------------------

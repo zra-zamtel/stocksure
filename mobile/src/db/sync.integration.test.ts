@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { enqueueSync, getSmartInvoiceLink, listSmartInvoiceReceipts } from './repos';
+import {
+  closeDay,
+  createExpense,
+  createOwnerDrawing,
+  enqueueSync,
+  getSmartInvoiceLink,
+  listSmartInvoiceReceipts,
+  reopenDay,
+  resolveReconciliationItem,
+  reviewExpense,
+  saveCashCount,
+} from './repos';
 import { applyPulledChange, pullChanges, pushOutbox, rememberShopOwnerId, shopOwnerId } from './sync';
 import { count, openTestDb, type TestDb } from '@/test/sqlite';
 
@@ -457,6 +468,123 @@ describe('IT-SYNC pull and apply', () => {
       'var_1'
     );
     expect(stock?.quantity).toBe(-1);
+  });
+});
+
+describe('IT-SYNC cash counts', () => {
+  const change = (entity: string, entityId: string, payload: Record<string, unknown>) => ({
+    entity,
+    entityId,
+    operation: 'update' as const,
+    payload,
+    cursor: '1',
+    clientCreatedAt: NOW,
+  });
+
+  it("a staff phone's count replaces the owner's own row for that day", async () => {
+    // A row the owner's phone made just by opening the Money tab.
+    await db.runAsync(
+      "INSERT INTO reconciliation (id, day, created_at, updated_at) VALUES ('rec_old', '2026-11-18', ?, ?)",
+      NOW,
+      NOW
+    );
+
+    await applyPulledChange(
+      db,
+      change('reconciliation', 'rec_shop_1_2026-11-18', {
+        id: 'rec_shop_1_2026-11-18',
+        day: '2026-11-18',
+        openingFloat: 10000,
+        countedCash: 25000,
+        note: '',
+        createdAt: NOW,
+        updatedAt: NOW,
+      })
+    );
+
+    expect(await db.getAllAsync('SELECT id, opening_float, counted_cash FROM reconciliation')).toEqual([
+      { id: 'rec_shop_1_2026-11-18', opening_float: 10000, counted_cash: 25000 },
+    ]);
+  });
+
+  it('applies the drawer change to the shop and leaves it alone otherwise', async () => {
+    await applyPulledChange(
+      db,
+      change('shop', 'shop_1', { id: 'shop_1', name: 'Shop', type: 'other', town: 'Kabwe', createdAt: NOW, updatedAt: NOW })
+    );
+    await applyPulledChange(db, change('shop', 'shop_1', { id: 'shop_1', cashFloat: 10000, updatedAt: NOW }));
+    await applyPulledChange(db, change('shop', 'shop_1', { id: 'shop_1', name: 'New name', updatedAt: NOW }));
+
+    expect(await db.getFirstAsync('SELECT name, cash_float FROM shop')).toEqual({ name: 'New name', cash_float: 10000 });
+  });
+});
+
+describe('IT-SYNC money out, closes and answers', () => {
+  const owner = { id: 'owner-1', name: 'Mercy', role: 'owner' as const };
+  const staff = { id: 'staff-1', name: 'Given', role: 'staff' as const };
+  const DAY = '2026-11-17';
+
+  /** Applies everything one phone queued to another, as a pull would. */
+  async function replay(from: TestDb, to: TestDb) {
+    const queued = await from.getAllAsync<{ entity: string; entity_id: string; operation: string; payload: string }>(
+      'SELECT entity, entity_id, operation, payload FROM sync_queue ORDER BY rowid'
+    );
+    for (const row of queued) {
+      await applyPulledChange(to, {
+        entity: row.entity,
+        entityId: row.entity_id,
+        operation: row.operation as 'create' | 'update',
+        payload: JSON.parse(row.payload),
+      } as Parameters<typeof applyPulledChange>[1]);
+    }
+  }
+
+  const tables = ['expense', 'money_movement', 'reconciliation_item', 'reconciliation'] as const;
+  const dump = (target: TestDb) =>
+    Promise.all(tables.map((table) => target.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${table} ORDER BY id`)));
+
+  it('gives a second phone the same expenses, takings, answers and close', async () => {
+    const claim = await createExpense(db, staff, {
+      category: 'transport',
+      amount: 500,
+      paidFrom: 'cash',
+      spentAt: `${DAY}T11:00:00+02:00`,
+    });
+    await reviewExpense(db, owner, claim.id, 'rejected');
+    await createOwnerDrawing(db, owner, { amount: 300, at: `${DAY}T12:00:00+02:00` });
+    await db.runAsync(
+      `INSERT INTO mobile_money_txn (id, provider, amount, received_at, raw_message, created_at, updated_at)
+       VALUES ('mm_1', 'MTN', 900, ?, 'raw', ?, ?)`,
+      `${DAY}T13:00:00+02:00`,
+      NOW,
+      NOW
+    );
+    await resolveReconciliationItem(db, owner, { kind: 'payment_no_sale', refId: 'mm_1', reason: 'other' });
+    await saveCashCount(db, DAY, 0, 'counted', true, owner.id);
+    await closeDay(db, owner, DAY);
+
+    const other = await openTestDb();
+    await replay(db, other);
+    const [expenses, movements, items, closes] = await dump(db);
+    const [theirExpenses, theirMovements, theirItems, theirCloses] = await dump(other);
+    expect(theirExpenses).toEqual(expenses);
+    expect(theirMovements).toEqual(movements);
+    expect(theirItems).toEqual(items);
+    expect(theirCloses[0]).toMatchObject({
+      status: 'closed',
+      closed_by: 'owner-1',
+      counted_by: 'owner-1',
+      counted_cash: closes[0].counted_cash,
+      expected_cash: closes[0].expected_cash,
+      updated_at: closes[0].updated_at,
+    });
+
+    // Opening the day again clears who closed it on the other phone too.
+    await db.runAsync('DELETE FROM sync_queue');
+    await reopenDay(db, owner, DAY);
+    await replay(db, other);
+    expect((await dump(other))[3][0]).toMatchObject({ status: 'open', closed_at: null, closed_by: null });
+    other.close();
   });
 });
 

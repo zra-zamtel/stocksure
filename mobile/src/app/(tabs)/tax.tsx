@@ -2,11 +2,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
-import { SmartInvoicePanel } from '@/components/smart-invoice-panel';
 import { TaxJar } from '@/components/tax-jar';
-import { Button, Card, HelpTip, Icon, LoadingList, Row, Screen } from '@/components/ui';
+import { Button, Card, HelpTip, Icon, ListRow, LoadingList, Row, Screen, TextLink } from '@/components/ui';
 import { estimateTurnoverTax, potStatus } from '@/core';
-import { useTaxSnapshot } from '@/db/hooks';
+import { useSmartInvoiceLink, useTaxSnapshot } from '@/db/hooks';
 import { taxRules } from '@/data/fake';
 import { useI18n } from '@/i18n';
 import { formatDay, formatKwacha } from '@/lib/format';
@@ -16,13 +15,14 @@ import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, type
 /**
  * Tax in one sentence: how much you may owe and by when, a jar that shows how
  * much is already set aside, and one button to put more aside. How the
- * estimate was worked out (turnover, rate, Smart Invoice) waits behind
- * "How we got this". The numbers are the same estimate as before.
+ * estimate was worked out (turnover, rate) waits behind "How we got this",
+ * and Smart Invoice is one row that opens its own screen.
  */
 export default function TaxScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const { data: snapshot, initialLoading } = useTaxSnapshot();
+  const { data: smartInvoice } = useSmartInvoiceLink();
   const [howOpen, setHowOpen] = useState(false);
   // Opening this tab ticks "See your tax estimate" on the start list.
   useFocusEffect(useCallback(() => markVisited('tax'), []));
@@ -74,8 +74,11 @@ export default function TaxScreen() {
       </Card>
 
       {snapshot.unresolvedSales > 0 ? (
-        <Notice tone="warning">
-          {t('tax.unreconciled')} ({snapshot.unresolvedSales})
+        <Notice
+          tone="warning"
+          action={<TextLink accent label={t('tax.openMoney')} onPress={() => router.push('/reconcile')} />}
+        >
+          {t('tax.atRisk', { amount: formatKwacha(snapshot.atRisk), count: snapshot.unresolvedSales })}
         </Notice>
       ) : null}
 
@@ -93,18 +96,24 @@ export default function TaxScreen() {
       </Pressable>
 
       {howOpen ? (
-        <>
-          <Card>
-            <Row label={t('tax.turnover')} value={formatKwacha(estimate.turnover)} />
-            <Row label={t('tax.rate')} value={`${(estimate.rate * 100).toFixed(1)}%`} />
-            {estimate.incomeTax ? (
-              <Text style={styles.caption}>{t('tax.incomeTax', { amount: formatKwacha(estimate.threshold) })}</Text>
-            ) : null}
-            <Text style={styles.caption}>{t('tax.warning')}</Text>
-          </Card>
-          <SmartInvoicePanel compact />
-        </>
+        <Card>
+          <Row label={t('tax.turnover')} value={formatKwacha(estimate.turnover)} />
+          <Row label={t('tax.rate')} value={`${(estimate.rate * 100).toFixed(1)}%`} />
+          {estimate.incomeTax ? (
+            <Text style={styles.caption}>{t('tax.incomeTax', { amount: formatKwacha(estimate.threshold) })}</Text>
+          ) : null}
+          <Text style={styles.caption}>{t('tax.warning')}</Text>
+        </Card>
       ) : null}
+
+      {/* Setting it up has its own screen, so this page keeps one blue button. */}
+      <ListRow
+        icon="receipt_long"
+        iconTone={smartInvoice ? 'success' : 'primary'}
+        title={t('si.title')}
+        meta={t(smartInvoice ? 'si.settings.connected' : 'si.settings.connect')}
+        onPress={() => router.push('/smart-invoice')}
+      />
     </Screen>
   );
 }

@@ -141,6 +141,47 @@ class StaffSyncTests(SyncBase):
         self.assertEqual(len(second["rejected"]), 1)
         self.assertEqual(Reconciliation.objects.get(id="rec_1").counted_cash, 5000)
 
+    def phone_count(self, counted, at):
+        """Exactly what the phone queues for a staff cash count."""
+        return {
+            "id": "rec_shop_1_2026-11-18",
+            "day": "2026-11-18",
+            "openingFloat": 10000,
+            "countedCash": counted,
+            "note": "",
+            "createdAt": at,
+            "updatedAt": at,
+        }
+
+    def test_a_staff_count_gets_its_expected_cash_from_the_server(self):
+        self.push([self.change("q_sale", "sale", "sale_1", sale_payload())])  # K450 cash at NOW
+        row_id = "rec_shop_1_2026-11-18"
+        result = self.staff_push(
+            self.change("s_r1", "reconciliation", row_id, self.phone_count(55000, "2026-11-18T15:00:00Z"), "update")
+        )
+
+        self.assertEqual(result["rejected"], [])
+        row = Reconciliation.objects.get(id=row_id)
+        self.assertEqual((row.counted_cash, row.expected_cash), (55000, 55000))
+        pulled = self.client.get("/api/v1/sync/pull?cursor=0", **auth(self.owner)).json()["changes"]
+        self.assertIn(55000, [c["payload"].get("countedCash") for c in pulled if c["entity"] == "reconciliation"])
+
+    def test_a_sale_made_after_the_count_is_not_expected_in_it(self):
+        self.push([self.change("q_sale", "sale", "sale_1", sale_payload())])
+        row_id = "rec_shop_1_2026-11-18"
+        self.staff_push(
+            self.change("s_r1", "reconciliation", row_id, self.phone_count(10000, "2026-11-18T07:00:00Z"), "update")
+        )
+        self.assertEqual(Reconciliation.objects.get(id=row_id).expected_cash, 10000)
+
+    def test_the_owners_drawer_change_reaches_a_staff_phone(self):
+        response = self.push(
+            [self.change("q_float", "shop", "shop_1", {"id": "shop_1", "cashFloat": 10000, "updatedAt": NOW}, "update")]
+        )
+        self.assertEqual(response.json()["rejected"], [])
+        pulled = self.client.get("/api/v1/sync/pull?cursor=0", **auth(self.staff)).json()["changes"]
+        self.assertIn(10000, [c["payload"].get("cashFloat") for c in pulled if c["entity"] == "shop"])
+
     def test_staff_pull_hides_buy_prices_and_tax(self):
         self.push([self.change("q_sale", "sale", "sale_1", sale_payload())])
         self.push(

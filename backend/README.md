@@ -263,6 +263,9 @@ callback URL, the demo walk-through and troubleshooting are in
   `apps.smartinvoice.vsdc.SimulatedVsdc`; a certified VSDC client replaces it.
 - Email is used for nothing else except notices of important account changes:
   password changed, app PIN reset, staff added, staff PIN reset.
+  Every message is plain text plus a branded HTML part; see
+  [docs/emails.md](../docs/emails.md). Preview them all with
+  `python manage.py preview_emails --open`.
 - `POST /api/auth/refresh`, `/logout` — JWT rotation and refresh-token blacklist.
 - `POST /api/auth/device-pin` — accepts the JWT after an email login; the server
   does not store the phone PIN hash.

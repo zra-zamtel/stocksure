@@ -67,7 +67,7 @@ Every table has `id`, `created_at`, `updated_at`.
 | --- | --- |
 | `owner` | name, phone (unique), email (unique), password_hash, pin_hash |
 | `staff` | name, phone (unique), pin_hash, role (`owner` \| `staff`) |
-| `shop` | name, type (legacy: `clothes` \| `shoes` \| `general` \| `other`), profile_id, town, currency (`ZMW`), language (`en` \| `ny`), uses_barcodes (0/1), low_stock_default, turnover_tax_registered (0/1), tpin, providers_json |
+| `shop` | name, type (legacy: `clothes` \| `shoes` \| `general` \| `other`), profile_id, town, currency (`ZMW`), language (`en` \| `ny`), uses_barcodes (0/1), low_stock_default, turnover_tax_registered (0/1), tpin, providers_json, cash_float |
 | `product` | name, category, photo_uri, default_buy_price, default_sell_price, discount_json, unit, sale_warning |
 | `product_variant` | product_id, size, colour, attributes_json, barcode (unique when set), buy_price, sell_price, low_stock_level, expiry_date, batch_no |
 | `stock_movement` | variant_id, quantity_change (never 0), reason (`opening` \| `restock` \| `sale` \| `void` \| `correction`), note, sale_id |
@@ -75,7 +75,10 @@ Every table has `id`, `created_at`, `updated_at`.
 | `sale_line` | sale_id, variant_id, quantity, buy_price, list_price, discount, final_price |
 | `payment` | sale_id, method (`cash` \| `mobile_money`), provider, amount, mobile_money_reference, confirmed_at, matched_txn_id |
 | `mobile_money_txn` | provider, amount, sender, reference, received_at, raw_message, parsed (0/1) |
-| `reconciliation` | day (unique), matched_count, sale_no_payment_count, payment_no_sale_count, opening_float, counted_cash, expected_cash, note |
+| `reconciliation` | day (unique), matched_count, sale_no_payment_count, payment_no_sale_count, opening_float, counted_cash, expected_cash, note, status (`open` \| `closed`), closed_at, closed_by, counted_by, tolerance |
+| `expense` | category (`stock` \| `rent` \| `transport` \| `wages` \| `airtime` \| `other`), amount, paid_from (`cash` \| `mobile_money`), provider, note, spent_at, status (`pending` \| `approved` \| `rejected`), reviewed_by, reviewed_at, created_by, created_by_name |
+| `money_movement` | kind (`owner_drawing`), amount, note, at, created_by |
+| `reconciliation_item` | kind (`sale_no_payment` \| `payment_no_sale` \| `needs_review`), ref_id, day, status (`open` \| `resolved` \| `accepted`), reason, note, resolved_by, resolved_at |
 | `tax_period` | starts_on, ends_on, turnover, rate_used, estimated_tax, due_on, paid (0/1) |
 | `tax_pot_entry` | amount, kind (`set_aside` \| `top_up` \| `paid`), period_id, sale_id |
 | `sync_queue` | entity, entity_id, operation, payload, attempts |
@@ -104,6 +107,54 @@ Shop profile and product fields (shop profiles, slices 1 and 2):
   rows read their values from `size`/`colour`.
 - Payloads accept both camelCase (`profileId`, `saleWarning`,
   `expiryDate`, `batchNo`) and snake_case.
+
+Cash counts and the day close:
+
+- `reconciliation.id` is `rec_<shop id>_<day>`, so every phone's record for a
+  day is the same row. The phone queues it when a count is saved, and when the
+  day is closed or opened again. A staff phone sends `day`, `openingFloat`,
+  `countedCash`, `note` and `countedBy`, and the server works out
+  `expected_cash`; the owner's phone also sends `expectedCash`.
+- Expected cash is the float, plus the day's cash sales, less expenses paid in
+  cash (whatever their review) and owner drawings, all up to the count. It is
+  **signed**: more can be recorded going out than came in.
+- A close adds `status` (`closed`), `closedAt`, `closedBy`, `countedBy` and
+  `tolerance`. Opening the day again sends `status` `open` with `closedAt` and
+  `closedBy` as null. Only the owner's phone may send these.
+- `updatedAt` on a counted row is **when the count was saved**. A close does not
+  move it.
+- A closed day is enforced on the phone. The server does not refuse a late row
+  for it, so nothing sits stuck in a phone's queue; the receipt shows that
+  something arrived after the count.
+- A `shop` update may carry `cashFloat` (ngwee), the change kept in the cash
+  drawer, stored on the phone as `shop.cash_float`. The server has no column
+  for it: other phones receive it through the change log.
+
+Money out and answered items (phone schema v14):
+
+- `expense`, `money_movement` and `reconciliation_item` are sent as whole rows
+  on every change, in camelCase.
+- `createdBy`, `reviewedBy`, `closedBy`, `countedBy` and `resolvedBy` are the
+  ids the phone knows people by. `createdByName` travels with an expense because
+  a staff member's own phone and the owner's phone use different ids for them.
+- Staff may only **create** an `expense`, with status `pending`. They may not
+  change or review one, and may not send `money_movement` or
+  `reconciliation_item`.
+- A staff pull carries only that person's own expenses, and no
+  `money_movement` or `reconciliation_item`.
+- `reconciliation_item.id` is `ri_<refId>`, one row per sale payment or message,
+  so a later answer replaces the earlier one.
+- The server copies each **approved** expense into the web ledger as a manual,
+  trader-reported expense, and removes the copy if it is no longer approved.
+  Owner drawings are not copied: they are not a shop cost.
+- Each `sale` (from the app or USSD) also gets an income line in the web ledger,
+  voided when the sale is. It is trader-reported: the Trading Record is where a
+  sale's evidence is judged. Sales synced before this are copied by migration
+  `ledger/0004`.
+- The web statement is cash in and cash out: stock bought is an expense there.
+  The phone's "You kept" takes off the buy price of what was **sold** instead of
+  stock purchases, so the two figures differ.
+- Nothing here has a bank: `paidFrom` is `cash` or `mobile_money`.
 
 ## Derived, never synced
 

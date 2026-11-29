@@ -22,6 +22,7 @@ import {
   recordSale,
   restockVariant,
   saveCashCount,
+  saveCashFloat,
   saveMoneySettings,
   saveShopDetails,
   taxSnapshot,
@@ -115,10 +116,7 @@ describe('ST-02 a full trading day', () => {
     await ensureTaxPeriod(db, rules, DAY);
     const shirt = await createProduct(db, { name: 'Shirt', buyPrice: 5000, sellPrice: 8000, openingQuantity: 10, lowStockLevel: 3 });
     const cap = await createProduct(db, { name: 'Cap', buyPrice: 2000, sellPrice: 4000, openingQuantity: 2, lowStockLevel: 1 });
-    await db.runAsync(
-      "INSERT INTO reconciliation (id, day, opening_float, created_at, updated_at) VALUES ('rec_open', ?, 10000, ?, ?)",
-      DAY, at(DAY, '07:00'), at(DAY, '07:00')
-    );
+    await saveCashFloat(db, 10000);
 
     const line = (variantId: string, quantity: number, buyPrice: number, sellPrice: number, lineDiscount = 0) => ({
       variantId, quantity, buyPrice, sellPrice, lineDiscount,

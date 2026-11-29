@@ -40,6 +40,14 @@ class LedgerEntry(TimeStampedModel):
     sale = models.OneToOneField(
         "sales.Sale", null=True, blank=True, on_delete=models.CASCADE, related_name="ledger_entry"
     )
+    # Set on the income line for a sale in the phone app's store.
+    phone_sale = models.OneToOneField(
+        "sync.Sale", null=True, blank=True, on_delete=models.CASCADE, related_name="ledger_entry"
+    )
+    # Set on the copy of an approved expense written down in the phone app.
+    phone_expense = models.OneToOneField(
+        "sync.Expense", null=True, blank=True, on_delete=models.CASCADE, related_name="ledger_entry"
+    )
     is_void = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

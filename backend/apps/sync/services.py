@@ -1,22 +1,26 @@
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from apps.accounts.models import User
+from apps.accounts.models import StaffProfile, User
+from apps.ledger.services import mirror_phone_expense, mirror_phone_sale
 from apps.shops.models import Membership
 from apps.shops.selling import OWNER_SALE_REFUSED, owner_may_record_sale
 
 from .models import (
+    Expense,
     MobileMoneyTxn,
+    MoneyMovement,
     Payment,
     Product,
     ProductVariant,
     Reconciliation,
+    ReconciliationItem,
     Sale,
     SaleLine,
     Shop,
@@ -161,13 +165,20 @@ def is_owner(user: User, shop: Shop) -> bool:
 # ---- staff rules -------------------------------------------------------------
 #
 # The same matrix as mobile/src/core/permissions.ts. A staff member records
-# sales and counts cash; everything else is the owner's. The phone's automatic
+# sales, counts cash and writes down money they spent; everything else is the
+# owner's. The phone's automatic
 # matcher also runs on a staff phone, so its outputs (a stored match pair, a
 # sale's reconcile status, a message's matched/unmatched status) are allowed,
 # but a human decision (money arrived, not a sale, void) is not.
 
 OWNER_ONLY = "Only the shop owner can make this change."
-STAFF_HIDDEN_ENTITIES = {"tax_period", "tax_pot_entry", "reconciliation"}
+STAFF_HIDDEN_ENTITIES = {
+    "tax_period",
+    "tax_pot_entry",
+    "reconciliation",
+    "money_movement",
+    "reconciliation_item",
+}
 _META = {"id", "createdAt", "created_at", "updatedAt", "updated_at", "shopId", "shop_id"}
 
 
@@ -221,16 +232,41 @@ def check_staff_change(entity: str, operation: str, payload: dict, entity_id: st
         row = Reconciliation.objects.filter(id=_get(payload, "id", default=entity_id), shop=shop).first()
         if row is not None and row.counted_cash is not None:
             raise SyncError("A cash count is already saved for this day. Ask the owner to change it.")
-        _only_keys(payload, {"day", "countedCash", "counted_cash", "note", "openingFloat", "opening_float"})
+        _only_keys(
+            payload,
+            {"day", "countedCash", "counted_cash", "note", "openingFloat", "opening_float",
+             "countedBy", "counted_by"},
+        )
+        return
+
+    if entity == "expense":
+        # A new claim only: staff never change one, and never decide it.
+        if operation != "create" or Expense.objects.filter(id=_get(payload, "id", default=entity_id)).exists():
+            raise SyncError(OWNER_ONLY)
+        if _get(payload, "status", default=Expense.Status.PENDING) != Expense.Status.PENDING:
+            raise SyncError(OWNER_ONLY)
+        if _get(payload, "reviewedBy", "reviewed_by", "reviewedAt", "reviewed_at"):
+            raise SyncError(OWNER_ONLY)
         return
 
     raise SyncError(OWNER_ONLY)
 
 
-def staff_payload(entity: str, payload: dict) -> dict | None:
+def phone_ids(user: User) -> set[str]:
+    """The ids a phone may have recorded this person under: the server's (their
+    own phone) or the one a phone made when they were added."""
+    ids = {str(user.id), user.client_id}
+    ids.update(StaffProfile.objects.filter(user=user).values_list("client_id", flat=True))
+    return {value for value in ids if value}
+
+
+def staff_payload(entity: str, payload: dict, own_ids: set[str] = frozenset()) -> dict | None:
     """What a staff phone may receive. None means the row is not sent at all."""
     if entity in STAFF_HIDDEN_ENTITIES:
         return None
+    # Staff see only what they wrote down themselves.
+    if entity == "expense":
+        return payload if str(_get(payload, "createdBy", "created_by", default="")) in own_ids else None
     hidden = {
         "product": {"defaultBuyPrice", "default_buy_price"},
         "product_variant": {"buyPrice", "buy_price"},
@@ -333,7 +369,9 @@ def adopt_placeholder(placeholder: Shop, shop: Shop) -> None:
     """Move everything written to the registration placeholder onto the phone's
     shop, re-key tax periods to the phone's id scheme, and re-point the pull log,
     then remove the empty placeholder."""
-    for model in (Product, ProductVariant, StockMovement, Sale, Payment, MobileMoneyTxn, Reconciliation):
+    moved = (Product, ProductVariant, StockMovement, Sale, Payment, MobileMoneyTxn, Reconciliation,
+             Expense, MoneyMovement, ReconciliationItem)
+    for model in moved:
         model.objects.filter(shop=placeholder).update(shop=shop)
 
     for period in list(TaxPeriod.objects.filter(shop=placeholder)):
@@ -678,6 +716,7 @@ def upsert_sale(payload: dict, shop: Shop, entity_id: str, user: User, *, owner:
         insert_movement({**movement, "saleId": sale.id}, shop)
 
     sale.refresh_from_db()
+    mirror_phone_sale(sale)
     return sale
 
 
@@ -795,14 +834,66 @@ def upsert_reconciliation(payload: dict, shop: Shop, *, partial=False) -> Reconc
         value = _get(payload, "countedCash", "counted_cash")
         row.counted_cash = None if value is None else _int(payload, "countedCash", "counted_cash", minimum=0)
     if not partial or "expectedCash" in payload or "expected_cash" in payload:
-        row.expected_cash = _int(
-            payload, "expectedCash", "expected_cash", default=0, minimum=0
-        )
+        # Signed: more cash can be recorded going out than came in.
+        row.expected_cash = _int(payload, "expectedCash", "expected_cash", default=0)
     if "note" in payload:
         row.note = _text(payload, "note", default="", max_length=255)
+    # The close. A reopened day sends closedAt and closedBy as null.
+    if "status" in payload:
+        row.status = _choice(payload, "status", choices=Reconciliation.Status.values)
+    if "closedAt" in payload or "closed_at" in payload:
+        row.closed_at = _optional_timestamp(payload, "closedAt", "closed_at")
+    if "closedBy" in payload or "closed_by" in payload:
+        row.closed_by = _text(payload, "closedBy", "closed_by", default="", max_length=64)
+    if "countedBy" in payload or "counted_by" in payload:
+        row.counted_by = _text(payload, "countedBy", "counted_by", default="", max_length=64)
+    if "tolerance" in payload:
+        row.tolerance = _int(payload, "tolerance", default=0, minimum=0)
     row.updated_at = ids["updated_at"]
+    # A staff phone counts blind and sends no expected figure: work it out here.
+    sent_count = {"countedCash", "counted_cash"} & payload.keys()
+    if sent_count and not {"expectedCash", "expected_cash"} & payload.keys():
+        row.expected_cash = expected_cash_for(shop, row.day, row.opening_float, row.updated_at)
     row.save()
     return row
+
+
+def _day_start(day: date) -> datetime:
+    return timezone.make_aware(datetime.combine(day, time.min))
+
+
+def cash_paid_out(shops, day: date, until: datetime | None = None) -> int:
+    """Ngwee that left the drawer that day: expenses paid in cash, whatever the
+    owner decided about them, and the owner's own takings. Mobile money never
+    touches the drawer."""
+    start = _day_start(day)
+    end = start + timedelta(days=1)
+    expenses = Expense.objects.filter(
+        shop__in=shops, paid_from=Expense.PaidFrom.CASH, spent_at__gte=start, spent_at__lt=end
+    )
+    drawings = MoneyMovement.objects.filter(
+        shop__in=shops, kind=MoneyMovement.Kind.OWNER_DRAWING, at__gte=start, at__lt=end
+    )
+    if until is not None:
+        expenses = expenses.filter(spent_at__lte=until)
+        drawings = drawings.filter(at__lte=until)
+    return sum(rows.aggregate(total=Sum("amount"))["total"] or 0 for rows in (expenses, drawings))
+
+
+def expected_cash_for(shop: Shop, day: date, opening_float: int, until: datetime) -> int:
+    """What the drawer should have held when it was counted: the float plus the
+    day's cash sales, less cash paid out, up to then. The same rule as
+    reconcileDay on the phone."""
+    start = _day_start(day)
+    sold = Payment.objects.filter(
+        shop=shop,
+        method=Payment.Method.CASH,
+        sale__status=Sale.Status.ACTIVE,
+        sale__created_at__gte=start,
+        sale__created_at__lt=start + timedelta(days=1),
+        sale__created_at__lte=until,
+    ).aggregate(total=Sum("amount"))["total"]
+    return opening_float + (sold or 0) - cash_paid_out([shop], day, until)
 
 
 def upsert_tax_period(payload: dict, shop: Shop, *, partial=False) -> TaxPeriod:
@@ -873,6 +964,101 @@ def upsert_tax_pot_entry(payload: dict, shop: Shop) -> TaxPotEntry:
     if "saleId" in payload or "sale_id" in payload:
         row.sale_id = _text(payload, "saleId", "sale_id", default="", max_length=64)
     row.updated_at = ids["updated_at"]
+    row.save()
+    return row
+
+
+def _optional_timestamp(payload, *keys) -> datetime | None:
+    return None if _get(payload, *keys) in (None, "") else _timestamp(payload, *keys)
+
+
+def _phone_row(model, payload: dict, shop: Shop, what: str):
+    """The stored row for this id, or a new one. Refuses another shop's row."""
+    ids = _record(payload)
+    row = model.objects.filter(id=ids["id"]).first()
+    if row and row.shop_id != shop.id:
+        raise SyncError(f"That {what} belongs to another shop.")
+    created = row is None
+    if created:
+        row = model(id=ids["id"], shop=shop, created_at=ids["created_at"])
+    row.updated_at = ids["updated_at"]
+    return row, created
+
+
+def _sent(payload: dict, created: bool):
+    """A new row needs every field; an update only changes what it carries."""
+    return lambda *keys: created or any(key in payload for key in keys)
+
+
+def upsert_expense(payload: dict, shop: Shop) -> Expense:
+    row, created = _phone_row(Expense, payload, shop, "expense")
+    sent = _sent(payload, created)
+    if sent("category"):
+        row.category = _choice(payload, "category", choices=Expense.Category.values)
+    if sent("amount"):
+        row.amount = _int(payload, "amount", required=True, minimum=1)
+    if sent("paidFrom", "paid_from"):
+        row.paid_from = _choice(payload, "paidFrom", "paid_from", choices=Expense.PaidFrom.values)
+    if sent("provider"):
+        row.provider = _choice(payload, "provider", choices=Payment.Provider.values, required=False)
+    if sent("note"):
+        row.note = _text(payload, "note", default="", max_length=255)
+    if sent("spentAt", "spent_at"):
+        row.spent_at = _timestamp(payload, "spentAt", "spent_at", default=row.created_at)
+    if sent("status"):
+        row.status = (
+            _choice(payload, "status", choices=Expense.Status.values, required=False)
+            or Expense.Status.PENDING
+        )
+    if sent("reviewedBy", "reviewed_by"):
+        row.reviewed_by = _text(payload, "reviewedBy", "reviewed_by", default="", max_length=64)
+    if sent("reviewedAt", "reviewed_at"):
+        row.reviewed_at = _optional_timestamp(payload, "reviewedAt", "reviewed_at")
+    if sent("createdBy", "created_by"):
+        row.created_by = _text(payload, "createdBy", "created_by", required=True, max_length=64)
+    if sent("createdByName", "created_by_name"):
+        row.created_by_name = _text(payload, "createdByName", "created_by_name", default="", max_length=150)
+    row.save()
+    mirror_phone_expense(row)
+    return row
+
+
+def upsert_money_movement(payload: dict, shop: Shop) -> MoneyMovement:
+    row, created = _phone_row(MoneyMovement, payload, shop, "money record")
+    sent = _sent(payload, created)
+    if sent("kind"):
+        row.kind = _choice(payload, "kind", choices=MoneyMovement.Kind.values)
+    if sent("amount"):
+        row.amount = _int(payload, "amount", required=True, minimum=1)
+    if sent("note"):
+        row.note = _text(payload, "note", default="", max_length=255)
+    if sent("at"):
+        row.at = _timestamp(payload, "at", default=row.created_at)
+    if sent("createdBy", "created_by"):
+        row.created_by = _text(payload, "createdBy", "created_by", required=True, max_length=64)
+    row.save()
+    return row
+
+
+def upsert_reconciliation_item(payload: dict, shop: Shop) -> ReconciliationItem:
+    row, created = _phone_row(ReconciliationItem, payload, shop, "answer")
+    sent = _sent(payload, created)
+    if sent("kind"):
+        row.kind = _choice(payload, "kind", choices=ReconciliationItem.Kind.values)
+    if sent("refId", "ref_id"):
+        row.ref_id = _text(payload, "refId", "ref_id", required=True, max_length=64)
+    if sent("day"):
+        row.day = _date(payload, "day", required=True)
+    if sent("status"):
+        row.status = _choice(payload, "status", choices=ReconciliationItem.Status.values)
+    if sent("reason"):
+        row.reason = _choice(payload, "reason", choices=ReconciliationItem.Reason.values, required=False)
+    if sent("note"):
+        row.note = _text(payload, "note", default="", max_length=255)
+    if sent("resolvedBy", "resolved_by"):
+        row.resolved_by = _text(payload, "resolvedBy", "resolved_by", default="", max_length=64)
+    if sent("resolvedAt", "resolved_at"):
+        row.resolved_at = _optional_timestamp(payload, "resolvedAt", "resolved_at")
     row.save()
     return row
 
@@ -952,6 +1138,12 @@ def apply_change(change: dict, user: User, queue_id: str = "", shop_id: str | No
                 upsert_tax_period(payload, shop, partial=operation == "update")
             elif entity == "tax_pot_entry":
                 upsert_tax_pot_entry(payload, shop)
+            elif entity == "expense":
+                upsert_expense(payload, shop)
+            elif entity == "money_movement":
+                upsert_money_movement(payload, shop)
+            elif entity == "reconciliation_item":
+                upsert_reconciliation_item(payload, shop)
             else:
                 raise SyncError(f"Unknown entity '{entity}'.")
 
@@ -983,10 +1175,11 @@ def pull_changes(user: User, cursor: int, limit: int, shop_id: str | None = None
     if shop_id:
         qs = qs.filter(shop_id=shop_id)
     rows = list(qs.order_by("id")[:limit])
+    own_ids = phone_ids(user)
     changes = []
     for row in rows:
         # The cursor still advances past rows a staff phone may not see.
-        payload = row.payload if is_owner(user, row.shop) else staff_payload(row.entity, row.payload)
+        payload = row.payload if is_owner(user, row.shop) else staff_payload(row.entity, row.payload, own_ids)
         if payload is None:
             continue
         changes.append(

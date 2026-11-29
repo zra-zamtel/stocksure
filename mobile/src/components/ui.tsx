@@ -34,6 +34,8 @@ import { colors, currentScheme, elevation, fonts, iconSize, radii, spacing, them
 
 type ScreenProps = {
   title?: string;
+  /** A small line above the title, such as a greeting over a name. */
+  eyebrow?: string;
   subtitle?: string;
   children: ReactNode;
   scroll?: boolean;
@@ -121,7 +123,7 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
-export function Screen({ title, subtitle, children, scroll = true, footer, action, back = false, offBar = false }: ScreenProps) {
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -161,7 +163,14 @@ export function Screen({ title, subtitle, children, scroll = true, footer, actio
       ) : null}
       {title || action ? (
         <View style={styles.titleRow}>
-          {title ? <Text style={styles.screenTitle}>{title}</Text> : <View />}
+          {title ? (
+            <View style={styles.titleText}>
+              {eyebrow ? <Text style={styles.screenEyebrow}>{eyebrow}</Text> : null}
+              <Text style={styles.screenTitle}>{title}</Text>
+            </View>
+          ) : (
+            <View />
+          )}
           {action}
         </View>
       ) : null}
@@ -412,16 +421,17 @@ export function StatTile({
 }
 
 /**
- * A list line: an optional icon badge, a title and a muted line, something on
- * the right (an amount, a pill), and a chevron when it opens somewhere. Rows
- * sit inside a ListGroup, which draws one card with hairlines between them.
+ * A list line: an optional icon badge, a title, a muted line and anything below
+ * them (such as a pill), and a chevron when it opens somewhere. There is no
+ * slot on the right on purpose: it squeezed the title and cut amounts short.
+ * Rows sit inside a ListGroup, which draws one card with hairlines between them.
  */
 export function ListRow({
   title,
   meta,
   icon,
   iconTone,
-  right,
+  below,
   onPress,
   accessibilityLabel,
   last,
@@ -430,7 +440,8 @@ export function ListRow({
   meta?: string | null;
   icon?: AndroidSymbol;
   iconTone?: Tone;
-  right?: ReactNode;
+  /** Shown under the text, such as a status pill: beside it, it cut amounts short. */
+  below?: ReactNode;
   onPress?: () => void;
   accessibilityLabel?: string;
   last?: boolean;
@@ -447,8 +458,8 @@ export function ListRow({
             {meta}
           </Text>
         ) : null}
+        {below}
       </View>
-      {right ? <View style={styles.listRight}>{right}</View> : null}
       {onPress ? <Icon name="chevron_right" size={iconSize.md} color={colors.textMuted} /> : null}
     </>
   );
@@ -743,12 +754,15 @@ export function Choice({
   onPress,
   icon,
   kind = 'radio',
+  fit = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   /** A symbol on the left; the row then reads left-aligned like a list option. */
   icon?: AndroidSymbol;
+  /** For a chip only as wide as its label: keeps room so the tick never covers it. */
+  fit?: boolean;
   /** 'checkbox' for an on/off option that does not exclude its siblings. */
   kind?: 'radio' | 'checkbox';
 }) {
@@ -760,6 +774,7 @@ export function Choice({
       android_ripple={{ color: colors.ripple }}
       style={({ pressed }) => [
         styles.choice,
+        fit && styles.choiceFit,
         icon && styles.choiceWithIcon,
         selected && styles.choiceSelected,
         pressed && styles.cardPressed,
@@ -994,13 +1009,14 @@ const styles = themed(() => StyleSheet.create({
     borderColor: colors.border,
   },
   iconButtonPressed: { backgroundColor: colors.surfaceAlt },
+  titleText: { flexShrink: 1 },
+  screenEyebrow: { fontSize: typeScale.body, color: colors.textMuted },
   screenTitle: {
     fontFamily: fonts.display,
     fontSize: typeScale.display,
     lineHeight: typeScale.display + 6,
     letterSpacing: -0.4,
     color: colors.text,
-    flexShrink: 1,
   },
   sectionRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm, gap: spacing.md },
   sectionTitleFlex: { flex: 1, marginTop: 0 },
@@ -1045,7 +1061,6 @@ const styles = themed(() => StyleSheet.create({
   listText: { flex: 1, gap: 2 },
   listTitle: { fontSize: typeScale.body, fontWeight: '700', color: colors.text },
   listMeta: { fontSize: typeScale.label, color: colors.textMuted },
-  listRight: { alignItems: 'flex-end', gap: spacing.xs },
   screenSubtitle: { fontSize: typeScale.body, color: colors.textMuted, marginTop: -spacing.sm },
   sectionTitle: {
     fontSize: typeScale.label,
@@ -1179,6 +1194,9 @@ const styles = themed(() => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // The tick sits spacing.lg from the right edge and is 20 wide. Both sides get
+  // the room, so the label stays centred and selecting does not move the chips.
+  choiceFit: { paddingHorizontal: spacing.lg + 20 + spacing.xs },
   choiceWithIcon: {
     flexDirection: 'row',
     justifyContent: 'flex-start',

@@ -323,4 +323,71 @@ export const migrations: string[] = [
   `
   ALTER TABLE product_variant ADD COLUMN attributes_json TEXT;
   `,
+
+  // v13 - the change the owner keeps in the cash drawer, set in Settings. The
+  // day's cash count adds it to the cash sales.
+  `
+  ALTER TABLE shop ADD COLUMN cash_float INTEGER NOT NULL DEFAULT 0;
+  `,
+
+  // v14 - money out and the day close. Expenses are paid in cash or by mobile
+  // money (there is no bank). The owner's own takings are kept apart, because
+  // they leave the drawer without being a shop cost. A day can be closed, and
+  // what the owner decided about each unmatched item is kept with who and when.
+  // created_by_name is stored because a staff phone knows a person by the
+  // server's id and the owner's phone by its own, so a join alone can fail.
+  `
+  CREATE TABLE expense (
+    id TEXT PRIMARY KEY NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('stock', 'rent', 'transport', 'wages', 'airtime', 'other')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    paid_from TEXT NOT NULL CHECK (paid_from IN ('cash', 'mobile_money')),
+    provider TEXT CHECK (provider IN ('MTN', 'Airtel', 'Zamtel')),
+    note TEXT,
+    spent_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    reviewed_by TEXT,
+    reviewed_at TEXT,
+    created_by TEXT NOT NULL,
+    created_by_name TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_expense_spent ON expense (spent_at);
+  CREATE INDEX idx_expense_status ON expense (status);
+
+  CREATE TABLE money_movement (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('owner_drawing')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    note TEXT,
+    at TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_money_movement_at ON money_movement (at);
+
+  ALTER TABLE reconciliation ADD COLUMN status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'closed'));
+  ALTER TABLE reconciliation ADD COLUMN closed_at TEXT;
+  ALTER TABLE reconciliation ADD COLUMN closed_by TEXT;
+  ALTER TABLE reconciliation ADD COLUMN counted_by TEXT;
+  ALTER TABLE reconciliation ADD COLUMN tolerance INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE reconciliation_item (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('sale_no_payment', 'payment_no_sale', 'needs_review')),
+    ref_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'accepted')),
+    reason TEXT,
+    note TEXT,
+    resolved_by TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_reconciliation_item_day ON reconciliation_item (day);
+  `,
 ];

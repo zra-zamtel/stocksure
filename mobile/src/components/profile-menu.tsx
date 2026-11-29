@@ -97,7 +97,7 @@ export function ProfileMenu() {
                 </Pressable>
             ) : null}
 
-            {/* Insights left Home in the picture-first pass; owners find it here. */}
+            {/* Also a tile on Home. */}
             {can('money.insights') ? (
               <MenuItem icon="bar_chart" label={t('home.insights.title')} onPress={() => go(() => router.push('/insights'))} />
             ) : null}

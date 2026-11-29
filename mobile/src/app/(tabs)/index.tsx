@@ -12,7 +12,15 @@ import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
 import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
 import { profileForShop, todayLocal } from '@/core';
-import { useDayTotals, useExpiring, useLowStock, useProducts, useShop } from '@/db/hooks';
+import {
+  useDayTotals,
+  useExpiring,
+  useLowStock,
+  useOpenItemCount,
+  usePendingExpenses,
+  useProducts,
+  useShop,
+} from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { formatDay, formatKwacha } from '@/lib/format';
@@ -41,6 +49,10 @@ export default function HomeScreen() {
   const profile = profileForShop(shopRecord);
   const today = todayLocal();
   const seesProfit = can('money.insights');
+  const reviews = can('expense.approve');
+  const { data: claims } = usePendingExpenses(reviews ? user : null);
+  const claimCount = claims?.length ?? 0;
+  const { data: openCount } = useOpenItemCount(can('reconcile.resolve'));
   const managesProducts = can('products.manage');
 
   const hour = new Date().getHours();
@@ -50,11 +62,32 @@ export default function HomeScreen() {
   const firstName = user ? displayName(user.name).split(' ')[0] : '';
 
   const tiles: Tile[] = [
+    ...(can('expense.record')
+      ? [{ key: 'spent', icon: 'wallet' as AndroidSymbol, label: t('home.tiles.spent'), onPress: () => router.push('/expense/new') }]
+      : []),
     ...(managesProducts && products.length > 0
       ? [{ key: 'add', icon: 'add_box' as AndroidSymbol, label: t('home.tiles.add'), onPress: () => router.push('/product/new') }]
       : []),
     { key: 'sales', icon: 'receipt_long', label: t('home.tiles.sales'), onPress: () => router.push('/sales') },
+    // Owner only. Behind the initials alone, nobody knew it was there.
+    ...(seesProfit
+      ? [{ key: 'insights', icon: 'bar_chart' as AndroidSymbol, label: t('home.insights.title'), onPress: () => router.push('/insights') }]
+      : []),
   ];
+
+  // What is waiting for the owner, one line each.
+  const waitingLines = [
+    openCount > 0 ? t(openCount === 1 ? 'home.open.one' : 'home.open.many', { count: openCount }) : null,
+    claimCount > 0
+      ? t(claimCount === 1 ? 'expense.review.countOne' : 'expense.review.countMany', { count: claimCount })
+      : null,
+  ].filter((line): line is string => line !== null);
+
+  // Four across would be too narrow to read, so they make two rows of two. Real
+  // rows, with one unchanging style for every tile: the count goes from three
+  // to four once products load, and tiles that swapped styles then kept a zero
+  // width, which squeezed three of them into slivers.
+  const tileRows = tiles.length > 3 ? [tiles.slice(0, 2), tiles.slice(2)] : [tiles];
 
   // The one thing to act on now: something expired or expiring beats running low.
   const urgentExpiry = profile.modules.includes('expiry') ? expiring[0] : undefined;
@@ -63,7 +96,9 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      title={firstName ? `${greeting}, ${firstName}` : greeting}
+      // The greeting sits small above the name: in one line of big type it broke into three.
+      eyebrow={firstName ? greeting : undefined}
+      title={firstName || greeting}
       subtitle={shopRecord?.name ?? t('app.name')}
       action={
         <View style={styles.headerActions}>
@@ -110,8 +145,14 @@ export default function HomeScreen() {
               </View>
               {seesProfit ? (
                 <View style={styles.heroStat}>
-                  <Icon name="trending_up" size={iconSize.md} color={colors.successOnInk} />
-                  <Text style={styles.heroProfit}>{formatKwacha(totals.grossProfit)}</Text>
+                  <Icon
+                    name="trending_up"
+                    size={iconSize.md}
+                    color={totals.grossProfit > 0 ? colors.successOnInk : colors.onInkMuted}
+                  />
+                  <Text style={[styles.heroProfit, totals.grossProfit <= 0 && styles.heroProfitNone]}>
+                    {formatKwacha(totals.grossProfit)}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -124,9 +165,32 @@ export default function HomeScreen() {
 
       <NotificationPrompt />
 
-      <View style={styles.tiles}>
-        {tiles.map((tile) => (
-          <BigTile key={tile.key} icon={tile.icon} label={tile.label} onPress={tile.onPress} />
+      {waitingLines.length > 0 ? (
+        <PressScale
+          // With only staff claims waiting, go straight to them.
+          onPress={() => router.push(openCount > 0 ? '/reconcile' : '/expense/review')}
+          accessibilityLabel={waitingLines.join('. ')}
+          style={[styles.card, styles.cardRow, styles.pressCard]}
+        >
+          <IconBadge name={openCount > 0 ? 'help' : 'pending_actions'} tone="warning" size={touch.big} />
+          <View style={styles.cardBody}>
+            {waitingLines.map((line) => (
+              <Text key={line} style={styles.waitingText}>
+                {line}
+              </Text>
+            ))}
+          </View>
+          <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
+        </PressScale>
+      ) : null}
+
+      <View style={styles.tileRows}>
+        {tileRows.map((row, index) => (
+          <View key={index} style={styles.tiles}>
+            {row.map((tile) => (
+              <BigTile key={tile.key} icon={tile.icon} label={tile.label} onPress={tile.onPress} />
+            ))}
+          </View>
         ))}
       </View>
 
@@ -306,9 +370,13 @@ const styles = themed(() => StyleSheet.create({
     color: colors.successOnInk,
     fontVariant: ['tabular-nums'],
   },
+  heroProfitNone: { color: colors.onInkMuted },
   heroLoading: { gap: spacing.sm, paddingVertical: spacing.xs },
   heroSkeleton: { width: '60%', height: typeScale.money, borderRadius: radii.sm, backgroundColor: colors.inkLine },
   heroSkeletonSmall: { width: '35%', height: typeScale.body },
+  pressCard: { overflow: 'hidden' },
+  waitingText: { fontSize: typeScale.body, color: colors.text, fontWeight: '700' },
+  tileRows: { gap: spacing.sm },
   tiles: { flexDirection: 'row', gap: spacing.sm },
   card: {
     gap: spacing.md,

@@ -15,7 +15,7 @@ import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
 
 const PROVIDERS: Provider[] = ['MTN', 'Airtel', 'Zamtel'];
 
-type Outcome = { kind: 'matched'; amount: number; at: string } | { kind: 'waiting' };
+type Outcome = { kind: 'matched'; amount: number; at: string } | { kind: 'choose' } | { kind: 'waiting' };
 
 /**
  * The owner copies a "you have received" message from their SMS app and
@@ -81,7 +81,12 @@ export default function PaymentMessageScreen() {
       });
       const day = await reconcileDay(db);
       const match = day.matched.find((item) => item.txnId === txnId);
-      setOutcome(match ? { kind: 'matched', amount: match.amount, at: match.at } : { kind: 'waiting' });
+      const toChoose = [...day.needsReview, ...day.earlier].some((sale) =>
+        sale.messages.some((message) => message.txnId === txnId)
+      );
+      setOutcome(
+        match ? { kind: 'matched', amount: match.amount, at: match.at } : { kind: toChoose ? 'choose' : 'waiting' }
+      );
     } catch (cause) {
       setError(
         cause instanceof DuplicateMessageError
@@ -128,7 +133,7 @@ export default function PaymentMessageScreen() {
             })}
           </Notice>
         ) : (
-          <Notice tone="info">{t('payMsg.waiting')}</Notice>
+          <Notice tone="info">{t(outcome.kind === 'choose' ? 'payMsg.choose' : 'payMsg.waiting')}</Notice>
         )
       ) : (
         <>

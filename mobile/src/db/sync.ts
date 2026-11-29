@@ -61,6 +61,11 @@ function bool(value: unknown): number | undefined {
   return undefined;
 }
 
+/** A column that can be emptied again: null clears it, a missing field leaves it. */
+function nullable(value: unknown): string | null | undefined {
+  return value === null ? null : text(value);
+}
+
 function json(value: unknown): string | undefined {
   return value === undefined ? undefined : JSON.stringify(value);
 }
@@ -155,6 +160,7 @@ function mapShop(p: JsonRecord): JsonRecord {
     // The phone has always sent this as `providers`; `providersJson` is the older spelling.
     providers_json: json(p.providersJson ?? p.providers),
     onboarding_completed: bool(p.onboardingCompleted),
+    cash_float: integer(p.cashFloat),
     created_at: text(p.createdAt),
     updated_at: text(p.updatedAt),
   };
@@ -285,6 +291,59 @@ function mapReconciliation(p: JsonRecord): JsonRecord {
     counted_cash: p.countedCash === null ? null : integer(p.countedCash),
     expected_cash: integer(p.expectedCash),
     note: text(p.note),
+    status: text(p.status),
+    closed_at: nullable(p.closedAt),
+    closed_by: nullable(p.closedBy),
+    counted_by: nullable(p.countedBy),
+    tolerance: integer(p.tolerance),
+    created_at: text(p.createdAt),
+    updated_at: text(p.updatedAt),
+  };
+}
+
+function mapExpense(p: JsonRecord): JsonRecord {
+  return {
+    id: text(p.id),
+    category: text(p.category),
+    amount: integer(p.amount),
+    paid_from: text(p.paidFrom),
+    provider: nullable(p.provider),
+    note: nullable(p.note),
+    spent_at: text(p.spentAt),
+    status: text(p.status),
+    reviewed_by: nullable(p.reviewedBy),
+    reviewed_at: nullable(p.reviewedAt),
+    created_by: text(p.createdBy),
+    created_by_name: nullable(p.createdByName),
+    created_at: text(p.createdAt),
+    updated_at: text(p.updatedAt),
+  };
+}
+
+function mapMoneyMovement(p: JsonRecord): JsonRecord {
+  return {
+    id: text(p.id),
+    kind: text(p.kind),
+    amount: integer(p.amount),
+    note: nullable(p.note),
+    at: text(p.at),
+    created_by: text(p.createdBy),
+    created_at: text(p.createdAt),
+    updated_at: text(p.updatedAt),
+  };
+}
+
+function mapReconciliationItem(p: JsonRecord): JsonRecord {
+  return {
+    id: text(p.id),
+    kind: text(p.kind),
+    ref_id: text(p.refId),
+    day: text(p.day),
+    status: text(p.status),
+    reason: nullable(p.reason),
+    note: nullable(p.note),
+    resolved_by: nullable(p.resolvedBy),
+    resolved_at: nullable(p.resolvedAt),
     created_at: text(p.createdAt),
     updated_at: text(p.updatedAt),
   };
@@ -380,14 +439,30 @@ export async function applyPulledChange(
     case 'mobile_money_txn':
       await upsert(db, 'mobile_money_txn', mapTxn(payload));
       break;
-    case 'reconciliation':
-      await upsert(db, 'reconciliation', mapReconciliation(payload));
+    case 'reconciliation': {
+      const row = mapReconciliation(payload);
+      // A day has one record. The server's copy wins over a local one made
+      // under another id (before ids were shared between phones).
+      if (row.id && row.day) {
+        await db.runAsync('DELETE FROM reconciliation WHERE day = ? AND id <> ?', row.day as string, row.id as string);
+      }
+      await upsert(db, 'reconciliation', row);
       break;
+    }
     case 'tax_period':
       await upsert(db, 'tax_period', mapTaxPeriod(payload));
       break;
     case 'tax_pot_entry':
       await upsert(db, 'tax_pot_entry', mapTaxPotEntry(payload));
+      break;
+    case 'expense':
+      await upsert(db, 'expense', mapExpense(payload));
+      break;
+    case 'money_movement':
+      await upsert(db, 'money_movement', mapMoneyMovement(payload));
+      break;
+    case 'reconciliation_item':
+      await upsert(db, 'reconciliation_item', mapReconciliationItem(payload));
       break;
     case 'smart_invoice_receipt':
       await upsert(db, 'smart_invoice_receipt', mapSmartInvoiceReceipt(payload));
