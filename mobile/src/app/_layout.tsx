@@ -223,6 +223,19 @@ function RootNavigator() {
         <Stack.Screen name="sale/new" />
       </Stack.Protected>
 
+      <Stack.Protected redirectTo={gate} guard={signedIn && onboardingComplete && can('expense.record')}>
+        <Stack.Screen name="expense/new" />
+        <Stack.Screen name="expense/list" />
+      </Stack.Protected>
+
+      <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'expenseReview')}>
+        <Stack.Screen name="expense/review" />
+      </Stack.Protected>
+
+      <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'dayClose')}>
+        <Stack.Screen name="day/[day]" />
+      </Stack.Protected>
+
       <Stack.Protected redirectTo={gate} guard={signedIn && onboardingComplete}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="sales" />

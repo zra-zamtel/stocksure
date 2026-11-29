@@ -201,16 +201,16 @@ owner has accepted each failure in writing as a known issue.
 | 3 | Leave and reopen the Money tab. | It is still matched. |
 | 4 | Open Tax. | The "Payments not confirmed" count no longer includes this sale. |
 | 5 | Make two MTN K80 sales one after the other, then paste one MTN K80 message. | "Money will ask you which message paid for the sale." |
-| 6 | Open the Money tab. | Both sales ask "Which message paid for this sale?". The message is not also under "Was this a sale?". |
+| 6 | Open the Money tab. | The first sale asks "Which message paid for this sale?"; the second waits as a row under it, and tapping it asks the same. The message is not also under "Was this a sale?". |
 | 7 | On one card, tap the message. | That card goes. The other sale now asks "Did you get this money?" and is not marked paid. |
 | 8 | Open that paid sale from the sales list. | "Money check" says Paid, in words. |
-| 9 | Leave a mobile money sale unpaid and open the Money tab the next day. | It is under "From earlier days" with its date, and can be answered. |
+| 9 | Leave a mobile money sale unpaid and open the Money tab the next day. | It is under "Needs you" with how long it has been open. Tapping its row opens the question, with its date. |
 
 ## UAT-17 Close the day: cash count
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
-| 1 | Money tab → under Cash, tap **Change kept in the drawer**, type 100 on the number pad, **Save**. | The row shows K100. If today was already counted, its result is worked out again. |
+| 1 | Money tab → under Cash, tap **Change kept in the drawer**, type 100 on the number pad, **Save**. | The row shows K100. If today was already counted, its result is worked out again. The row shows before a count and beside a result that is not correct. |
 | 2 | Money → **Count cash**. Type K5 less than K100 plus today's cash sales, add the note "short", **Save**. | "K5.00 is missing", with the amount counted and the amount it should be (voided sales excluded). |
 | 3 | **Done**, then **Count again** and save the exact amount. | "Cash is correct". Only one count is kept for today. |
 | 4 | On a staff phone: **Count cash**, save any amount. | "Cash count saved". No expected amount is shown and the count cannot be changed. |

@@ -24,6 +24,22 @@ export type ProfileId =
   | 'general';
 export type DiscountType = 'percent' | 'fixed';
 export type StockState = 'out' | 'low' | 'ok';
+/** What money was spent on. */
+export type ExpenseCategory = 'stock' | 'rent' | 'transport' | 'wages' | 'airtime' | 'other';
+export type PaidFrom = 'cash' | 'mobile_money';
+/** Staff claims wait for the owner; the owner's own entries are approved at once. */
+export type ExpenseStatus = 'pending' | 'approved' | 'rejected';
+export type ReconcileItemKind = 'sale_no_payment' | 'payment_no_sale' | 'needs_review';
+/** 'accepted' is an item the owner closed the day with, giving a reason. */
+export type ReconcileItemStatus = 'open' | 'resolved' | 'accepted';
+export type ResolveReason =
+  | 'customer_paid'
+  | 'wrong_number'
+  | 'duplicate'
+  | 'provider_charge'
+  | 'staff_error'
+  | 'not_a_sale'
+  | 'other';
 
 export interface BaseRecord {
   id: Id;

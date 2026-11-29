@@ -8,6 +8,8 @@ import {
 } from './permissions';
 
 const OWNER_ONLY: Permission[] = [
+  'expense.approve',
+  'reconciliation.close',
   'money.insights',
   'products.manage',
   'stock.override',
@@ -18,7 +20,7 @@ const OWNER_ONLY: Permission[] = [
   'staff.manage',
 ];
 
-const SHARED: Permission[] = ['sales.view', 'stock.view', 'cash.count'];
+const SHARED: Permission[] = ['sales.view', 'stock.view', 'cash.count', 'expense.record'];
 
 describe('role permission matrix', () => {
   it('lets an owner record sales only while the shop has no staff', () => {
@@ -63,6 +65,20 @@ describe('role permission matrix', () => {
     expect(canAccessScreen('staff', 'productNew')).toBe(false);
     expect(canAccessScreen('staff', 'productDetail')).toBe(false);
     expect(canAccessScreen('staff', 'scan')).toBe(false);
+  });
+
+  it('lets owner and staff both write down spending, on the same screens', () => {
+    for (const role of ['owner', 'staff'] as const) {
+      expect(canAccessScreen(role, 'expenseNew')).toBe(true);
+      expect(canAccessScreen(role, 'expenseList')).toBe(true);
+    }
+    expect(canAccessScreen(null, 'expenseNew')).toBe(false);
+    // Only the owner decides about staff claims.
+    expect(canAccessScreen('owner', 'expenseReview')).toBe(true);
+    expect(canAccessScreen('staff', 'expenseReview')).toBe(false);
+    // Nor can staff close a day or read its receipt.
+    expect(canAccessScreen('owner', 'dayClose')).toBe(true);
+    expect(canAccessScreen('staff', 'dayClose')).toBe(false);
   });
 
   it('treats a signed-out session as having no permission', () => {
