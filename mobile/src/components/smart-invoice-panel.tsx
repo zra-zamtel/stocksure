@@ -1,11 +1,11 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Field, Icon, Pill, Row, SectionTitle, TextLink } from '@/components/ui';
+import { Button, Card, Field, Icon, Pill, Row, SectionTitle } from '@/components/ui';
 import { useShop } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
@@ -22,17 +22,16 @@ import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
 type Connected = Extract<SmartInvoiceStatus, { connected: true }>;
 
 /**
- * ZRA Smart Invoice, the StockSure way. Shown on the Tax tab (compact) and on
- * its own screen (full). On their own, a trader would have to
- * apply for a VSDC, wait for approval and install software. Here they type
- * their TPIN once and StockSure sends every sale for them.
+ * ZRA Smart Invoice, the StockSure way, shown on its own screen. On their own,
+ * a trader would have to apply for a VSDC, wait for approval and install
+ * software. Here they type their TPIN once and StockSure sends every sale for
+ * them.
  *
  * Practice mode: the server talks to a simulated VSDC until ZRA certifies
  * StockSure, and every screen says so.
  */
-export function SmartInvoicePanel({ compact = false }: { compact?: boolean }) {
+export function SmartInvoicePanel() {
   const { t } = useI18n();
-  const router = useRouter();
   const db = useSQLiteContext();
   const { deviceToken, renewDeviceToken } = useAuth();
   const syncRenewing = useSyncRenewing();
@@ -170,31 +169,20 @@ export function SmartInvoicePanel({ compact = false }: { compact?: boolean }) {
             <Notice tone="warning">{t('si.failed', { count: connected.failedCount })}</Notice>
           ) : null}
 
-          {compact ? (
-            <View style={styles.links}>
-              <TextLink accent label={t('si.openDetails')} onPress={() => router.push('/smart-invoice')} />
-            </View>
-          ) : (
-            <>
-              <SectionTitle>{t('si.details')}</SectionTitle>
-              <Card>
-                <Row label={t('si.tpin')} value={connected.tpin} />
-                <Row label={t('si.device')} value={connected.sdcId} />
-                <Row label={t('si.branch')} value={connected.branchId} />
-                <Row label={t('si.since')} value={formatDay(connected.connectedAt)} />
-                <Row
-                  label={t('si.lastSent')}
-                  value={
-                    connected.lastSentAt ? formatDateTime(connected.lastSentAt) : t('common.notYet')
-                  }
-                />
-              </Card>
-              <Text style={styles.muted}>{t('si.receiptHint')}</Text>
-            </>
-          )}
+          <SectionTitle>{t('si.details')}</SectionTitle>
+          <Card>
+            <Row label={t('si.tpin')} value={connected.tpin} />
+            <Row label={t('si.device')} value={connected.sdcId} />
+            <Row label={t('si.branch')} value={connected.branchId} />
+            <Row label={t('si.since')} value={formatDay(connected.connectedAt)} />
+            <Row
+              label={t('si.lastSent')}
+              value={connected.lastSentAt ? formatDateTime(connected.lastSentAt) : t('common.notYet')}
+            />
+          </Card>
+          <Text style={styles.muted}>{t('si.receiptHint')}</Text>
           <Button
             label={busy ? t('si.sending') : t('si.sendNow')}
-            variant={compact ? 'secondary' : 'primary'}
             disabled={busy}
             onPress={() => void sendNow()}
           />
@@ -278,5 +266,4 @@ const styles = themed(() => StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', gap: spacing.xs },
   statValue: { fontSize: typeScale.title, fontWeight: '800', color: colors.text },
   muted: { fontSize: typeScale.label, color: colors.textMuted },
-  links: { alignItems: 'flex-start' },
 }));

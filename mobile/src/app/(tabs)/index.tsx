@@ -54,6 +54,10 @@ export default function HomeScreen() {
       ? [{ key: 'add', icon: 'add_box' as AndroidSymbol, label: t('home.tiles.add'), onPress: () => router.push('/product/new') }]
       : []),
     { key: 'sales', icon: 'receipt_long', label: t('home.tiles.sales'), onPress: () => router.push('/sales') },
+    // Owner only. Behind the initials alone, nobody knew it was there.
+    ...(seesProfit
+      ? [{ key: 'insights', icon: 'bar_chart' as AndroidSymbol, label: t('home.insights.title'), onPress: () => router.push('/insights') }]
+      : []),
   ];
 
   // The one thing to act on now: something expired or expiring beats running low.

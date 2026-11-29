@@ -148,15 +148,15 @@ export default function SettingsScreen() {
             <Field label={t('onboarding.shop.town')} value={town} onChangeText={setTown} required />
 
             <Text style={styles.label}>{t('settings.profile')}</Text>
-            <View style={styles.wrap}>
+            {/* One per row: two across split long names in the middle of a word. */}
+            <View style={styles.list}>
               {PROFILES.map((profile) => (
-                <View key={profile.id} style={styles.pairItem}>
-                  <Choice
-                    label={t(profile.nameKey)}
-                    selected={profileId === profile.id}
-                    onPress={() => setProfileId(profile.id)}
-                  />
-                </View>
+                <Choice
+                  key={profile.id}
+                  label={t(profile.nameKey)}
+                  selected={profileId === profile.id}
+                  onPress={() => setProfileId(profile.id)}
+                />
               ))}
             </View>
             <Text style={styles.hint}>{t('settings.profileHint')}</Text>
@@ -308,14 +308,13 @@ export default function SettingsScreen() {
 
       {/* Kept apart from Sign out and worded plainly: this one clears the
           phone, after a backup check and the owner PIN on the next screen. */}
-      <Group title={t('handOver.settingsGroup')}>
-        <ListRow
-          label={t('handOver.title')}
-          value={t('handOver.settingsHint')}
-          onPress={() => router.push('/hand-over')}
-          last
-        />
-      </Group>
+      {/* The explanation sits below: beside the label it cut the label off. */}
+      <View style={styles.group}>
+        <Group title={t('handOver.settingsGroup')}>
+          <ListRow label={t('handOver.title')} onPress={() => router.push('/hand-over')} last />
+        </Group>
+        <Text style={styles.hint}>{t('handOver.settingsHint')}</Text>
+      </View>
 
       <View style={styles.footer}>
         <Text style={styles.muted}>{t('settings.version')} 0.1.0</Text>
@@ -327,6 +326,7 @@ export default function SettingsScreen() {
 const styles = themed(() => StyleSheet.create({
   pair: { flexDirection: 'row', gap: spacing.md },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  list: { gap: spacing.sm },
   pairItem: { flexGrow: 1, flexBasis: '40%' },
   label: {
     fontSize: typeScale.label,
@@ -512,7 +512,8 @@ function SwitchRow({ label, value, onChange }: { label: string; value: boolean; 
         value={value}
         onValueChange={onChange}
         trackColor={{ true: colors.primary, false: colors.border }}
-        thumbColor={colors.surface}
+        // White in both themes: the card colour vanished into the dark one.
+        thumbColor={colors.primaryText}
       />
     </View>
   );

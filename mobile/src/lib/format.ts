@@ -7,7 +7,8 @@ const kwacha = new Intl.NumberFormat('en-ZM', {
 
 export function formatKwacha(amountInNgwee: number): string {
   const sign = amountInNgwee < 0 ? '-' : '';
-  return `${sign}K ${kwacha.format(Math.abs(amountInNgwee) / 100)}`;
+  // A non-breaking space, so "K" is never left on the line above its amount.
+  return `${sign}K\u00A0${kwacha.format(Math.abs(amountInNgwee) / 100)}`;
 }
 
 export function formatCount(value: number): string {

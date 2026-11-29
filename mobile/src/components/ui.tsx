@@ -421,9 +421,10 @@ export function StatTile({
 }
 
 /**
- * A list line: an optional icon badge, a title and a muted line, something on
- * the right (an amount, a pill), and a chevron when it opens somewhere. Rows
- * sit inside a ListGroup, which draws one card with hairlines between them.
+ * A list line: an optional icon badge, a title, a muted line and anything below
+ * them (such as a pill), and a chevron when it opens somewhere. There is no
+ * slot on the right on purpose: it squeezed the title and cut amounts short.
+ * Rows sit inside a ListGroup, which draws one card with hairlines between them.
  */
 export function ListRow({
   title,
