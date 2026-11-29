@@ -200,6 +200,10 @@ class MobileMoneyTxn(PhoneRecord):
 
 
 class Reconciliation(PhoneRecord):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        CLOSED = "closed", "Closed"
+
     shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="reconciliations")
     day = models.DateField()
     matched_count = models.PositiveIntegerField(default=0)
@@ -207,11 +211,101 @@ class Reconciliation(PhoneRecord):
     payment_no_sale_count = models.PositiveIntegerField(default=0)
     opening_float = models.PositiveIntegerField(default=0)  # ngwee
     counted_cash = models.PositiveIntegerField(null=True, blank=True)  # ngwee
-    expected_cash = models.PositiveIntegerField(default=0)  # ngwee
+    # Signed: more cash can be recorded going out than came in.
+    expected_cash = models.IntegerField(default=0)  # ngwee
     note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=6, choices=Status.choices, default=Status.OPEN)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # Phone ids of the people who closed and counted.
+    closed_by = models.CharField(max_length=64, blank=True)
+    counted_by = models.CharField(max_length=64, blank=True)
+    tolerance = models.PositiveIntegerField(default=0)  # ngwee
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["shop", "day"], name="uniq_sync_close_day")]
+
+
+class Expense(PhoneRecord):
+    """Money spent, written down on a phone. There is no bank: it was paid in
+    cash from the drawer or by mobile money."""
+
+    class Category(models.TextChoices):
+        STOCK = "stock", "Stock"
+        RENT = "rent", "Rent"
+        TRANSPORT = "transport", "Transport"
+        WAGES = "wages", "Wages"
+        AIRTIME = "airtime", "Airtime"
+        OTHER = "other", "Other"
+
+    class PaidFrom(models.TextChoices):
+        CASH = "cash", "Cash"
+        MOBILE_MONEY = "mobile_money", "Mobile money"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Waiting for the owner"
+        APPROVED = "approved", "Shop expense"
+        REJECTED = "rejected", "Not a shop expense"
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="expenses")
+    category = models.CharField(max_length=12, choices=Category.choices)
+    amount = models.PositiveIntegerField()  # ngwee
+    paid_from = models.CharField(max_length=12, choices=PaidFrom.choices)
+    provider = models.CharField(max_length=8, choices=Payment.Provider.choices, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    spent_at = models.DateTimeField()
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.CharField(max_length=64, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.CharField(max_length=64)
+    created_by_name = models.CharField(max_length=150, blank=True)
+
+
+class MoneyMovement(PhoneRecord):
+    """Cash that left the drawer without being a shop cost."""
+
+    class Kind(models.TextChoices):
+        OWNER_DRAWING = "owner_drawing", "Owner took money"
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="money_movements")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    amount = models.PositiveIntegerField()  # ngwee
+    note = models.CharField(max_length=255, blank=True)
+    at = models.DateTimeField()
+    created_by = models.CharField(max_length=64)
+
+
+class ReconciliationItem(PhoneRecord):
+    """What the owner decided about a sale or payment that did not add up."""
+
+    class Kind(models.TextChoices):
+        SALE_NO_PAYMENT = "sale_no_payment", "Sale without payment"
+        PAYMENT_NO_SALE = "payment_no_sale", "Payment without sale"
+        NEEDS_REVIEW = "needs_review", "Needs review"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RESOLVED = "resolved", "Resolved"
+        ACCEPTED = "accepted", "Accepted at close"
+
+    class Reason(models.TextChoices):
+        CUSTOMER_PAID = "customer_paid", "Customer paid"
+        WRONG_NUMBER = "wrong_number", "Wrong number"
+        DUPLICATE = "duplicate", "Duplicate"
+        PROVIDER_CHARGE = "provider_charge", "Provider charge"
+        STAFF_ERROR = "staff_error", "Staff error"
+        NOT_A_SALE = "not_a_sale", "Not a sale"
+        OTHER = "other", "Other"
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="reconciliation_items")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    # The payment id for a sale, the message id for a payment with no sale.
+    ref_id = models.CharField(max_length=64)
+    day = models.DateField()
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.OPEN)
+    reason = models.CharField(max_length=16, choices=Reason.choices, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    resolved_by = models.CharField(max_length=64, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
 
 class TaxPeriod(PhoneRecord):

@@ -12,6 +12,8 @@ from apps.ledger import services as ledger
 from apps.notifications.models import Notification
 from apps.notifications.services import notify_owner
 from apps.sales.models import MobilePayment, Sale
+from apps.sync.models import Shop as PhoneShop
+from apps.sync.services import cash_paid_out
 
 from .models import DailyClose
 
@@ -32,9 +34,11 @@ def compute_day(shop, date):
     ).count()
     cash_total = cash["t"] or Decimal(0)
     mobile_total = mobile["t"] or Decimal(0)
+    # Cash the phone app recorded leaving the drawer: expenses and the owner's takings.
+    paid_out = Decimal(cash_paid_out(PhoneShop.objects.filter(owner=shop.owner), date)) / 100
     return {
         "date": date,
-        "expected_cash": cash_total,
+        "expected_cash": cash_total - paid_out,
         "cash_sales_count": cash["n"] or 0,
         "mobile_total": mobile_total,
         "mobile_sales_count": mobile["n"] or 0,
