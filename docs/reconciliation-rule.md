@@ -48,6 +48,9 @@ moves money into the turnover tax estimate.
   message to the other sale, showing two sales paid by one payment.
 - While a choice is open, its messages are not also listed as money with no
   sale, so the same money cannot be recorded as a second sale.
+- Unpaid sales from earlier days stay on the Money tab until the owner answers,
+  because the Tax screen counts them. They are read, not matched again, so a
+  past day's decisions stay as they are.
 - `sale.reconcile_status` uses `unresolved` for a needs-review sale, so the Tax
   screen keeps warning about it.
 - Matching stays one-to-one and deterministic. Ambiguity is judged from both

@@ -21,14 +21,24 @@ import {
 import { PermissionError } from '@/core';
 import { useReconciliation } from '@/db/hooks';
 import { DEMO_TOOLS } from '@/lib/demo';
-import { ignorePayment, injectDemoMessages, markSalePaid, pairPayment, voidSale } from '@/db/repos';
+import {
+  ignorePayment,
+  injectDemoMessages,
+  markSalePaid,
+  pairPayment,
+  voidSale,
+  type SaleToChoose,
+  type SaleWithoutPayment,
+} from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { useFlash } from '@/lib/use-flash';
-import { formatKwacha, formatTime } from '@/lib/format';
+import { formatDay, formatKwacha, formatTime } from '@/lib/format';
 import { markVisited } from '@/lib/getting-started';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 const time = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+// Older sales beyond these sit behind a link, so the cash box stays in reach.
+const EARLIER_SHOWN = 3;
 
 /**
  * Two jobs, each saying what to do: paste the message when a customer pays by
@@ -53,6 +63,7 @@ export default function ReconcileScreen() {
   // "Done" notices fade on their own; errors stay until dealt with.
   const [message, setMessage] = useFlash();
   const [showMatched, setShowMatched] = useState(false);
+  const [showEarlier, setShowEarlier] = useState(false);
 
   async function perform(action: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -114,9 +125,52 @@ export default function ReconcileScreen() {
   }
 
   const cash = data.cash;
-  const toCheck = data.salesWithoutPayment.length + data.needsReview.length + data.paymentsWithoutSale.length;
-  const saleMeta = (provider: string | undefined, at: string) =>
-    t('money.q.saleAt', { provider: provider ?? t('sale.new.mobileMoney'), time: time(at) });
+  const toCheck =
+    data.salesWithoutPayment.length +
+    data.needsReview.length +
+    data.paymentsWithoutSale.length +
+    data.earlier.length;
+  const saleVars = (sale: SaleWithoutPayment) => ({
+    provider: sale.provider ?? t('sale.new.mobileMoney'),
+    time: time(sale.createdAt),
+  });
+  const todayMeta = (sale: SaleWithoutPayment) => t('money.q.saleAt', saleVars(sale));
+  const earlierMeta = (sale: SaleWithoutPayment) =>
+    t('money.q.saleOn', { ...saleVars(sale), date: formatDay(sale.createdAt) });
+
+  /** A sale with no message for it: did the money come? */
+  const askGotIt = (sale: SaleWithoutPayment, key: string, meta: string) => (
+    <Question
+      key={key}
+      icon="receipt_long"
+      question={t('money.q.gotIt')}
+      amount={sale.total}
+      meta={meta}
+      yes={{ label: t('common.yes'), icon: 'check', onPress: () => void perform(() => markSalePaid(db, sale.saleId)) }}
+      no={{ label: t('common.no'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
+      busy={busy}
+    />
+  );
+
+  /** A plain "yes" would not say which message paid, so one is picked. */
+  const askWhich = (sale: SaleToChoose, meta: string) => (
+    <Question
+      key={sale.paymentId}
+      icon="help"
+      question={t('money.q.which')}
+      amount={sale.total}
+      meta={meta}
+      hint={t('money.q.whichHint')}
+      choices={sale.messages.map((message) => ({
+        key: message.txnId,
+        label: [time(message.receivedAt), message.sender || message.reference || message.provider].join(' · '),
+        icon: 'sms',
+        onPress: () => void perform(() => pairPayment(db, sale.paymentId, message.txnId)),
+      }))}
+      no={{ label: t('money.q.noMoney'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
+      busy={busy}
+    />
+  );
 
   return (
     <Screen title={t('nav.money')} subtitle={t('reconcile.today')}>
@@ -140,38 +194,9 @@ export default function ReconcileScreen() {
             </View>
           ) : null}
 
-          {data.salesWithoutPayment.map((sale) => (
-            <Question
-              key={sale.saleId}
-              icon="receipt_long"
-              question={t('money.q.gotIt')}
-              amount={sale.total}
-              meta={saleMeta(sale.provider, sale.createdAt)}
-              yes={{ label: t('common.yes'), icon: 'check', onPress: () => void perform(() => markSalePaid(db, sale.saleId)) }}
-              no={{ label: t('common.no'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
-              busy={busy}
-            />
-          ))}
+          {data.salesWithoutPayment.map((sale) => askGotIt(sale, sale.saleId, todayMeta(sale)))}
 
-          {/* A plain "yes" would not say which message paid, so one is picked. */}
-          {data.needsReview.map((sale) => (
-            <Question
-              key={sale.paymentId}
-              icon="help"
-              question={t('money.q.which')}
-              amount={sale.total}
-              meta={saleMeta(sale.provider, sale.createdAt)}
-              hint={t('money.q.whichHint')}
-              choices={sale.messages.map((message) => ({
-                key: message.txnId,
-                label: [time(message.receivedAt), message.sender || message.reference || message.provider].join(' · '),
-                icon: 'sms',
-                onPress: () => void perform(() => pairPayment(db, sale.paymentId, message.txnId)),
-              }))}
-              no={{ label: t('money.q.noMoney'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
-              busy={busy}
-            />
-          ))}
+          {data.needsReview.map((sale) => askWhich(sale, todayMeta(sale)))}
 
           {data.paymentsWithoutSale.map((payment) => (
             <Question
@@ -214,6 +239,29 @@ export default function ReconcileScreen() {
                   ))
                 : null}
             </View>
+          ) : null}
+
+          {/* Tax counts these too, so they must be answerable somewhere. */}
+          {data.earlier.length > 0 ? (
+            <>
+              <SectionTitle>{t('money.phone.earlier')}</SectionTitle>
+              {(showEarlier ? data.earlier : data.earlier.slice(0, EARLIER_SHOWN)).map((sale) =>
+                sale.messages.length > 0
+                  ? askWhich(sale, earlierMeta(sale))
+                  : askGotIt(sale, sale.paymentId, earlierMeta(sale))
+              )}
+              {data.earlier.length > EARLIER_SHOWN ? (
+                <TextLink
+                  accent
+                  label={
+                    showEarlier
+                      ? t('money.phone.showFewer')
+                      : t('money.phone.showAll', { count: data.earlier.length })
+                  }
+                  onPress={() => setShowEarlier((value) => !value)}
+                />
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}

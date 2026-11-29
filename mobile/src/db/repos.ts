@@ -2238,6 +2238,8 @@ export interface ReconcileDayResult {
   needsReview: SaleToChoose[];
   /** Money no sale claims. A message still up for choosing is not listed here. */
   paymentsWithoutSale: PaymentWithoutSale[];
+  /** Mobile money sales from before this day still waiting, newest first. */
+  earlier: SaleToChoose[];
   cash: ReconcileCash;
 }
 
@@ -2325,14 +2327,16 @@ export async function reconcileDay(
   const open = payments.filter((payment) => !payment.confirmedAt && !payment.matchedTxnId);
   const openTxns = txns.filter((txn) => txn.settled !== 1);
 
-  const asSale = (payment: (typeof payments)[number]) => ({
+  type SaleSide = Pick<(typeof payments)[number], 'paymentId' | 'saleId' | 'amount' | 'reference' | 'provider' | 'createdAt'>;
+  type MessageSide = Pick<(typeof txns)[number], 'id' | 'provider' | 'amount' | 'sender' | 'reference' | 'receivedAt'>;
+  const asSale = (payment: SaleSide) => ({
     id: payment.paymentId,
     amount: payment.amount,
     reference: payment.reference ?? undefined,
     provider: payment.provider ?? undefined,
     at: payment.createdAt,
   });
-  const asMessage = (txn: (typeof txns)[number]) => ({
+  const asMessage = (txn: MessageSide) => ({
     id: txn.id,
     amount: txn.amount,
     reference: txn.reference ?? undefined,
@@ -2457,14 +2461,14 @@ export async function reconcileDay(
     );
   });
 
-  const toSaleRow = (payment: (typeof payments)[number]): SaleWithoutPayment => ({
+  const toSaleRow = (payment: SaleSide): SaleWithoutPayment => ({
     saleId: payment.saleId,
     total: payment.amount,
     createdAt: payment.createdAt,
     provider: payment.provider ?? undefined,
     reference: payment.reference ?? undefined,
   });
-  const toMessageRow = (txn: (typeof txns)[number]): PaymentWithoutSale => ({
+  const toMessageRow = (txn: MessageSide): PaymentWithoutSale => ({
     txnId: txn.id,
     provider: txn.provider,
     amount: txn.amount,
@@ -2473,8 +2477,42 @@ export async function reconcileDay(
     receivedAt: txn.receivedAt,
   });
 
+  // Earlier sales still waiting for their money. They are only read, never
+  // matched again here: a past day's decisions stay as they are, and this is
+  // where the owner can still answer for them.
+  const choosingToday = new Set(choices.map(({ payment }) => payment.paymentId));
+  const unpaid = (
+    await db.getAllAsync<SaleSide>(
+      `SELECT p.id AS paymentId, p.sale_id AS saleId, p.amount, p.mobile_money_reference AS reference,
+              p.provider, s.created_at AS createdAt
+         FROM payment p
+         JOIN sale s ON s.id = p.sale_id
+        WHERE p.method = 'mobile_money' AND s.status = 'active' AND s.reconcile_status <> 'matched'
+          AND p.confirmed_at IS NULL AND p.matched_txn_id IS NULL
+          AND julianday(s.created_at) < julianday(?)
+        ORDER BY julianday(s.created_at) DESC`,
+      start
+    )
+  ).filter((payment) => !choosingToday.has(payment.paymentId));
+  const free =
+    unpaid.length === 0
+      ? []
+      : await db.getAllAsync<MessageSide>(
+          `SELECT id, provider, amount, sender, reference, received_at AS receivedAt
+             FROM mobile_money_txn
+            WHERE status <> 'ignored'
+              AND NOT EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                               WHERE p.matched_txn_id = mobile_money_txn.id AND s.status = 'active')
+            ORDER BY julianday(received_at)`
+        );
+
   return {
     day,
+    earlier: unpaid.map((payment) => ({
+      ...toSaleRow(payment),
+      paymentId: payment.paymentId,
+      messages: free.filter((txn) => fitsSale(asSale(payment), asMessage(txn), windowMinutes)).map(toMessageRow),
+    })),
     matched: matchedPayments.map((payment) => ({
       saleId: payment.saleId,
       paymentId: payment.paymentId,

@@ -199,11 +199,12 @@ owner has accepted each failure in writing as a known issue.
 | 1 | Make a mobile money sale (Zamtel, K40). Do not add demo messages. | The Money tab asks "Did you get this money?" for it. |
 | 2 | Tap **Yes**. | The card goes and the sale is under matched. |
 | 3 | Leave and reopen the Money tab. | It is still matched. |
-| 4 | Open Tax. | The "unreconciled items" warning no longer counts this sale. |
+| 4 | Open Tax. | The "Some payments are not confirmed" warning no longer counts this sale. |
 | 5 | Make two MTN K80 sales one after the other, then paste one MTN K80 message. | "Money will ask you which message paid for the sale." |
 | 6 | Open the Money tab. | Both sales ask "Which message paid for this sale?". The message is not also under "Was this a sale?". |
 | 7 | On one card, tap the message. | That card goes. The other sale now asks "Did you get this money?" and is not marked paid. |
 | 8 | Open that paid sale from the sales list. | "Money check" says Paid, in words. |
+| 9 | Leave a mobile money sale unpaid and open the Money tab the next day. | It is under "From earlier days" with its date, and can be answered. |
 
 ## UAT-17 Close the day: cash count
 

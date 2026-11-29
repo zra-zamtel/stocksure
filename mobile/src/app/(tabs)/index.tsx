@@ -63,7 +63,9 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      title={firstName ? `${greeting}, ${firstName}` : greeting}
+      // The greeting sits small above the name: in one line of big type it broke into three.
+      eyebrow={firstName ? greeting : undefined}
+      title={firstName || greeting}
       subtitle={shopRecord?.name ?? t('app.name')}
       action={
         <View style={styles.headerActions}>

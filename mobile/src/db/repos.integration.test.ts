@@ -1353,6 +1353,36 @@ describe('IT-REC reconciliation', () => {
     await expect(saveCashFloat(db, -1)).rejects.toThrow('K0 or more');
   });
 
+  it('IT-REC-11 keeps unpaid sales from earlier days answerable', async () => {
+    const LATER = '2026-11-19';
+    const { variantId } = await product(20);
+    const unpaid = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));
+    const withMessage = await recordSale(db, mobileSale(variantId, at('2026-11-18', '14:00')));
+    // Not waiting for anything: cash, voided, and one already settled elsewhere.
+    await recordSale(db, cashSale(variantId));
+    const voided = await recordSale(db, mobileSale(variantId, at(DAY, '12:00')));
+    await voidSale(db, voided.saleId, 'test');
+    const settled = await recordSale(db, mobileSale(variantId, at(DAY, '16:00')));
+    await db.runAsync("UPDATE sale SET reconcile_status = 'matched' WHERE id = ?", settled.saleId);
+    // A message that arrived for a past day and was never matched.
+    const txn = await message(8000, at('2026-11-18', '14:05'));
+
+    const first = await reconcileDay(db, LATER);
+    expect(first.earlier.map((sale) => sale.saleId)).toEqual([withMessage.saleId, unpaid.saleId]);
+    expect(first.earlier.map((sale) => sale.messages.map((m) => m.txnId))).toEqual([[txn], []]);
+    // Reading them changes nothing about those days.
+    expect(await saleStatus(settled.saleId)).toBe('matched');
+    expect(await saleStatus(withMessage.saleId)).toBe('unresolved');
+    expect(await txnStatus(txn)).toBe('unmatched');
+
+    await pairPayment(db, first.earlier[0].paymentId, txn);
+    await markSalePaid(db, unpaid.saleId);
+    expect((await reconcileDay(db, LATER)).earlier).toEqual([]);
+    // A sale of the day being looked at is that day's question, not an earlier one.
+    await recordSale(db, mobileSale(variantId, at(LATER, '09:00')));
+    expect((await reconcileDay(db, LATER)).earlier).toEqual([]);
+  });
+
   it('IT-REC-10 demo messages match the newest open sale and add one orphan only', async () => {
     const { variantId } = await product(5);
     const { saleId } = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));

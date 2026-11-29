@@ -81,7 +81,9 @@ export default function PaymentMessageScreen() {
       });
       const day = await reconcileDay(db);
       const match = day.matched.find((item) => item.txnId === txnId);
-      const toChoose = day.needsReview.some((sale) => sale.messages.some((message) => message.txnId === txnId));
+      const toChoose = [...day.needsReview, ...day.earlier].some((sale) =>
+        sale.messages.some((message) => message.txnId === txnId)
+      );
       setOutcome(
         match ? { kind: 'matched', amount: match.amount, at: match.at } : { kind: toChoose ? 'choose' : 'waiting' }
       );
