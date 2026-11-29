@@ -1313,14 +1313,31 @@ describe('IT-REC reconciliation', () => {
     const counted = (await reconcileDay(db, today)).cash;
     expect(counted).toMatchObject({ openingFloat: 5000, expected: 13000, variance: 0 });
 
-    // A later sale and a new float leave the saved answer alone.
+    // A later sale leaves the saved answer alone.
     await tick();
     await recordSale(db, cashSale(variantId, 1, new Date().toISOString()));
-    await saveCashFloat(db, 9000);
     expect((await reconcileDay(db, today)).cash).toEqual(counted);
 
-    // Counting again takes both into account.
-    await tick();
+    // Correcting the drawer change checks the same count again, still without
+    // the later sale, and sends the new figures.
+    await saveCashFloat(db, 9000);
+    const corrected = (await reconcileDay(db, today)).cash;
+    expect(corrected).toMatchObject({
+      drawerChange: 9000,
+      openingFloat: 9000,
+      expected: 17000,
+      countedCash: 13000,
+      variance: -4000,
+      countedAt: counted.countedAt,
+    });
+    expect((await queuedCounts()).at(-1)?.payload).toMatchObject({
+      openingFloat: 9000,
+      expectedCash: 17000,
+      countedCash: 13000,
+      updatedAt: counted.countedAt,
+    });
+
+    // Counting again takes the later sale into account.
     expect(await saveCashCount(db, today, 25000, undefined, true)).toEqual({ expected: 25000, variance: 0 });
   });
 

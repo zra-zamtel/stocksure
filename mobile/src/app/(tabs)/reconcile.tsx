@@ -7,6 +7,7 @@ import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { CashResult } from '@/components/cash-result';
+import { DrawerChange } from '@/components/drawer-change';
 import {
   Button,
   EmptyState,
@@ -255,6 +256,8 @@ export default function ReconcileScreen() {
             )}
           </>
         )}
+        {/* The owner's setting; staff count without seeing it. */}
+        {seesMoney ? <DrawerChange amount={cash.drawerChange} onSaved={reload} /> : null}
       </View>
 
       {canResolve && DEMO_TOOLS ? (

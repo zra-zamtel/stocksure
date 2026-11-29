@@ -1155,16 +1155,51 @@ export async function saveMoneySettings(
 /**
  * The change the owner keeps in the cash drawer. It syncs with the shop, so a
  * staff phone judges its cash count the same way as the owner's.
+ *
+ * A count already saved that day is checked again against the new amount: it is
+ * changed from beside the result, usually because the result looked wrong.
  */
-export async function saveCashFloat(db: SQLiteDatabase, amount: Ngwee): Promise<void> {
+export async function saveCashFloat(db: SQLiteDatabase, amount: Ngwee, day: string = todayLocal()): Promise<void> {
   if (!Number.isInteger(amount) || amount < 0) throw new Error('Enter an amount of K0 or more');
   const shop = await db.getFirstAsync<{ id: string }>('SELECT id FROM shop LIMIT 1');
   if (!shop) throw new Error('Complete the shop details first');
+
+  const count = await db.getFirstAsync<{
+    id: string;
+    countedCash: number;
+    note: string | null;
+    createdAt: string;
+    countedAt: string;
+  }>(
+    `SELECT id, counted_cash AS countedCash, note, created_at AS createdAt, updated_at AS countedAt
+       FROM reconciliation WHERE day = ? AND counted_cash IS NOT NULL`,
+    day
+  );
+  const expected = count ? amount + (await cashSalesFor(db, day, count.countedAt)) : 0;
 
   const stamp = nowIso();
   await db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE shop SET cash_float = ?, updated_at = ? WHERE id = ?', amount, stamp, shop.id);
     await enqueueSync(db, 'shop', shop.id, 'update', { id: shop.id, cashFloat: amount, updatedAt: stamp });
+    if (!count) return;
+
+    // updated_at stays the time of the count, which is what it is judged against.
+    await db.runAsync(
+      'UPDATE reconciliation SET opening_float = ?, expected_cash = ? WHERE id = ?',
+      amount,
+      expected,
+      count.id
+    );
+    await enqueueSync(db, 'reconciliation', count.id, 'update', {
+      id: count.id,
+      day,
+      openingFloat: amount,
+      countedCash: count.countedCash,
+      expectedCash: expected,
+      note: count.note ?? '',
+      createdAt: count.createdAt,
+      updatedAt: count.countedAt,
+    });
   });
 }
 
@@ -2177,6 +2212,8 @@ export interface PaymentWithoutSale {
 }
 
 export interface ReconcileCash {
+  /** What the owner keeps in the drawer now. */
+  drawerChange: Ngwee;
   openingFloat: Ngwee;
   expected: Ngwee;
   countedCash?: Ngwee;
@@ -2455,6 +2492,7 @@ export async function reconcileDay(
     })),
     paymentsWithoutSale: paymentsWithoutSale.map(toMessageRow),
     cash: {
+      drawerChange: shop?.cashFloat ?? 0,
       openingFloat,
       expected: cash.expected,
       countedCash,
