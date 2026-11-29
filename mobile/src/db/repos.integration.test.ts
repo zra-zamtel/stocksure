@@ -26,6 +26,7 @@ import {
   lowStockVariants,
   markSalePaid,
   markStaffFirstSignIn,
+  pairPayment,
   payTaxPot,
   reconcileDay,
   addPaymentMessage,
@@ -33,6 +34,7 @@ import {
   recordSale,
   restockVariant,
   saveCashCount,
+  saveCashFloat,
   saveMoneySettings,
   saveShopDetails,
   setProductPhoto,
@@ -47,7 +49,7 @@ import {
   voidSale,
   type RecordSaleInput,
 } from './repos';
-import { isInStoreBarcode, type TaxRules } from '@/core';
+import { isInStoreBarcode, todayLocal, type TaxRules } from '@/core';
 import { at, count, openBlankDb, openTestDb, stockOf, type TestDb } from '@/test/sqlite';
 
 /**
@@ -1113,6 +1115,67 @@ describe('IT-REC reconciliation', () => {
     expect(await saleStatus(a.saleId)).toBe('unresolved');
   });
 
+  it('IT-REC-04b does not offer a message up for choosing as money with no sale', async () => {
+    const { variantId } = await product(5);
+    const { saleId } = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));
+    const first = await message(8000, at(DAY, '10:02'));
+    const second = await message(8000, at(DAY, '10:06'));
+    const result = await reconcileDay(db, DAY);
+    expect(result.needsReview).toHaveLength(1);
+    expect(result.needsReview[0].messages.map((m) => m.txnId)).toEqual([first, second]);
+    expect(result.paymentsWithoutSale).toEqual([]);
+
+    await pairPayment(db, result.needsReview[0].paymentId, second);
+    const after = await reconcileDay(db, DAY);
+    expect(after.matched).toEqual([expect.objectContaining({ saleId, txnId: second })]);
+    expect(after.needsReview).toEqual([]);
+    // The other message belongs to something else, so now it is asked about.
+    expect(after.paymentsWithoutSale.map((p) => p.txnId)).toEqual([first]);
+    expect(await saleStatus(saleId)).toBe('matched');
+    expect(await txnStatus(second)).toBe('matched');
+    expect(await count(db, 'sync_queue', "entity = 'payment' AND payload LIKE ?", `%${second}%`)).toBe(1);
+  });
+
+  it('IT-REC-04c one message for two sales pays only the sale it is picked for', async () => {
+    const { variantId } = await product(5);
+    const a = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));
+    const b = await recordSale(db, mobileSale(variantId, at(DAY, '10:10')));
+    const txn = await message(8000, at(DAY, '10:05'));
+    const result = await reconcileDay(db, DAY);
+    expect(result.paymentsWithoutSale).toEqual([]);
+    const choice = (saleId: string) => result.needsReview.find((sale) => sale.saleId === saleId)!;
+
+    await pairPayment(db, choice(b.saleId).paymentId, txn);
+    const after = await reconcileDay(db, DAY);
+    expect(after.matched).toEqual([expect.objectContaining({ saleId: b.saleId, txnId: txn })]);
+    // The other sale is still unpaid; one message never settles both.
+    expect(after.salesWithoutPayment.map((sale) => sale.saleId)).toEqual([a.saleId]);
+    await expect(pairPayment(db, choice(a.saleId).paymentId, txn)).rejects.toThrow('cannot pay');
+    await expect(pairPayment(db, choice(b.saleId).paymentId, txn)).rejects.toThrow('no mobile money payment waiting');
+  });
+
+  it('IT-REC-04d cancelling the sale hands its messages back', async () => {
+    const { variantId } = await product(5);
+    const { saleId } = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));
+    const first = await message(8000, at(DAY, '10:02'));
+    const second = await message(8000, at(DAY, '10:06'));
+    await reconcileDay(db, DAY);
+    await voidSale(db, saleId, 'No payment received');
+    const result = await reconcileDay(db, DAY);
+    expect(result.needsReview).toEqual([]);
+    expect(result.paymentsWithoutSale.map((p) => p.txnId).sort()).toEqual([first, second].sort());
+  });
+
+  it('IT-REC-04e asks on the next day about a sale whose messages straddle midnight', async () => {
+    const { variantId } = await product(5);
+    const { saleId } = await recordSale(db, mobileSale(variantId, at(DAY, '23:50')));
+    await message(8000, at(DAY, '23:55'));
+    await message(8000, at('2026-11-18', '00:05'));
+    const nextDay = await reconcileDay(db, '2026-11-18');
+    expect(nextDay.needsReview.map((sale) => sale.saleId)).toEqual([saleId]);
+    expect(nextDay.paymentsWithoutSale).toEqual([]);
+  });
+
   it('IT-REC-05 keeps a hand confirmation after the matcher runs again', async () => {
     const { variantId } = await product(5);
     const { saleId } = await recordSale(db, mobileSale(variantId));
@@ -1200,17 +1263,77 @@ describe('IT-REC reconciliation', () => {
   });
 
   it('IT-REC-09 computes expected cash and keeps one cash count per day', async () => {
+    await shop();
+    await saveCashFloat(db, 5000);
     const { variantId } = await product(5);
     await recordSale(db, cashSale(variantId, 2));
-    await db.runAsync(
-      "INSERT INTO reconciliation (id, day, opening_float, created_at, updated_at) VALUES ('r1', ?, 5000, 'x', 'x')",
-      DAY
-    );
     expect(await saveCashCount(db, DAY, 20000, 'short')).toEqual({ expected: 21000, variance: -1000 });
     await expect(saveCashCount(db, DAY, 21000)).rejects.toThrow('already been saved');
     expect(await saveCashCount(db, DAY, 21000, undefined, true)).toEqual({ expected: 21000, variance: 0 });
     expect(await count(db, 'reconciliation')).toBe(1);
     expect((await reconcileDay(db, DAY)).cash).toMatchObject({ openingFloat: 5000, expected: 21000, countedCash: 21000, variance: 0 });
+  });
+
+  async function queuedCounts() {
+    const rows = await db.getAllAsync<{ entityId: string; payload: string }>(
+      "SELECT entity_id AS entityId, payload FROM sync_queue WHERE entity = 'reconciliation' ORDER BY created_at, rowid"
+    );
+    return rows.map((row) => ({ entityId: row.entityId, payload: JSON.parse(row.payload) as Record<string, unknown> }));
+  }
+
+  it('IT-REC-09b queues a cash count for the server, one record id per shop and day', async () => {
+    await shop();
+    const shopId = (await getShop(db))!.id;
+    await reconcileDay(db, DAY);
+    // Opening the Money tab is not a count, so nothing is sent.
+    expect(await queuedCounts()).toEqual([]);
+
+    await saveCashCount(db, DAY, 12000, 'blind');
+    const [staff] = await queuedCounts();
+    expect(staff.entityId).toBe(`rec_${shopId}_${DAY}`);
+    // Exactly what the server lets a staff phone send: no expected figure.
+    expect(Object.keys(staff.payload).sort()).toEqual(
+      ['countedCash', 'createdAt', 'day', 'id', 'note', 'openingFloat', 'updatedAt']
+    );
+
+    await saveCashCount(db, DAY, 13000, undefined, true);
+    const [, owner] = await queuedCounts();
+    expect(owner.payload).toMatchObject({ id: staff.entityId, countedCash: 13000, expectedCash: 0, note: '' });
+  });
+
+  it('IT-REC-09c judges a count against the drawer as it was when counted', async () => {
+    // The count is stamped "now", so this runs on today's real date.
+    const today = todayLocal();
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    await shop();
+    await saveCashFloat(db, 5000);
+    const { variantId } = await product(5);
+    await recordSale(db, cashSale(variantId, 1, new Date().toISOString()));
+    await saveCashCount(db, today, 13000, undefined, true);
+    const counted = (await reconcileDay(db, today)).cash;
+    expect(counted).toMatchObject({ openingFloat: 5000, expected: 13000, variance: 0 });
+
+    // A later sale and a new float leave the saved answer alone.
+    await tick();
+    await recordSale(db, cashSale(variantId, 1, new Date().toISOString()));
+    await saveCashFloat(db, 9000);
+    expect((await reconcileDay(db, today)).cash).toEqual(counted);
+
+    // Counting again takes both into account.
+    await tick();
+    expect(await saveCashCount(db, today, 25000, undefined, true)).toEqual({ expected: 25000, variance: 0 });
+  });
+
+  it('IT-REC-09d syncs the drawer change set in Settings', async () => {
+    await shop();
+    await saveCashFloat(db, 10000);
+    expect((await getShop(db))?.cashFloat).toBe(10000);
+    expect((await reconcileDay(db, DAY)).cash).toMatchObject({ openingFloat: 10000, expected: 10000 });
+    const row = await db.getFirstAsync<{ payload: string }>(
+      "SELECT payload FROM sync_queue WHERE entity = 'shop' AND payload LIKE '%cashFloat%'"
+    );
+    expect(JSON.parse(row!.payload)).toMatchObject({ cashFloat: 10000 });
+    await expect(saveCashFloat(db, -1)).rejects.toThrow('K0 or more');
   });
 
   it('IT-REC-10 demo messages match the newest open sale and add one orphan only', async () => {

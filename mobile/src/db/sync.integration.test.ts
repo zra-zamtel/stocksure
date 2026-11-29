@@ -460,6 +460,54 @@ describe('IT-SYNC pull and apply', () => {
   });
 });
 
+describe('IT-SYNC cash counts', () => {
+  const change = (entity: string, entityId: string, payload: Record<string, unknown>) => ({
+    entity,
+    entityId,
+    operation: 'update' as const,
+    payload,
+    cursor: '1',
+    clientCreatedAt: NOW,
+  });
+
+  it("a staff phone's count replaces the owner's own row for that day", async () => {
+    // A row the owner's phone made just by opening the Money tab.
+    await db.runAsync(
+      "INSERT INTO reconciliation (id, day, created_at, updated_at) VALUES ('rec_old', '2026-11-18', ?, ?)",
+      NOW,
+      NOW
+    );
+
+    await applyPulledChange(
+      db,
+      change('reconciliation', 'rec_shop_1_2026-11-18', {
+        id: 'rec_shop_1_2026-11-18',
+        day: '2026-11-18',
+        openingFloat: 10000,
+        countedCash: 25000,
+        note: '',
+        createdAt: NOW,
+        updatedAt: NOW,
+      })
+    );
+
+    expect(await db.getAllAsync('SELECT id, opening_float, counted_cash FROM reconciliation')).toEqual([
+      { id: 'rec_shop_1_2026-11-18', opening_float: 10000, counted_cash: 25000 },
+    ]);
+  });
+
+  it('applies the drawer change to the shop and leaves it alone otherwise', async () => {
+    await applyPulledChange(
+      db,
+      change('shop', 'shop_1', { id: 'shop_1', name: 'Shop', type: 'other', town: 'Kabwe', createdAt: NOW, updatedAt: NOW })
+    );
+    await applyPulledChange(db, change('shop', 'shop_1', { id: 'shop_1', cashFloat: 10000, updatedAt: NOW }));
+    await applyPulledChange(db, change('shop', 'shop_1', { id: 'shop_1', name: 'New name', updatedAt: NOW }));
+
+    expect(await db.getFirstAsync('SELECT name, cash_float FROM shop')).toEqual({ name: 'New name', cash_float: 10000 });
+  });
+});
+
 describe('IT-SYNC Smart Invoice receipts', () => {
   it('stores the ZRA receipt for a sale and marks the shop as connected', async () => {
     expect(await getSmartInvoiceLink(db)).toBeNull();

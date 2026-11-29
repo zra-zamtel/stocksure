@@ -227,6 +227,8 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="sales" />
         <Stack.Screen name="sale/[id]" />
+        {/* Owner and staff both count cash. */}
+        <Stack.Screen name="cash-count" />
       </Stack.Protected>
 
       <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'settings')}>

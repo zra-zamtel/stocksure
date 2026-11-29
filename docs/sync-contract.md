@@ -67,7 +67,7 @@ Every table has `id`, `created_at`, `updated_at`.
 | --- | --- |
 | `owner` | name, phone (unique), email (unique), password_hash, pin_hash |
 | `staff` | name, phone (unique), pin_hash, role (`owner` \| `staff`) |
-| `shop` | name, type (legacy: `clothes` \| `shoes` \| `general` \| `other`), profile_id, town, currency (`ZMW`), language (`en` \| `ny`), uses_barcodes (0/1), low_stock_default, turnover_tax_registered (0/1), tpin, providers_json |
+| `shop` | name, type (legacy: `clothes` \| `shoes` \| `general` \| `other`), profile_id, town, currency (`ZMW`), language (`en` \| `ny`), uses_barcodes (0/1), low_stock_default, turnover_tax_registered (0/1), tpin, providers_json, cash_float |
 | `product` | name, category, photo_uri, default_buy_price, default_sell_price, discount_json, unit, sale_warning |
 | `product_variant` | product_id, size, colour, attributes_json, barcode (unique when set), buy_price, sell_price, low_stock_level, expiry_date, batch_no |
 | `stock_movement` | variant_id, quantity_change (never 0), reason (`opening` \| `restock` \| `sale` \| `void` \| `correction`), note, sale_id |
@@ -104,6 +104,16 @@ Shop profile and product fields (shop profiles, slices 1 and 2):
   rows read their values from `size`/`colour`.
 - Payloads accept both camelCase (`profileId`, `saleWarning`,
   `expiryDate`, `batchNo`) and snake_case.
+
+Cash counts:
+
+- `reconciliation.id` is `rec_<shop id>_<day>`, so every phone's record for a
+  day is the same row. The phone queues it only when a count is saved. A staff
+  phone sends `day`, `openingFloat`, `countedCash` and `note`, and the server
+  works out `expected_cash`; the owner's phone also sends `expectedCash`.
+- A `shop` update may carry `cashFloat` (ngwee), the change kept in the cash
+  drawer, stored on the phone as `shop.cash_float`. The server has no column
+  for it: other phones receive it through the change log.
 
 ## Derived, never synced
 

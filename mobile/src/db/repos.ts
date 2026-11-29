@@ -5,6 +5,7 @@ import {
   attributesOf,
   cleanAttributes,
   cashVariance,
+  fitsSale,
   generateInStoreBarcode,
   isValidPhone,
   localDayBounds,
@@ -596,6 +597,8 @@ export interface ShopRecord {
   tpin?: string;
   providers: string[];
   onboardingCompleted: boolean;
+  /** Change kept in the cash drawer before any sale. */
+  cashFloat: Ngwee;
 }
 
 export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
@@ -612,10 +615,12 @@ export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
     tpin: string | null;
     providersJson: string;
     onboardingCompleted: number;
+    cashFloat: number;
   }>(
     `SELECT id, name, type, profile_id AS profileId, town, language, uses_barcodes AS usesBarcodes,
             low_stock_default AS lowStockDefault, turnover_tax_registered AS turnoverTaxRegistered,
-            tpin, providers_json AS providersJson, onboarding_completed AS onboardingCompleted
+            tpin, providers_json AS providersJson, onboarding_completed AS onboardingCompleted,
+            cash_float AS cashFloat
        FROM shop LIMIT 1`
   );
   if (!row) return null;
@@ -633,6 +638,7 @@ export async function getShop(db: SQLiteDatabase): Promise<ShopRecord | null> {
     tpin: row.tpin ?? undefined,
     providers: JSON.parse(row.providersJson) as string[],
     onboardingCompleted: row.onboardingCompleted === 1,
+    cashFloat: row.cashFloat,
   };
 }
 
@@ -1143,6 +1149,22 @@ export async function saveMoneySettings(
       tpin,
       updatedAt: stamp,
     });
+  });
+}
+
+/**
+ * The change the owner keeps in the cash drawer. It syncs with the shop, so a
+ * staff phone judges its cash count the same way as the owner's.
+ */
+export async function saveCashFloat(db: SQLiteDatabase, amount: Ngwee): Promise<void> {
+  if (!Number.isInteger(amount) || amount < 0) throw new Error('Enter an amount of K0 or more');
+  const shop = await db.getFirstAsync<{ id: string }>('SELECT id FROM shop LIMIT 1');
+  if (!shop) throw new Error('Complete the shop details first');
+
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE shop SET cash_float = ?, updated_at = ? WHERE id = ?', amount, stamp, shop.id);
+    await enqueueSync(db, 'shop', shop.id, 'update', { id: shop.id, cashFloat: amount, updatedAt: stamp });
   });
 }
 
@@ -2018,59 +2040,90 @@ export async function payTaxPot(
   return { amount: balance, paidAt: stamp };
 }
 
-/** Cash at closing is upserted per day, with expected cash derived, not typed. */
+/** One record per shop per day, with the same id on every phone, so two phones' rows are one row. */
+const reconciliationId = (shopId: string | undefined, day: string) =>
+  shopId ? `rec_${shopId}_${day}` : newId('rec');
+
+const shopCash = (db: SQLiteDatabase) =>
+  db.getFirstAsync<{ id: string; cashFloat: number }>('SELECT id, cash_float AS cashFloat FROM shop LIMIT 1');
+
+/** Cash taken on that day, counting only what had been sold by `until` when given. */
+async function cashSalesFor(db: SQLiteDatabase, day: string, until?: string): Promise<Ngwee> {
+  const [start, end] = localDayBounds(day);
+  const row = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(p.amount), 0) AS total
+       FROM payment p
+       JOIN sale s ON s.id = p.sale_id
+      WHERE p.method = 'cash' AND s.status = 'active' AND ${inRange('s.created_at')}
+        ${until ? 'AND julianday(s.created_at) <= julianday(?)' : ''}`,
+    ...(until ? [start, end, until] : [start, end])
+  );
+  return row?.total ?? 0;
+}
+
+/**
+ * Saves the day's cash count and queues it for the server, with expected cash
+ * derived, not typed. Staff count once and blind: their change carries no
+ * expected figure, and the server works it out. Only the owner may replace a
+ * saved count.
+ */
 export async function saveCashCount(
   db: SQLiteDatabase,
   day: string,
   countedCash: Ngwee,
   note?: string,
-  overwrite = false
+  byOwner = false
 ): Promise<{ expected: Ngwee; variance: Ngwee }> {
-  const [start, end] = localDayBounds(day);
-  const cash = await db.getFirstAsync<{
-    cashSales: number;
-    openingFloat: number | null;
-    countedCash: number | null;
-  }>(
-    `SELECT
-       COALESCE((SELECT SUM(p.amount)
-                   FROM payment p
-                   JOIN sale s ON s.id = p.sale_id
-                  WHERE p.method = 'cash' AND s.status = 'active' AND ${inRange('s.created_at')}), 0) AS cashSales,
-       (SELECT opening_float FROM reconciliation WHERE day = ?) AS openingFloat,
-       (SELECT counted_cash FROM reconciliation WHERE day = ?) AS countedCash`,
-    start,
-    end,
-    day,
+  const shop = await shopCash(db);
+  const saved = await db.getFirstAsync<{ countedCash: number | null }>(
+    'SELECT counted_cash AS countedCash FROM reconciliation WHERE day = ?',
     day
   );
-
-  if (!overwrite && cash?.countedCash !== null && cash?.countedCash !== undefined) {
+  if (!byOwner && saved && saved.countedCash !== null) {
     throw new Error('A cash count for today has already been saved');
   }
 
-  const openingFloat = cash?.openingFloat ?? 0;
-  const expected = openingFloat + (cash?.cashSales ?? 0);
-  const variance = countedCash - expected;
   const stamp = nowIso();
+  const openingFloat = shop?.cashFloat ?? 0;
+  const { expected, variance } = cashVariance(openingFloat, await cashSalesFor(db, day, stamp), countedCash);
+  // The server's note column holds 255 characters.
+  const kept = (note ?? '').slice(0, 255);
 
-  await db.runAsync(
-    `INSERT INTO reconciliation (id, day, opening_float, counted_cash, expected_cash, note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(day) DO UPDATE SET
-       counted_cash = excluded.counted_cash,
-       expected_cash = excluded.expected_cash,
-       note = excluded.note,
-       updated_at = excluded.updated_at`,
-    newId('rec'),
-    day,
-    openingFloat,
-    countedCash,
-    expected,
-    note ?? null,
-    stamp,
-    stamp
-  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO reconciliation (id, day, opening_float, counted_cash, expected_cash, note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(day) DO UPDATE SET
+         opening_float = excluded.opening_float,
+         counted_cash = excluded.counted_cash,
+         expected_cash = excluded.expected_cash,
+         note = excluded.note,
+         updated_at = excluded.updated_at`,
+      reconciliationId(shop?.id, day),
+      day,
+      openingFloat,
+      countedCash,
+      expected,
+      kept || null,
+      stamp,
+      stamp
+    );
+    const row = await db.getFirstAsync<{ id: string; createdAt: string }>(
+      'SELECT id, created_at AS createdAt FROM reconciliation WHERE day = ?',
+      day
+    );
+    await enqueueSync(db, 'reconciliation', row!.id, 'update', {
+      id: row!.id,
+      day,
+      openingFloat,
+      countedCash,
+      note: kept,
+      // The server refuses these from a staff phone.
+      ...(byOwner ? { expectedCash: expected } : {}),
+      createdAt: row!.createdAt,
+      updatedAt: stamp,
+    });
+  });
 
   return { expected, variance };
 }
@@ -2133,12 +2186,20 @@ export interface ReconcileCash {
   countedAt?: string;
 }
 
+/** A sale the matcher would not guess about, with the messages that could have paid it. */
+export interface SaleToChoose extends SaleWithoutPayment {
+  paymentId: string;
+  /** Oldest first. */
+  messages: PaymentWithoutSale[];
+}
+
 export interface ReconcileDayResult {
   day: string;
   matched: ReconciledMatch[];
   salesWithoutPayment: SaleWithoutPayment[];
-  /** More than one payment fits: the owner must choose. */
-  needsReview: SaleWithoutPayment[];
+  /** More than one pairing fits: the owner must choose. */
+  needsReview: SaleToChoose[];
+  /** Money no sale claims. A message still up for choosing is not listed here. */
   paymentsWithoutSale: PaymentWithoutSale[];
   cash: ReconcileCash;
 }
@@ -2227,23 +2288,22 @@ export async function reconcileDay(
   const open = payments.filter((payment) => !payment.confirmedAt && !payment.matchedTxnId);
   const openTxns = txns.filter((txn) => txn.settled !== 1);
 
-  const result = matchPayments(
-    open.map((payment) => ({
-      id: payment.paymentId,
-      amount: payment.amount,
-      reference: payment.reference ?? undefined,
-      provider: payment.provider ?? undefined,
-      at: payment.createdAt,
-    })),
-    openTxns.map((txn) => ({
-      id: txn.id,
-      amount: txn.amount,
-      reference: txn.reference ?? undefined,
-      provider: txn.provider,
-      at: txn.receivedAt,
-    })),
-    windowMinutes
-  );
+  const asSale = (payment: (typeof payments)[number]) => ({
+    id: payment.paymentId,
+    amount: payment.amount,
+    reference: payment.reference ?? undefined,
+    provider: payment.provider ?? undefined,
+    at: payment.createdAt,
+  });
+  const asMessage = (txn: (typeof txns)[number]) => ({
+    id: txn.id,
+    amount: txn.amount,
+    reference: txn.reference ?? undefined,
+    provider: txn.provider,
+    at: txn.receivedAt,
+  });
+
+  const result = matchPayments(open.map(asSale), openTxns.map(asMessage), windowMinutes);
 
   // matchPayments calls its first argument "sales"; here those are payment ids.
   const newPairs = new Map(result.matched.map((match) => [match.saleId, match.receivedId]));
@@ -2258,17 +2318,7 @@ export async function reconcileDay(
   const ambiguousPaymentIds = new Set(result.ambiguousSales);
   const stamp = nowIso();
 
-  const cashRow = await db.getFirstAsync<{ cashSales: number }>(
-    `SELECT COALESCE(SUM(p.amount), 0) AS cashSales
-       FROM payment p
-       JOIN sale s ON s.id = p.sale_id
-      WHERE p.method = 'cash'
-        AND s.status = 'active'
-        AND ${inRange('s.created_at')}`,
-    start,
-    end
-  );
-
+  const shop = await shopCash(db);
   const existing = await db.getFirstAsync<{
     openingFloat: number;
     countedCash: number | null;
@@ -2280,10 +2330,13 @@ export async function reconcileDay(
     day
   );
 
-  const openingFloat = existing?.openingFloat ?? 0;
   const countedCash = existing?.countedCash ?? undefined;
+  const countedAt = countedCash === undefined ? undefined : existing?.updatedAt ?? undefined;
+  // A saved count is judged against the drawer as it was then: a later sale or
+  // a changed float must not turn it into "missing" or "extra".
+  const openingFloat = countedCash === undefined ? shop?.cashFloat ?? 0 : existing?.openingFloat ?? 0;
   // Expected cash comes from the same helper the UI uses, so the two cannot drift.
-  const cash = cashVariance(openingFloat, cashRow?.cashSales ?? 0, countedCash ?? 0);
+  const cash = cashVariance(openingFloat, await cashSalesFor(db, day, countedAt), countedCash ?? 0);
 
   const isMatched = (payment: (typeof payments)[number]) =>
     Boolean(payment.confirmedAt) || txnByPaymentId.has(payment.paymentId);
@@ -2292,8 +2345,22 @@ export async function reconcileDay(
   const salesWithoutPayment = inDayPayments.filter(
     (payment) => !isMatched(payment) && !ambiguousPaymentIds.has(payment.paymentId)
   );
-  const ambiguousSales = inDayPayments.filter((payment) => ambiguousPaymentIds.has(payment.paymentId));
-  const paymentsWithoutSale = txns.filter((txn) => txn.inDay === 1 && !matchedTxnIds.has(txn.id));
+  // Each sale to choose for, with its messages. A sale from the neighbouring day
+  // is shown when one of them arrived today, so that message can be settled here.
+  const choices = payments
+    .filter((payment) => ambiguousPaymentIds.has(payment.paymentId))
+    .map((payment) => ({
+      payment,
+      messages: openTxns
+        .filter((txn) => fitsSale(asSale(payment), asMessage(txn), windowMinutes))
+        .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime()),
+    }))
+    .filter(({ payment, messages }) => payment.inDay === 1 || messages.some((txn) => txn.inDay === 1));
+  // Offering one of these as "money with no sale" too could record a sale twice.
+  const underReview = new Set(choices.flatMap(({ messages }) => messages.map((txn) => txn.id)));
+  const paymentsWithoutSale = txns.filter(
+    (txn) => txn.inDay === 1 && !matchedTxnIds.has(txn.id) && !underReview.has(txn.id)
+  );
 
   await db.withTransactionAsync(async () => {
     for (const [paymentId, txnId] of newPairs) {
@@ -2335,8 +2402,11 @@ export async function reconcileDay(
          sale_no_payment_count = excluded.sale_no_payment_count,
          payment_no_sale_count = excluded.payment_no_sale_count,
          expected_cash = excluded.expected_cash,
-         updated_at = excluded.updated_at`,
-      newId('rec'),
+         opening_float = excluded.opening_float,
+         -- Once counted, updated_at is when the count was saved.
+         updated_at = CASE WHEN reconciliation.counted_cash IS NULL
+                           THEN excluded.updated_at ELSE reconciliation.updated_at END`,
+      reconciliationId(shop?.id, day),
       day,
       matchedPayments.length,
       salesWithoutPayment.length,
@@ -2357,6 +2427,14 @@ export async function reconcileDay(
     provider: payment.provider ?? undefined,
     reference: payment.reference ?? undefined,
   });
+  const toMessageRow = (txn: (typeof txns)[number]): PaymentWithoutSale => ({
+    txnId: txn.id,
+    provider: txn.provider,
+    amount: txn.amount,
+    sender: txn.sender ?? undefined,
+    reference: txn.reference ?? undefined,
+    receivedAt: txn.receivedAt,
+  });
 
   return {
     day,
@@ -2370,22 +2448,19 @@ export async function reconcileDay(
       at: payment.createdAt,
     })),
     salesWithoutPayment: salesWithoutPayment.map(toSaleRow),
-    needsReview: ambiguousSales.map(toSaleRow),
-    paymentsWithoutSale: paymentsWithoutSale.map((txn) => ({
-      txnId: txn.id,
-      provider: txn.provider,
-      amount: txn.amount,
-      sender: txn.sender ?? undefined,
-      reference: txn.reference ?? undefined,
-      receivedAt: txn.receivedAt,
+    needsReview: choices.map(({ payment, messages }) => ({
+      ...toSaleRow(payment),
+      paymentId: payment.paymentId,
+      messages: messages.map(toMessageRow),
     })),
+    paymentsWithoutSale: paymentsWithoutSale.map(toMessageRow),
     cash: {
       openingFloat,
       expected: cash.expected,
       countedCash,
       variance: countedCash === undefined ? undefined : cash.variance,
       note: existing?.note ?? undefined,
-      countedAt: countedCash === undefined ? undefined : existing?.updatedAt ?? undefined,
+      countedAt,
     },
   };
 }
@@ -2417,6 +2492,45 @@ export async function markSalePaid(db: SQLiteDatabase, saleId: string): Promise<
     await enqueueSync(db, 'sale', saleId, 'update', {
       sale: { id: saleId, reconcileStatus: 'matched', updatedAt: stamp },
     });
+  });
+}
+
+/**
+ * The owner picks which message paid for a sale when more than one pairing
+ * fitted. It is stored like a pair the matcher made, so the message cannot
+ * settle another sale and any other message stays open.
+ */
+export async function pairPayment(db: SQLiteDatabase, paymentId: string, txnId: string): Promise<void> {
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    const payment = await db.getFirstAsync<{ saleId: string; amount: number }>(
+      `SELECT p.sale_id AS saleId, p.amount
+         FROM payment p
+         JOIN sale s ON s.id = p.sale_id
+        WHERE p.id = ? AND p.method = 'mobile_money' AND s.status = 'active'
+          AND p.confirmed_at IS NULL AND p.matched_txn_id IS NULL`,
+      paymentId
+    );
+    if (!payment) throw new Error('This sale has no mobile money payment waiting');
+
+    const free = await db.getFirstAsync<{ id: string }>(
+      `SELECT t.id FROM mobile_money_txn t
+        WHERE t.id = ? AND t.status <> 'ignored' AND t.amount = ?
+          AND NOT EXISTS (SELECT 1 FROM payment p JOIN sale s ON s.id = p.sale_id
+                           WHERE p.matched_txn_id = t.id AND s.status = 'active')`,
+      txnId,
+      payment.amount
+    );
+    if (!free) throw new Error('That message cannot pay for this sale');
+
+    await db.runAsync('UPDATE payment SET matched_txn_id = ?, updated_at = ? WHERE id = ?', txnId, stamp, paymentId);
+    await enqueueSync(db, 'payment', paymentId, 'update', { id: paymentId, matchedTxnId: txnId, updatedAt: stamp });
+    await db.runAsync("UPDATE sale SET reconcile_status = 'matched', updated_at = ? WHERE id = ?", stamp, payment.saleId);
+    await enqueueSync(db, 'sale', payment.saleId, 'update', {
+      sale: { id: payment.saleId, reconcileStatus: 'matched', updatedAt: stamp },
+    });
+    await db.runAsync("UPDATE mobile_money_txn SET status = 'matched', updated_at = ? WHERE id = ?", stamp, txnId);
+    await enqueueSync(db, 'mobile_money_txn', txnId, 'update', { id: txnId, status: 'matched', updatedAt: stamp });
   });
 }
 

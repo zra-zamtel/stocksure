@@ -39,7 +39,7 @@ item for each round.
 Do one round of the five jobs in English, then a second round in Nyanja (see
 Extra checks). Before each round:
 
-1. If an old Airtel card is still waiting on **Money**, press **Money came**
+1. If an old Airtel card is still waiting on **Money**, tap **Yes**
    on it.
 2. Make one unpaid Airtel sale for job 4: **Sell** > tap **Sports socks**
    twice (K120) > **Pay** > **Mobile money** > **Already paid? Type the code**
@@ -69,7 +69,7 @@ Act like that person.
 | 1 Sell shoes for cash | Sell the black school shoes, paid in cash | **Sell** (blue, middle of the bottom bar) > tap the shoes picture > **Pay · K…** > **Cash** | A big green tick with K280; shoes stock goes down by 1 | 1 min |
 | 2 Add a dress | Add a dress: buy 100, sell 150, 5 in stock | **Stock** > **Add product** > photo or **Skip** > **Next** > name > **Next** > You pay 100, You sell for 150 > **Next** > 5 (or **+5**) > **Save product** | "Profit K50 each" with a green up arrow on the price step; then the dress page with 5 in stock | 3 min |
 | 3 Add 10 to a low item | Add 10 to the next low item | **Today** alert card > **Restock** (or **Stock** > tap the item) > **+10** > **Add 10** | "Now N" goes up by 10 before you save; nothing saved if you close the sheet; after saving, the card no longer shows it as low | 1 min |
-| 4 Airtel money came | Mark the K120 Airtel sale as paid | **Money** > the "Sale, no money yet" card > **Money came** | The card goes; the status turns green **All good**; **No money** first asks "Cancel this sale?" | 1 min |
+| 4 Airtel money came | Mark the K120 Airtel sale as paid | **Money** > the "Did you get this money?" card > **Yes** | The card goes; **All phone payments match** shows if nothing else is waiting; **No** first asks "Cancel this sale?" | 1 min |
 | 5 See the tax | Find how much tax you may owe and by when | **Tax** tab | "You may owe K…" with a date; the jar; "An estimate, not a tax return"; **I put aside K…** on the next screen does not move money | 30 s |
 
 ## Extra checks

@@ -10,6 +10,7 @@ import { voidSale } from '@/db/repos';
 import { SmartInvoiceCard } from '@/components/smart-invoice-card';
 import { useI18n } from '@/i18n';
 import { formatDateTime, formatKwacha } from '@/lib/format';
+import { saleStatusView } from '@/lib/sale-status';
 import { colors, themed, typeScale } from '@/theme/tokens';
 
 export default function SaleScreen() {
@@ -81,6 +82,12 @@ export default function SaleScreen() {
     }
   }
 
+  const status = saleStatusView({
+    status: sale.status,
+    reconcileStatus: sale.reconcileStatus,
+    cashOnly: sale.payments.length > 0 && sale.payments.every((payment) => payment.method === 'cash'),
+  });
+
   return (
     <Screen back
       title={`${t('sales.title')} · ${sale.createdAt.slice(11, 16)}`}
@@ -89,10 +96,7 @@ export default function SaleScreen() {
       <Card>
         <View style={styles.statusRow}>
           <Text style={styles.muted}>{t('sales.status')}</Text>
-          <Pill
-            label={sale.status === 'void' ? t('sales.voided') : sale.reconcileStatus}
-            tone={sale.status === 'void' ? 'danger' : sale.reconcileStatus === 'matched' ? 'success' : 'warning'}
-          />
+          <Pill label={t(status.key)} tone={status.tone} />
         </View>
         {seesMoney ? (
           <>
@@ -152,7 +156,6 @@ export default function SaleScreen() {
               onPress={handleVoid}
             />
             {submitError ? <Text style={styles.error}>{submitError}</Text> : null}
-            <Text style={styles.muted}>{t('tax.pot.simulated')}</Text>
           </Card>
         </>
       ) : null}
