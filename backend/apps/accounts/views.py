@@ -90,48 +90,83 @@ def issue_email_code(user: User, purpose: str) -> tuple[EmailCode, str]:
 
 
 def send_email_code(user: User, code: str, purpose: str) -> None:
+    hello = f"Hello {user.full_name or 'there'},"
+    details = [("Email", user.email), ("Expires", "in 10 minutes"), ("Account", user.phone)]
     if purpose == EmailCode.Purpose.PASSWORD_RESET:
-        subject = "Your StockSure password reset code"
-        heading = "Reset your password"
-        lead = "Enter this code in the StockSure app to set a new password:"
+        send_branded(
+            to=user.email,
+            subject="Your StockSure password reset code",
+            preheader="Use this code to choose a new password. It expires in 10 minutes.",
+            eyebrow="Password reset",
+            heading="Set a new password",
+            paragraphs=[
+                hello,
+                "Enter this code in the StockSure app to choose a new password.",
+            ],
+            code=code,
+            details=details,
+            note=(
+                "If you did not ask to reset your password, ignore this email. Your password "
+                "has not changed. Never share this code."
+            ),
+        )
     else:
-        subject = "Your StockSure confirmation code"
-        heading = "Confirm your email"
-        lead = "Enter this code in the StockSure app to confirm your email address:"
-    send_branded(
-        to=user.email,
-        subject=subject,
-        heading=heading,
-        paragraphs=[f"Hello {user.full_name or 'there'},", lead],
-        code=code,
-        note=(
-            f"This code is for the account {user.phone}. It works once and expires in "
-            "10 minutes. If you did not ask for it, ignore this email. Never share this code."
-        ),
-    )
+        send_branded(
+            to=user.email,
+            subject="Your StockSure confirmation code",
+            preheader="Use this code to finish setting up your shop. It expires in 10 minutes.",
+            eyebrow="One last step",
+            heading="Confirm your email",
+            paragraphs=[
+                hello,
+                "Enter this code in the StockSure app to finish creating your account.",
+            ],
+            code=code,
+            details=details,
+            note=(
+                "If you did not ask for this code, ignore this email. Never share it: anyone "
+                "who has it can open your account."
+            ),
+        )
 
 
-def notify_account_change(user: User, subject: str, what: str) -> None:
+def when_lusaka() -> str:
+    """The time a notice happened, in the owner's time zone, not the server's."""
+    return f"{timezone.localtime():%d %b %Y at %H:%M} (Lusaka time)"
+
+
+def notify_account_change(
+    user: User,
+    subject: str,
+    what: str,
+    *,
+    details: list[tuple[str, str]] | None = None,
+    note: str | None = None,
+    tone: str = "info",
+) -> None:
     """Tell the owner by email that something important changed on the account.
 
     Only a confirmed address is used, and a mail failure never undoes the change.
     """
     if not user.email or user.email_verified_at is None:
         return
+    rows = [*(details or []), ("When", when_lusaka())]
+    title = subject[:1].upper() + subject[1:]
     try:
         send_branded(
             to=user.email,
-            subject=f"StockSure: {subject}",
-            heading=subject[:1].upper() + subject[1:],
-            paragraphs=[
-                f"Hello {user.full_name or 'there'},",
-                what,
-                f"When: {timezone.now():%d %b %Y, %H:%M} UTC",
-            ],
-            note=(
-                "If this was you, there is nothing to do. If it was not, change your "
-                "password in the StockSure app straight away."
+            subject=f"StockSure: {title}",
+            preheader=what,
+            eyebrow="Account notice",
+            heading=title,
+            paragraphs=[f"Hello {user.full_name or 'there'},", what],
+            details=rows,
+            note=note
+            or (
+                "If this was not you, change your password in the StockSure app straight "
+                "away."
             ),
+            tone=tone,
         )
     except Exception as exc:  # noqa: BLE001 - a notice must never block the change
         logger.warning("Could not send the account notice to %s: %s", user.id, exc)
@@ -584,7 +619,17 @@ class ConfirmPasswordResetView(APIView):
             user.set_password(data["password"])
             user.save(update_fields=["password"])
 
-        notify_account_change(user, "your password was changed", "The password for your StockSure account was changed.")
+        notify_account_change(
+            user,
+            "your password was changed",
+            "The password for your StockSure account was changed.",
+            details=[("Email", user.email)],
+            note=(
+                "If this was you, there is nothing to do. If it was not, reset your password "
+                "in the app now and check your shop's records."
+            ),
+            tone="warning",
+        )
         return Response(auth_payload(user), status=status.HTTP_200_OK)
 
 
@@ -716,7 +761,15 @@ class ConfirmPinResetView(APIView):
             reset.save(update_fields=["used_at"])
 
         notify_account_change(
-            user, "your app PIN was reset", "The PIN for the StockSure app on your phone was reset."
+            user,
+            "your app PIN was reset",
+            "The PIN that opens StockSure on your phone was reset.",
+            details=[("Phone", user.phone)],
+            note=(
+                "If this was you, open the app with your new PIN. If it was not, reset your "
+                "PIN again and check your shop's records."
+            ),
+            tone="warning",
         )
         return Response(OwnerSerializer(user).data, status=status.HTTP_200_OK)
 
@@ -814,7 +867,17 @@ class RegisterStaffView(APIView):
         notify_account_change(
             request.user,
             "a staff member was added",
-            f"{user.full_name} ({user.phone}) was added as staff to {membership.shop.name}.",
+            f"{user.full_name} ({user.phone}) can now record sales and count cash at "
+            f"{membership.shop.name}.",
+            details=[
+                ("Staff", f"{user.full_name} ({user.phone})"),
+                ("Shop", membership.shop.name),
+            ],
+            note=(
+                "Staff can record sales, see stock and selling prices, and count cash at "
+                "closing. They cannot see buy prices, profit, discounts, tax or settings. If "
+                "you did not add this person, reset their PIN in Settings straight away."
+            ),
         )
         return Response(StaffSerializer(user).data, status=status.HTTP_201_CREATED)
 
@@ -836,9 +899,19 @@ class ResetStaffPinView(APIView):
             staff = User.objects.filter(id=staff_id, staff_profile__isnull=False).first()
         except (ValueError, TypeError):
             staff = None
-        if staff is None or not Membership.objects.filter(
-            user=staff, role=Membership.Role.ASSISTANT, shop__owner=request.user, is_active=True
-        ).exists():
+        membership = (
+            Membership.objects.select_related("shop")
+            .filter(
+                user=staff,
+                role=Membership.Role.ASSISTANT,
+                shop__owner=request.user,
+                is_active=True,
+            )
+            .first()
+            if staff is not None
+            else None
+        )
+        if membership is None:
             # A staff member from another shop is reported as missing, so the
             # endpoint cannot be used to discover other owners' staff IDs.
             return error(
@@ -868,7 +941,17 @@ class ResetStaffPinView(APIView):
         notify_account_change(
             request.user,
             "a staff PIN was reset",
-            f"The PIN for {staff.full_name} ({staff.phone}) was reset.",
+            f"The PIN for {staff.full_name} ({staff.phone}) was reset. They will choose a new "
+            "PIN the next time they sign in.",
+            details=[
+                ("Staff", f"{staff.full_name} ({staff.phone})"),
+                ("Shop", membership.shop.name),
+            ],
+            note=(
+                "If you did not do this, check your staff list in Settings. Only you can reset "
+                "a staff PIN."
+            ),
+            tone="warning",
         )
         return Response(StaffSerializer(staff).data, status=status.HTTP_200_OK)
 
