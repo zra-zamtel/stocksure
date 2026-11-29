@@ -21,13 +21,13 @@ import { colors, elevation, iconSize, radii, spacing, themed, touch, typeScale }
 
 export default function TabsLayout() {
   const { t } = useI18n();
-  const { can } = useAuth();
+  const { user, can } = useAuth();
   const insets = useSafeAreaInsets();
   useAutoSync();
   // Money shows how many questions are waiting, read again on each tab change.
   const pathname = usePathname();
   const moneyVersion = useMoneyVersion();
-  const { data: waiting } = useOpenQuestions(can('reconcile.resolve'), `${pathname}#${moneyVersion}`);
+  const { data: waiting } = useOpenQuestions(user, `${pathname}#${moneyVersion}`);
   // Sit the bar above Android's 3-button bar or gesture strip, with a little
   // breathing room even on phones that report no bottom inset.
   const bottomPad = Math.max(insets.bottom, 0) + 10;

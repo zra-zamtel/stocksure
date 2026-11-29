@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   StyleSheet,
@@ -50,7 +51,10 @@ export function PressScale({
   accessibilityRole = 'button',
   accessibilityActions,
   onAccessibilityAction,
+  selected,
 }: {
+  /** For a tile that is one of a set to pick from. */
+  selected?: boolean;
   /** Extra TalkBack actions, for a control drawn inside the tile (e.g. "remove one"). */
   accessibilityActions?: readonly AccessibilityActionInfo[];
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
@@ -75,7 +79,7 @@ export function PressScale({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!disabled, selected }}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
       disabled={disabled}
@@ -261,7 +265,8 @@ export function BottomSheet({
 
   return (
     <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={onClose}>
-      <View style={styles.sheetRoot}>
+      {/* Lifts the sheet above the keyboard when it holds a text field. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.sheetRoot}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrim]}>
           {/* Tap outside to close. TalkBack skips it: the close button and Back do the same. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessible={false} />
@@ -289,7 +294,7 @@ export function BottomSheet({
           </View>
           {children}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

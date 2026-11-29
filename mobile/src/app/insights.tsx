@@ -12,9 +12,11 @@ import {
   type ColumnPoint,
   type RankedItem,
 } from '@/components/charts';
+import { useAuth } from '@/auth/session';
+import { MoneyStatementCard } from '@/components/money-statement';
 import { EmptyState, ErrorState, IconButton, LoadingList, Screen } from '@/components/ui';
-import { change, type InsightPeriod, type Insights, type PaymentKey } from '@/core';
-import { useInsights } from '@/db/hooks';
+import { change, type InsightPeriod, type Insights, type PaymentKey, type PeriodStatement } from '@/core';
+import { useInsights, useMoneyStatement } from '@/db/hooks';
 import { useI18n } from '@/i18n';
 import { formatCount, formatKwacha } from '@/lib/format';
 import { spacing } from '@/theme/tokens';
@@ -37,6 +39,8 @@ export default function InsightsScreen() {
   const [metric, setMetric] = useState<ProductMetric>('sales');
   const [timeView, setTimeView] = useState<TimeView>('hour');
   const { data, loading, error, reload } = useInsights(period);
+  const { user, can } = useAuth();
+  const { data: statement } = useMoneyStatement(period, can('money.insights') ? user : null);
 
   const back = <IconButton name="close" label={t('common.back')} onPress={() => router.back()} />;
 
@@ -65,6 +69,7 @@ export default function InsightsScreen() {
       ) : (
         <Body
           data={data}
+          statement={statement}
           t={t}
           metric={metric}
           onMetric={setMetric}
@@ -78,12 +83,14 @@ export default function InsightsScreen() {
 
 function Body({
   data,
+  statement,
   t,
   metric,
   onMetric,
   timeView,
   onTimeView,
 }: {
+  statement: PeriodStatement | null;
   data: Insights;
   t: Translate;
   metric: ProductMetric;
@@ -124,6 +131,9 @@ function Body({
           deltaLabel={previous.avgSale > 0 ? vs : t('insights.noCompare')}
         />
       </View>
+
+      {/* Shown with no sales too: money can go out on a quiet week. */}
+      {statement ? <MoneyStatementCard statement={statement} period={period} /> : null}
 
       {!hasSales ? (
         <EmptyState

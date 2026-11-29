@@ -10,7 +10,7 @@ import { MoneyKeypad } from '@/components/money-keypad';
 import { Button, Field, Icon, LoadingList, Screen, TextLink } from '@/components/ui';
 import { PermissionError, toNgwee, type Ngwee } from '@/core';
 import { useReconciliation } from '@/db/hooks';
-import { saveCashCount } from '@/db/repos';
+import { DayClosedError, saveCashCount } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
 import { colors, fonts, iconSize, spacing, themed, typeScale } from '@/theme/tokens';
@@ -23,7 +23,7 @@ export default function CashCountScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const db = useSQLiteContext();
-  const { can, deviceToken } = useAuth();
+  const { user, can, deviceToken } = useAuth();
   const guard = usePermissionGuard();
   const sync = useSyncRenewing();
   const { data, initialLoading, error, reload } = useReconciliation();
@@ -72,6 +72,14 @@ export default function CashCountScreen() {
     );
   }
 
+  if (cash.closed) {
+    return (
+      <Screen title={t('money.cash.count')} back footer={done}>
+        <Notice tone="info">{t('money.dayClosed')}</Notice>
+      </Screen>
+    );
+  }
+
   // Staff count once.
   if (!seesMoney && cash.countedCash !== undefined) {
     return (
@@ -96,7 +104,7 @@ export default function CashCountScreen() {
     try {
       guard('cash.count');
       const counted = toNgwee(typed);
-      const { expected } = await saveCashCount(db, day, counted, note.trim(), seesMoney);
+      const { expected } = await saveCashCount(db, day, counted, note.trim(), seesMoney, user?.id);
       setSaved({ counted, expected });
       reload();
       // Send it now so the owner's phone can see it. Offline, it waits in the queue.
@@ -105,7 +113,9 @@ export default function CashCountScreen() {
       setProblem(
         cause instanceof PermissionError
           ? t('permission.denied')
-          : cause instanceof Error
+          : cause instanceof DayClosedError
+            ? t('money.dayClosed')
+            : cause instanceof Error
             ? cause.message
             : t('reconcile.error')
       );

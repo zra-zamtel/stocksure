@@ -10,6 +10,12 @@ export type Permission =
   | 'sales.view'
   | 'stock.view'
   | 'cash.count'
+  /** Write down money spent on the shop. */
+  | 'expense.record'
+  /** Decide whether a staff claim was a shop expense; take money for oneself. */
+  | 'expense.approve'
+  /** Close a day, and open it again. */
+  | 'reconciliation.close'
   /** Buy prices, profit and discounts given. */
   | 'money.insights'
   | 'products.manage'
@@ -27,6 +33,9 @@ const GRANTS: Record<Role, readonly Permission[]> = {
     'sales.view',
     'stock.view',
     'cash.count',
+    'expense.record',
+    'expense.approve',
+    'reconciliation.close',
     'money.insights',
     'products.manage',
     'stock.override',
@@ -36,7 +45,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
     'settings.view',
     'staff.manage',
   ],
-  staff: ['sales.record', 'sales.view', 'stock.view', 'cash.count'],
+  staff: ['sales.record', 'sales.view', 'stock.view', 'cash.count', 'expense.record'],
 };
 
 export class PermissionError extends Error {
@@ -82,6 +91,10 @@ export const SCREEN_PERMISSIONS = {
   productDetail: 'products.manage',
   scan: 'products.manage',
   saleNew: 'sales.record',
+  expenseNew: 'expense.record',
+  expenseList: 'expense.record',
+  expenseReview: 'expense.approve',
+  dayClose: 'reconciliation.close',
 } as const satisfies Record<string, Permission>;
 
 export type ProtectedScreen = keyof typeof SCREEN_PERMISSIONS;

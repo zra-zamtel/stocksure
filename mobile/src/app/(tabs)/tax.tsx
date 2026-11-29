@@ -78,7 +78,7 @@ export default function TaxScreen() {
           tone="warning"
           action={<TextLink accent label={t('tax.openMoney')} onPress={() => router.push('/reconcile')} />}
         >
-          {t('tax.unreconciled', { count: snapshot.unresolvedSales })}
+          {t('tax.atRisk', { amount: formatKwacha(snapshot.atRisk), count: snapshot.unresolvedSales })}
         </Notice>
       ) : null}
 
