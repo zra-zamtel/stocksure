@@ -124,7 +124,7 @@ export default function SalesScreen() {
                   iconTone={tone}
                   title={formatKwacha(sale.total)}
                   meta={meta}
-                  right={<Pill label={label} tone={tone} />}
+                  below={<Pill label={label} tone={tone} />}
                   accessibilityLabel={`${dayLabel(group.day)} ${when}, ${formatKwacha(sale.total)}, ${method ?? ''}, ${label}`}
                   onPress={() => router.push(`/sale/${sale.id}`)}
                 />

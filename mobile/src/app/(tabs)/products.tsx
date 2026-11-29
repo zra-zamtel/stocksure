@@ -195,10 +195,11 @@ export default function ProductsScreen() {
 
       {categories.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>
-          <Choice label={t('products.category.all')} selected={category === null} onPress={() => setCategory(null)} />
+          <Choice fit label={t('products.category.all')} selected={category === null} onPress={() => setCategory(null)} />
           {categories.map((name) => (
             <Choice
               key={name}
+              fit
               label={name}
               selected={category === name}
               onPress={() => setCategory((current) => (current === name ? null : name))}

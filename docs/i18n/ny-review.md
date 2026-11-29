@@ -4,7 +4,7 @@ Henry: these Nyanja lines were machine-translated on 27 Nov 2026 (first pass, by
 
 Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money, ndalama za m'manja = cash, zosunga = backup, nambala ya msonkho = tax number, msonkho wa pa malonda = tax on sales, mtundu = type.
 
-## 1. Machine-translated, please check (202)
+## 1. Machine-translated, please check (207)
 
 | Key | English | Nyanja (first pass) |
 |---|---|---|
@@ -58,13 +58,17 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | money.notSale | Not a sale | Si malonda |
 | money.phone.allMatched | All phone payments match | Malipiro onse a pa foni agwirizana |
 | money.phone.ask | Did a customer pay by phone? | Kodi kasitomala walipira pa foni? |
+| money.phone.earlier | From earlier days | Za masiku am'mbuyomu |
 | money.phone.paste | Paste the message | Ikani uthenga |
+| money.phone.showAll | Show all {count} | Onetsani zonse {count} |
+| money.phone.showFewer | Show fewer | Onetsani zochepa |
 | money.phone.title | Phone payments | Malipiro a pa foni |
 | money.q.askStaff | If it was a sale, ask your staff to record it. | Ngati anali malonda, pemphani wantchito wanu awalembe. |
 | money.q.gotIt | Did you get this money? | Kodi ndalama izi mwazilandira? |
 | money.q.messageAt | {provider} message at {time} | Uthenga wa {provider} nthawi ya {time} |
 | money.q.noMoney | No money came | Ndalama sizinafike |
 | money.q.saleAt | Sale by {provider} at {time} | Malonda a {provider} nthawi ya {time} |
+| money.q.saleOn | Sale by {provider} on {date} at {time} | Malonda a {provider} pa {date} nthawi ya {time} |
 | money.q.wasSale | Was this a sale? | Kodi awa anali malonda? |
 | money.q.which | Which message paid for this sale? | Ndi uthenga uti womwe walipira malonda awa? |
 | money.q.whichHint | Ask the customer if you are not sure. | Ngati simukudziwa, funsani kasitomala. |
@@ -210,6 +214,7 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | tax.pot.putAsideAmount | I put aside {amount} | Ndasunga {amount} |
 | tax.pot.recordOnly | StockSure doesn't move money. Keep this amount somewhere safe, then record it here. | StockSure sisuntha ndalama. Sungani ndalama izi pamalo otetezeka, kenako lembani apa. |
 | tax.putAside | Put money aside | Sungani ndalama pambali |
+| tax.unreconciled | Some payments are not confirmed. Check them on Money. | Malipiro ena sanatsimikizidwe. Awoneni pa Ndalama. |
 
 ## 2. Kept in English on purpose (15)
 
