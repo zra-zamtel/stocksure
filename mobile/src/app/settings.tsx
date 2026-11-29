@@ -6,13 +6,13 @@ import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { Toggle } from '@/components/charts';
 import { Button, Choice, Field, Icon, IconButton, Screen, SectionTitle, TextLink } from '@/components/ui';
-import { isValidTpin, parsePrice, PROFILES, profileForShop, type ProfileId } from '@/core';
+import { isValidTpin, PROFILES, profileForShop, type ProfileId } from '@/core';
 import { useShop, useSmartInvoiceLink } from '@/db/hooks';
-import { saveCashFloat, saveMoneySettings, saveShopDetails } from '@/db/repos';
+import { saveMoneySettings, saveShopDetails } from '@/db/repos';
 import { useSync } from '@/db/use-sync';
 import { LANGUAGE_LABELS, useI18n, type Language } from '@/i18n';
 import { ConnectReminder, SyncProblemBanner } from '@/components/connect-device';
-import { formatDateTime, formatKwacha } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { useFlash } from '@/lib/use-flash';
 import { useNotifications } from '@/notifications/provider';
 import { colors, elevation, radii, setThemePreference, spacing, themed, type ThemePreference, themePreference, touch, typeScale } from '@/theme/tokens';
@@ -245,8 +245,6 @@ export default function SettingsScreen() {
         </Group>
       )}
 
-      {editing || !shop ? null : <CashDrawerSetting amount={shop.cashFloat} onSaved={reload} />}
-
       {/* Rows that open another screen live apart from the read-only shop
           details, so it is clear which rows are links. */}
       {editing ? null : (
@@ -421,78 +419,6 @@ const styles = themed(() => StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xs },
   noticeText: { flex: 1, fontSize: typeScale.label, color: colors.textMuted },
 }));
-
-/** The change left in the drawer, which a cash count adds to the day's cash sales. */
-function CashDrawerSetting({ amount, onSaved }: { amount: number; onSaved: () => void }) {
-  const { t } = useI18n();
-  const db = useSQLiteContext();
-  // null while showing the amount; the typed text while changing it.
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function save(text: string) {
-    const typed = text.trim();
-    // An empty drawer is a fine answer, though a price of zero is not.
-    const parsed = parsePrice(typed);
-    const empty = typed === '' || (!parsed.ok && parsed.error === 'zero');
-    if (!parsed.ok && !empty) return setError(t('settings.drawer.invalid'));
-
-    setSaving(true);
-    try {
-      await saveCashFloat(db, parsed.ok ? parsed.ngwee : 0);
-      onSaved();
-      setDraft(null);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('settings.drawer.invalid'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <View style={styles.group}>
-      <Group title={t('settings.drawer.title')}>
-        {draft === null ? (
-          <ListRow
-            label={t('settings.drawer.label')}
-            value={formatKwacha(amount)}
-            onPress={() => {
-              setError(null);
-              setDraft(amount ? String(amount / 100) : '');
-            }}
-            last
-          />
-        ) : (
-          <View style={styles.groupPad}>
-            <Field
-              label={t('settings.drawer.label')}
-              value={draft}
-              onChangeText={setDraft}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              autoFocus
-            />
-            {error ? (
-              <Text style={styles.error} accessibilityLiveRegion="polite">
-                {error}
-              </Text>
-            ) : null}
-            <View style={styles.pair}>
-              <View style={styles.pairItem}>
-                <Button label={t('common.cancel')} variant="secondary" onPress={() => setDraft(null)} />
-              </View>
-              <View style={styles.pairItem}>
-                <Button label={t('common.save')} loading={saving} onPress={() => void save(draft)} />
-              </View>
-            </View>
-          </View>
-        )}
-      </Group>
-      <Text style={styles.hint}>{t('settings.drawer.hint')}</Text>
-    </View>
-  );
-}
 
 /**
  * The phone's alerts: whether the phone allows them, the two kinds, and a test

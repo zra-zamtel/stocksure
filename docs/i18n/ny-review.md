@@ -4,7 +4,7 @@ Henry: these Nyanja lines were machine-translated on 27 Nov 2026 (first pass, by
 
 Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money, ndalama za m'manja = cash, zosunga = backup, nambala ya msonkho = tax number, msonkho wa pa malonda = tax on sales, mtundu = type.
 
-## 1. Machine-translated, please check (203)
+## 1. Machine-translated, please check (202)
 
 | Key | English | Nyanja (first pass) |
 |---|---|---|
@@ -50,6 +50,9 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | money.cash.done | Done | Ndatha |
 | money.cash.question | How much cash is in the drawer? | Muli ndalama zingati m'dilowa? |
 | money.cash.section | Cash | Ndalama za m'manja |
+| money.drawer.hint | Cash that is in the drawer before you sell anything. Leave 0 if it starts empty. | Ndalama zomwe zili m'dilowa musanagulitse chilichonse. Siyani 0 ngati mulibe kanthu. |
+| money.drawer.invalid | Enter an amount, such as 100. | Lembani ndalama, monga 100. |
+| money.drawer.label | Change kept in the drawer | Chenji yosungidwa m'dilowa |
 | money.keep | Keep it | Asiyeni |
 | money.makeSale | Make sale | Lembani malonda |
 | money.notSale | Not a sale | Si malonda |
@@ -68,7 +71,7 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | money.result.correct | Cash is correct | Ndalama zakwanira |
 | money.result.detail | You counted {counted}. It should be {expected}. | Mwawerenga {counted}. Ziyenera kukhala {expected}. |
 | money.result.extra | {amount} extra | Zachuluka ndi {amount} |
-| money.result.floatHint | Do you keep change in the drawer? Add it in Settings. | Kodi mumasunga chenji m'dilowa? Ilembeni mu Settings. |
+| money.result.floatHint | Do you keep change in the drawer? Add it on the Money page. | Kodi mumasunga chenji m'dilowa? Ilembeni pa Ndalama. |
 | money.result.missing | {amount} is missing | Zikusowa {amount} |
 | money.voidBody | No money came for this {amount} sale. Cancelling puts the stock back. | Ndalama sizinafike za malonda a {amount}. Kuletsa kumabwezera katundu. |
 | money.voidConfirm | Cancel sale | Letsani malonda |
@@ -171,10 +174,6 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | sale.warning.expired | This stock has expired. | Katundu uyu watha ntchito. |
 | sale.warning.rx | Prescription-only: confirm the customer has a prescription. | Mankhwala a chikalata cha dokotala: onetsetsani kuti kasitomala ali nacho. |
 | sale.warning.title | Check before selling | Onani musanagulitse |
-| settings.drawer.hint | Cash that is in the drawer before you sell anything. Leave 0 if it starts empty. | Ndalama zomwe zili m'dilowa musanagulitse chilichonse. Siyani 0 ngati mulibe kanthu. |
-| settings.drawer.invalid | Enter an amount, such as 100. | Lembani ndalama, monga 100. |
-| settings.drawer.label | Change kept in the drawer | Chenji yosungidwa m'dilowa |
-| settings.drawer.title | Cash drawer | Dilowa la ndalama |
 | settings.profile | Shop profile | Mtundu wa shopu |
 | settings.profileHint | Changing this changes the labels and defaults. It does not change products you already added. | Kusintha izi kumasintha mayina ndi zosankha zoyambira. Sikusintha katundu amene mwaonjeza kale. |
 | si.card.turnoverTax | Tax on sales | Msonkho wa pa malonda |

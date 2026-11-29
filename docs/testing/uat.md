@@ -209,7 +209,7 @@ owner has accepted each failure in writing as a known issue.
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
-| 1 | Settings → **Cash drawer** → enter 100. | "Change kept in the drawer" shows K100. |
+| 1 | Money tab → under Cash, tap **Change kept in the drawer**, enter 100, **Save**. | The row shows K100. If today was already counted, its result is worked out again. |
 | 2 | Money → **Count cash**. Type K5 less than K100 plus today's cash sales, add the note "short", **Save**. | "K5.00 is missing", with the amount counted and the amount it should be (voided sales excluded). |
 | 3 | **Done**, then **Count again** and save the exact amount. | "Cash is correct". Only one count is kept for today. |
 | 4 | On a staff phone: **Count cash**, save any amount. | "Cash count saved". No expected amount is shown and the count cannot be changed. |
