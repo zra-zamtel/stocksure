@@ -39,8 +39,8 @@ export async function seedDemoShop(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO shop (id, name, type, profile_id, town, currency, language, uses_barcodes, low_stock_default,
-         turnover_tax_registered, tpin, providers_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         turnover_tax_registered, tpin, providers_json, cash_float, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       shop.id,
       shop.name,
       shop.type,
@@ -53,6 +53,7 @@ export async function seedDemoShop(db: SQLiteDatabase): Promise<void> {
       shop.turnoverTaxRegistered ? 1 : 0,
       shop.tpin ?? null,
       JSON.stringify(shop.providers),
+      reconciliation.openingFloat,
       shop.createdAt,
       shop.updatedAt
     );

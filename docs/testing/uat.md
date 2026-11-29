@@ -187,27 +187,33 @@ owner has accepted each failure in writing as a known issue.
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
-| 1 | Reconcile tab → **Add demo messages**. | "Demo messages added". |
-| 2 | Look at the lists. | The UAT-09 sale is under Matched. A K450.00 Zamtel payment from Grace Phiri is under "Payment with no sale". |
-| 3 | On the K450 payment, tap **Not a sale**. | It disappears from the list and does not come back on reopening. |
-| 4 | Tap **Add demo messages** again. | No second K450 orphan appears. |
+| 1 | Money tab → **Add sample messages (demo)**. | "Demo messages added". |
+| 2 | Look at the cards and tap **Show matched**. | The UAT-09 sale is under matched. A K450.00 Zamtel message from Grace Phiri asks "Was this a sale?". |
+| 3 | On the K450 card, tap **Not a sale**. | The card goes and does not come back on reopening. |
+| 4 | Tap **Add sample messages (demo)** again. | No second K450 card appears. |
 
 ## UAT-16 Confirm a payment by hand
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
-| 1 | Make a mobile money sale (Zamtel, K40). Do not add demo messages. | It appears under "Sale with no payment". |
-| 2 | Tap **Money arrived**. | It moves to Matched. |
-| 3 | Leave and reopen the Reconcile tab. | It is still Matched. |
+| 1 | Make a mobile money sale (Zamtel, K40). Do not add demo messages. | The Money tab asks "Did you get this money?" for it. |
+| 2 | Tap **Yes**. | The card goes and the sale is under matched. |
+| 3 | Leave and reopen the Money tab. | It is still matched. |
 | 4 | Open Tax. | The "unreconciled items" warning no longer counts this sale. |
+| 5 | Make two MTN K80 sales one after the other, then paste one MTN K80 message. | "Money will ask you which message paid for the sale." |
+| 6 | Open the Money tab. | Both sales ask "Which message paid for this sale?". The message is not also under "Was this a sale?". |
+| 7 | On one card, tap the message. | That card goes. The other sale now asks "Did you get this money?" and is not marked paid. |
+| 8 | Open that paid sale from the sales list. | "Money check" says Paid, in words. |
 
 ## UAT-17 Close the day: cash count
 
 | Step | Do this | Expected result |
 | --- | --- | --- |
-| 1 | Reconcile → Cash count. Note "Expected cash". | It equals opening float plus today's cash payments (voided sales excluded). |
-| 2 | Enter K5 less than expected, note "short". **Save cash count**. | "Cash count saved". Difference shows -K5.00. |
-| 3 | Enter the exact amount and save again. | Difference K0.00. Only one count is kept for today. |
+| 1 | Settings → **Cash drawer** → enter 100. | "Change kept in the drawer" shows K100. |
+| 2 | Money → **Count cash**. Type K5 less than K100 plus today's cash sales, add the note "short", **Save**. | "K5.00 is missing", with the amount counted and the amount it should be (voided sales excluded). |
+| 3 | **Done**, then **Count again** and save the exact amount. | "Cash is correct". Only one count is kept for today. |
+| 4 | On a staff phone: **Count cash**, save any amount. | "Cash count saved". No expected amount is shown and the count cannot be changed. |
+| 5 | With both phones online, reopen the owner's app. | The owner's Money tab shows the staff count. |
 
 ## UAT-18 Tax estimate and TaxPot
 

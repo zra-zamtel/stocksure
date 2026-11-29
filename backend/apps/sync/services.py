@@ -1,9 +1,9 @@
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
@@ -801,8 +801,27 @@ def upsert_reconciliation(payload: dict, shop: Shop, *, partial=False) -> Reconc
     if "note" in payload:
         row.note = _text(payload, "note", default="", max_length=255)
     row.updated_at = ids["updated_at"]
+    # A staff phone counts blind and sends no expected figure: work it out here.
+    sent_count = {"countedCash", "counted_cash"} & payload.keys()
+    if sent_count and not {"expectedCash", "expected_cash"} & payload.keys():
+        row.expected_cash = expected_cash_for(shop, row.day, row.opening_float, row.updated_at)
     row.save()
     return row
+
+
+def expected_cash_for(shop: Shop, day: date, opening_float: int, until: datetime) -> int:
+    """What the drawer should have held when it was counted: the float plus the
+    day's cash sales up to then. The same rule as reconcileDay on the phone."""
+    start = timezone.make_aware(datetime.combine(day, time.min))
+    sold = Payment.objects.filter(
+        shop=shop,
+        method=Payment.Method.CASH,
+        sale__status=Sale.Status.ACTIVE,
+        sale__created_at__gte=start,
+        sale__created_at__lt=start + timedelta(days=1),
+        sale__created_at__lte=until,
+    ).aggregate(total=Sum("amount"))["total"]
+    return opening_float + (sold or 0)
 
 
 def upsert_tax_period(payload: dict, shop: Shop, *, partial=False) -> TaxPeriod:

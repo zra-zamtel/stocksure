@@ -42,6 +42,12 @@ moves money into the turnover tax estimate.
 
 - `payment.mobile_money_reference` is optional at the counter.
 - `matchPayments()` returns `ambiguousSales` alongside matched and unmatched.
+- The owner settles one by picking the message that paid (`pairPayment()`),
+  which stores the pair like a matched one. A plain "yes" is not offered: it
+  would not say which message was used, and the matcher would then hand that
+  message to the other sale, showing two sales paid by one payment.
+- While a choice is open, its messages are not also listed as money with no
+  sale, so the same money cannot be recorded as a second sale.
 - `sale.reconcile_status` uses `unresolved` for a needs-review sale, so the Tax
   screen keeps warning about it.
 - Matching stays one-to-one and deterministic. Ambiguity is judged from both
@@ -69,14 +75,15 @@ moves money into the turnover tax estimate.
 `mobile/src/core/core.test.ts` covers: reference agreement, no-reference single
 candidate, one-sided references (both directions), a typed reference breaking a tie, provider mismatch, time window, and the
 ambiguous case where two payments fit one sale. `mobile/src/db/repos.integration.test.ts`
-(IT-REC) covers the stored decisions: hand confirmation, ignored messages,
+(IT-REC) covers the stored decisions: choosing a message, hand confirmation,
+ignored messages,
 cross-midnight pairs in both directions, and release on void.
 
 ## Getting the messages in
 
 The app cannot read the shop phone's SMS inbox (not possible in Expo Go, and
 Google Play restricts the SMS permission). The owner copies the provider's
-"you have received" message and pastes it under Reconcile, "Paste a payment
+"you have received" message and pastes it on the Money tab, "Paste the
 message". `core/momo-message.ts` reads the amount, reference, sender, time and
 provider; the owner checks them and types anything it could not read. The same
 reference cannot be added twice, so one payment never settles two sales.

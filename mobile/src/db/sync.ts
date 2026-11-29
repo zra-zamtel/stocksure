@@ -155,6 +155,7 @@ function mapShop(p: JsonRecord): JsonRecord {
     // The phone has always sent this as `providers`; `providersJson` is the older spelling.
     providers_json: json(p.providersJson ?? p.providers),
     onboarding_completed: bool(p.onboardingCompleted),
+    cash_float: integer(p.cashFloat),
     created_at: text(p.createdAt),
     updated_at: text(p.updatedAt),
   };
@@ -380,9 +381,16 @@ export async function applyPulledChange(
     case 'mobile_money_txn':
       await upsert(db, 'mobile_money_txn', mapTxn(payload));
       break;
-    case 'reconciliation':
-      await upsert(db, 'reconciliation', mapReconciliation(payload));
+    case 'reconciliation': {
+      const row = mapReconciliation(payload);
+      // A day has one record. The server's copy wins over a local one made
+      // under another id (before ids were shared between phones).
+      if (row.id && row.day) {
+        await db.runAsync('DELETE FROM reconciliation WHERE day = ? AND id <> ?', row.day as string, row.id as string);
+      }
+      await upsert(db, 'reconciliation', row);
       break;
+    }
     case 'tax_period':
       await upsert(db, 'tax_period', mapTaxPeriod(payload));
       break;

@@ -323,4 +323,10 @@ export const migrations: string[] = [
   `
   ALTER TABLE product_variant ADD COLUMN attributes_json TEXT;
   `,
+
+  // v13 - the change the owner keeps in the cash drawer, set in Settings. The
+  // day's cash count adds it to the cash sales.
+  `
+  ALTER TABLE shop ADD COLUMN cash_float INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

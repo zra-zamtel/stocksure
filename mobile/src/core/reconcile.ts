@@ -40,7 +40,8 @@ function minutesBetween(a: string, b: string): number {
   return Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 60_000;
 }
 
-function fitsSale(sale: MatchCandidate, payment: MatchCandidate, windowMinutes: number): boolean {
+/** Whether this message could be the money for this sale. */
+export function fitsSale(sale: MatchCandidate, payment: MatchCandidate, windowMinutes: number): boolean {
   if (payment.amount !== sale.amount) return false;
   if (sale.provider && payment.provider && sale.provider !== payment.provider) return false;
   if (minutesBetween(sale.at, payment.at) > windowMinutes) return false;
