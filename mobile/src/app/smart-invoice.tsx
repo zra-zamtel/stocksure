@@ -3,7 +3,7 @@ import { SmartInvoicePanel } from '@/components/smart-invoice-panel';
 import { IconButton, Screen } from '@/components/ui';
 import { useI18n } from '@/i18n';
 
-/** The full Smart Invoice view; the Tax tab shows the same panel in short form. */
+/** Smart Invoice: set it up and see what was sent. Opened from Tax and Settings. */
 export default function SmartInvoiceScreen() {
   const { t } = useI18n();
   const router = useRouter();

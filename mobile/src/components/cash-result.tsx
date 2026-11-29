@@ -18,16 +18,14 @@ export function CashResult({
 }) {
   const { t } = useI18n();
   const variance = counted - expected;
-  // A non-breaking space, so "K" is never left on the line above its amount.
-  const money = (amount: Ngwee) => formatKwacha(amount).replace(' ', ' ');
   // Icon, colour and words together, never colour alone. Extra is a warning
   // too: it means the drawer and the sales do not agree.
   const look =
     variance === 0
       ? { icon: 'check_circle' as const, color: colors.success, text: t('money.result.correct') }
       : variance > 0
-        ? { icon: 'warning' as const, color: colors.warning, text: t('money.result.extra', { amount: money(variance) }) }
-        : { icon: 'error' as const, color: colors.danger, text: t('money.result.missing', { amount: money(-variance) }) };
+        ? { icon: 'warning' as const, color: colors.warning, text: t('money.result.extra', { amount: formatKwacha(variance) }) }
+        : { icon: 'error' as const, color: colors.danger, text: t('money.result.missing', { amount: formatKwacha(-variance) }) };
 
   return (
     <View style={styles.root} accessibilityLiveRegion="polite">
@@ -36,7 +34,7 @@ export function CashResult({
         <Text style={styles.headlineText}>{look.text}</Text>
       </View>
       <Text style={styles.detail}>
-        {t('money.result.detail', { counted: money(counted), expected: money(expected) })}
+        {t('money.result.detail', { counted: formatKwacha(counted), expected: formatKwacha(expected) })}
       </Text>
       {variance > 0 && openingFloat === 0 ? <Text style={styles.detail}>{t('money.result.floatHint')}</Text> : null}
     </View>

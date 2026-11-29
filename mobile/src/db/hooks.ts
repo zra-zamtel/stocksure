@@ -14,6 +14,7 @@ import {
   listStaff,
   expiringVariants,
   lowStockVariants,
+  openQuestionCount,
   reconcileDay,
   taxSnapshot,
   totalsForDay,
@@ -193,6 +194,19 @@ export function useTaxPot() {
  */
 export function useReconciliation() {
   return useQuery<ReconcileDayResult | null>(null, (db) => reconcileDay(db));
+}
+
+/**
+ * The number on the Money tab. It only reads, because it runs while other
+ * screens are matching, and `refreshKey` says when to look again.
+ */
+export function useOpenQuestions(enabled: boolean, refreshKey: string) {
+  return useQuery<number>(
+    0,
+    async (db) =>
+      enabled ? openQuestionCount(await reconcileDay(db, todayLocal(), 30, { save: false })) : 0,
+    [enabled, refreshKey]
+  );
 }
 
 /** Owner insights for the last 7 or 30 days, compared with the period before. */

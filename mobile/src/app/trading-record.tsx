@@ -3,9 +3,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { Share, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
 import { EvidenceBreakdown } from '@/components/evidence-breakdown';
 import { Button, Card, Choice, IconButton, Pill, Screen, SectionTitle } from '@/components/ui';
@@ -47,6 +48,7 @@ export default function TradingRecordScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Confirm | null>(null);
 
   const describe = useCallback(
     (cause: unknown) => {
@@ -129,10 +131,15 @@ export default function TradingRecordScreen() {
   }
 
   function confirmRevoke(id: string) {
-    Alert.alert(t('tr.revokeTitle'), t('tr.revokeBody'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('tr.revoke'), style: 'destructive', onPress: () => void revoke(id) },
-    ]);
+    setAsking({
+      title: t('tr.revokeTitle'),
+      message: t('tr.revokeBody'),
+      icon: 'link_off',
+      tone: 'danger',
+      confirmLabel: t('tr.revoke'),
+      keepLabel: t('common.cancel'),
+      onConfirm: () => void revoke(id),
+    });
   }
 
   async function revoke(id: string) {
@@ -281,6 +288,8 @@ export default function TradingRecordScreen() {
           ))}
         </>
       ) : null}
+
+      <ConfirmSheet request={asking} onClose={() => setAsking(null)} />
     </Screen>
   );
 }

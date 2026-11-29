@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { MoneyKeypad } from '@/components/money-keypad';
 import { TaxJar } from '@/components/tax-jar';
 import { Button, EmptyState, ErrorState, Icon, LoadingList, Screen, SectionTitle } from '@/components/ui';
@@ -29,6 +30,7 @@ export default function TaxPotScreen() {
 
   // null means "show the suggestion"; the owner's typing replaces it.
   const [draft, setDraft] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   // "Done" notices fade on their own; errors stay until dealt with.
   const [message, setMessage] = useFlash();
@@ -94,18 +96,19 @@ export default function TaxPotScreen() {
   const amountToSetAside = Number.isFinite(typed) ? toNgwee(typed) : 0;
 
   function confirmPay() {
-    Alert.alert(t('tax.pot.confirmPayTitle'), t('tax.pot.confirmPayBody', { amount: formatKwacha(data.potBalance) }), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('tax.pot.confirmPay'),
-        style: 'destructive',
-        onPress: () =>
-          void perform(async () => {
-            const result = await payTaxPot(db, period!.id);
-            setMessage(t('tax.pot.paidBody', { amount: formatKwacha(result.amount) }));
-          }),
-      },
-    ]);
+    setAsking({
+      title: t('tax.pot.confirmPayTitle'),
+      message: t('tax.pot.confirmPayBody', { amount: formatKwacha(data.potBalance) }),
+      icon: 'savings',
+      tone: 'warning',
+      confirmLabel: t('tax.pot.confirmPay'),
+      keepLabel: t('common.cancel'),
+      onConfirm: () =>
+        void perform(async () => {
+          const result = await payTaxPot(db, period!.id);
+          setMessage(t('tax.pot.paidBody', { amount: formatKwacha(result.amount) }));
+        }),
+    });
   }
 
   return (
@@ -167,6 +170,8 @@ export default function TaxPotScreen() {
           ))}
         </>
       ) : null}
+
+      <ConfirmSheet request={asking} onClose={() => setAsking(null)} />
     </Screen>
   );
 }

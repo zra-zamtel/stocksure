@@ -26,6 +26,7 @@ import {
   lowStockVariants,
   markSalePaid,
   markStaffFirstSignIn,
+  openQuestionCount,
   pairPayment,
   payTaxPot,
   reconcileDay,
@@ -1381,6 +1382,26 @@ describe('IT-REC reconciliation', () => {
     // A sale of the day being looked at is that day's question, not an earlier one.
     await recordSale(db, mobileSale(variantId, at(LATER, '09:00')));
     expect((await reconcileDay(db, LATER)).earlier).toEqual([]);
+  });
+
+  it('IT-REC-12 counts the questions for the tab badge without writing anything', async () => {
+    const { variantId } = await product(5);
+    const paid = await recordSale(db, mobileSale(variantId, at(DAY, '10:00')));
+    await recordSale(db, mobileSale(variantId, at(DAY, '14:00')));
+    const txn = await message(8000, at(DAY, '10:02'));
+    await message(45000, at(DAY, '15:00'));
+    const queued = await count(db, 'sync_queue');
+
+    const read = await reconcileDay(db, DAY, 30, { save: false });
+    // One sale with no message and one message with no sale.
+    expect(openQuestionCount(read)).toBe(2);
+    expect(await saleStatus(paid.saleId)).toBe('unresolved');
+    expect(await txnStatus(txn)).toBe('unmatched');
+    expect(await count(db, 'sync_queue')).toBe(queued);
+    expect(await count(db, 'reconciliation')).toBe(0);
+
+    expect(openQuestionCount(await reconcileDay(db, DAY))).toBe(2);
+    expect(await saleStatus(paid.saleId)).toBe('matched');
   });
 
   it('IT-REC-10 demo messages match the newest open sale and add one orphan only', async () => {

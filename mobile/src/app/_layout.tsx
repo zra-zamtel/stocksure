@@ -233,6 +233,7 @@ function RootNavigator() {
 
       <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'settings')}>
         <Stack.Screen name="settings" />
+        <Stack.Screen name="drawer-change" />
         <Stack.Screen name="smart-invoice" />
         <Stack.Screen name="hand-over" />
         <Stack.Screen name="ussd-pin" />

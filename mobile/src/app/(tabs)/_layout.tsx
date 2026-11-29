@@ -1,4 +1,4 @@
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs, usePathname, useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useEffect } from 'react';
 import { Easing, StyleSheet, Text, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
@@ -13,8 +13,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/session';
 import { PressScale } from '@/components/big-ui';
 import { Icon } from '@/components/ui';
+import { useOpenQuestions } from '@/db/hooks';
 import { useAutoSync } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
+import { useMoneyVersion } from '@/lib/money-changed';
 import { colors, elevation, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 export default function TabsLayout() {
@@ -22,6 +24,10 @@ export default function TabsLayout() {
   const { can } = useAuth();
   const insets = useSafeAreaInsets();
   useAutoSync();
+  // Money shows how many questions are waiting, read again on each tab change.
+  const pathname = usePathname();
+  const moneyVersion = useMoneyVersion();
+  const { data: waiting } = useOpenQuestions(can('reconcile.resolve'), `${pathname}#${moneyVersion}`);
   // Sit the bar above Android's 3-button bar or gesture strip, with a little
   // breathing room even on phones that report no bottom inset.
   const bottomPad = Math.max(insets.bottom, 0) + 10;
@@ -95,6 +101,7 @@ export default function TabsLayout() {
           options={{
             title: t('nav.money'),
             tabBarIcon: ({ color, focused }) => <TabIcon name="payments" color={color} focused={focused} />,
+            tabBarBadge: waiting > 0 ? waiting : undefined,
           }}
         />
       {/*

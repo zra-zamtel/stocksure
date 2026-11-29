@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
 import { BarcodeScanner } from '@/components/barcode-scanner';
 import { BigTile, BottomSheet } from '@/components/big-ui';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { RequestToPayDialog, type PaidRequest } from '@/components/request-to-pay';
 import { PickTile } from '@/components/sell/pick-tile';
 import { SaleDone } from '@/components/sell/sale-done';
@@ -85,6 +86,7 @@ export default function NewSaleScreen() {
   const [payOpen, setPayOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [asking, setAsking] = useState<Confirm | null>(null);
   // The mobile-money dialog waits until the sheet has finished sliding away,
   // so two pop-ups are never on screen together.
   const [dialogAfterSheet, setDialogAfterSheet] = useState(false);
@@ -260,10 +262,15 @@ export default function NewSaleScreen() {
       ...warnings.other.map(({ label, warning }) => `${warning}\n• ${label}`),
       warnings.expired.length > 0 ? `${t('sale.warning.expired')}\n${list(warnings.expired)}` : null,
     ].filter(Boolean);
-    Alert.alert(t('sale.warning.title'), parts.join('\n\n'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('sale.warning.continue'), onPress: proceed },
-    ]);
+    setAsking({
+      title: t('sale.warning.title'),
+      message: parts.join('\n\n'),
+      icon: 'warning',
+      tone: 'warning',
+      confirmLabel: t('sale.warning.continue'),
+      keepLabel: t('common.cancel'),
+      onConfirm: proceed,
+    });
   }
 
   function openPay() {
@@ -611,6 +618,8 @@ export default function NewSaleScreen() {
           <BarcodeScanner onScanned={handleScanned} onClose={() => setScannerOpen(false)} />
         </Modal>
       ) : null}
+
+      <ConfirmSheet request={asking} onClose={() => setAsking(null)} />
     </Screen>
   );
 }

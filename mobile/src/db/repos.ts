@@ -2243,6 +2243,13 @@ export interface ReconcileDayResult {
   cash: ReconcileCash;
 }
 
+/** How many things the Money tab is asking about. The tab's badge shows the same number. */
+export function openQuestionCount(day: ReconcileDayResult): number {
+  return (
+    day.salesWithoutPayment.length + day.needsReview.length + day.paymentsWithoutSale.length + day.earlier.length
+  );
+}
+
 /**
  * Runs the matching engine over one day and persists the outcome, so the Sales
  * tab and the Tax screen can trust `sale.reconcile_status` without recomputing.
@@ -2256,7 +2263,9 @@ export interface ReconcileDayResult {
 export async function reconcileDay(
   db: SQLiteDatabase,
   day: string = todayLocal(),
-  windowMinutes = 30
+  windowMinutes = 30,
+  /** With save off nothing is written, so it is safe beside another run. */
+  { save = true }: { save?: boolean } = {}
 ): Promise<ReconcileDayResult> {
   const [start, end] = localDayBounds(day);
   const marginMs = windowMinutes * 60_000;
@@ -2403,7 +2412,7 @@ export async function reconcileDay(
     (txn) => txn.inDay === 1 && !matchedTxnIds.has(txn.id) && !underReview.has(txn.id)
   );
 
-  await db.withTransactionAsync(async () => {
+  const store = () => db.withTransactionAsync(async () => {
     for (const [paymentId, txnId] of newPairs) {
       await db.runAsync('UPDATE payment SET matched_txn_id = ?, updated_at = ? WHERE id = ?', txnId, stamp, paymentId);
       await enqueueSync(db, 'payment', paymentId, 'update', { id: paymentId, matchedTxnId: txnId, updatedAt: stamp });
@@ -2460,6 +2469,7 @@ export async function reconcileDay(
       stamp
     );
   });
+  if (save) await store();
 
   const toSaleRow = (payment: SaleSide): SaleWithoutPayment => ({
     saleId: payment.saleId,
@@ -2493,7 +2503,7 @@ export async function reconcileDay(
         ORDER BY julianday(s.created_at) DESC`,
       start
     )
-  ).filter((payment) => !choosingToday.has(payment.paymentId));
+  ).filter((payment) => !choosingToday.has(payment.paymentId) && !newPairs.has(payment.paymentId));
   const free =
     unpaid.length === 0
       ? []

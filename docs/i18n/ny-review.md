@@ -4,7 +4,7 @@ Henry: these Nyanja lines were machine-translated on 27 Nov 2026 (first pass, by
 
 Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money, ndalama za m'manja = cash, zosunga = backup, nambala ya msonkho = tax number, msonkho wa pa malonda = tax on sales, mtundu = type.
 
-## 1. Machine-translated, please check (207)
+## 1. Machine-translated, please check (212)
 
 | Key | English | Nyanja (first pass) |
 |---|---|---|
@@ -51,7 +51,6 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | money.cash.question | How much cash is in the drawer? | Muli ndalama zingati m'dilowa? |
 | money.cash.section | Cash | Ndalama za m'manja |
 | money.drawer.hint | Cash that is in the drawer before you sell anything. Leave 0 if it starts empty. | Ndalama zomwe zili m'dilowa musanagulitse chilichonse. Siyani 0 ngati mulibe kanthu. |
-| money.drawer.invalid | Enter an amount, such as 100. | Lembani ndalama, monga 100. |
 | money.drawer.label | Change kept in the drawer | Chenji yosungidwa m'dilowa |
 | money.keep | Keep it | Asiyeni |
 | money.makeSale | Make sale | Lembani malonda |
@@ -67,19 +66,23 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | money.q.gotIt | Did you get this money? | Kodi ndalama izi mwazilandira? |
 | money.q.messageAt | {provider} message at {time} | Uthenga wa {provider} nthawi ya {time} |
 | money.q.noMoney | No money came | Ndalama sizinafike |
-| money.q.saleAt | Sale by {provider} at {time} | Malonda a {provider} nthawi ya {time} |
-| money.q.saleOn | Sale by {provider} on {date} at {time} | Malonda a {provider} pa {date} nthawi ya {time} |
+| money.q.saleAt | {provider} sale, {time} | Malonda a {provider}, {time} |
+| money.q.saleOn | {provider} sale, {date}, {time} | Malonda a {provider}, {date}, {time} |
 | money.q.wasSale | Was this a sale? | Kodi awa anali malonda? |
 | money.q.which | Which message paid for this sale? | Ndi uthenga uti womwe walipira malonda awa? |
 | money.q.whichHint | Ask the customer if you are not sure. | Ngati simukudziwa, funsani kasitomala. |
 | money.result.correct | Cash is correct | Ndalama zakwanira |
 | money.result.detail | You counted {counted}. It should be {expected}. | Mwawerenga {counted}. Ziyenera kukhala {expected}. |
 | money.result.extra | {amount} extra | Zachuluka ndi {amount} |
-| money.result.floatHint | Do you keep change in the drawer? Add it on the Money page. | Kodi mumasunga chenji m'dilowa? Ilembeni pa Ndalama. |
+| money.result.floatHint | Do you keep change in the drawer? Add it under Cash. | Kodi mumasunga chenji m'dilowa? Ilembeni pa Ndalama za m'manja. |
 | money.result.missing | {amount} is missing | Zikusowa {amount} |
-| money.voidBody | No money came for this {amount} sale. Cancelling puts the stock back. | Ndalama sizinafike za malonda a {amount}. Kuletsa kumabwezera katundu. |
+| money.said.notSale | Marked as not a sale | Yalembedwa kuti si malonda |
+| money.said.paid | Marked as paid | Yalembedwa kuti yalipiridwa |
+| money.undo | Undo | Bwezani |
+| money.voidBody | No money came for this sale. Cancelling puts the stock back. | Ndalama sizinafike za malonda awa. Kuletsa kumabwezera katundu. |
 | money.voidConfirm | Cancel sale | Letsani malonda |
 | money.voidTitle | Cancel this sale? | Kuletsa malonda awa? |
+| money.waiting | Questions to answer: {count} | Mafunso oyankha: {count} |
 | nav.money | Money | Ndalama |
 | nav.sell | Sell | Gulitsani |
 | nav.stock | Stock | Katundu |
@@ -178,6 +181,7 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | sale.warning.expired | This stock has expired. | Katundu uyu watha ntchito. |
 | sale.warning.rx | Prescription-only: confirm the customer has a prescription. | Mankhwala a chikalata cha dokotala: onetsetsani kuti kasitomala ali nacho. |
 | sale.warning.title | Check before selling | Onani musanagulitse |
+| sales.state.unresolved | Not checked yet | Sizinayang'aniridwe pano |
 | settings.profile | Shop profile | Mtundu wa shopu |
 | settings.profileHint | Changing this changes the labels and defaults. It does not change products you already added. | Kusintha izi kumasintha mayina ndi zosankha zoyambira. Sikusintha katundu amene mwaonjeza kale. |
 | si.card.turnoverTax | Tax on sales | Msonkho wa pa malonda |
@@ -207,6 +211,7 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | tax.jar.over | {amount} extra | {amount} zowonjezera |
 | tax.jar.short | Short {amount} | Zachepa {amount} |
 | tax.noDate | No due date yet | Palibe tsiku lolipira pano |
+| tax.openMoney | Open Money | Tsegulani Ndalama |
 | tax.owe | You may owe | Mungafunike kulipira |
 | tax.pot.confirmPay | Record payment | Lembani malipiro |
 | tax.pot.confirmPayBody | Only do this after you have paid ZRA. It empties the pot ({amount}). | Chitani izi mutalipira ZRA kokha. Zimachotsa zonse mu TaxPot ({amount}). |
@@ -214,7 +219,7 @@ Words used: katundu = products, malonda = sales, msonkho = tax, ndalama = money,
 | tax.pot.putAsideAmount | I put aside {amount} | Ndasunga {amount} |
 | tax.pot.recordOnly | StockSure doesn't move money. Keep this amount somewhere safe, then record it here. | StockSure sisuntha ndalama. Sungani ndalama izi pamalo otetezeka, kenako lembani apa. |
 | tax.putAside | Put money aside | Sungani ndalama pambali |
-| tax.unreconciled | Some payments are not confirmed. Check them on Money. | Malipiro ena sanatsimikizidwe. Awoneni pa Ndalama. |
+| tax.unreconciled | Payments not confirmed: {count}. Check them on Money. | Malipiro osatsimikizidwa: {count}. Awoneni pa Ndalama. |
 
 ## 2. Kept in English on purpose (15)
 

@@ -1,12 +1,13 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { CashResult } from '@/components/cash-result';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { DrawerChange } from '@/components/drawer-change';
 import {
   Button,
@@ -25,12 +26,15 @@ import {
   ignorePayment,
   injectDemoMessages,
   markSalePaid,
+  openQuestionCount,
   pairPayment,
   voidSale,
   type SaleToChoose,
   type SaleWithoutPayment,
 } from '@/db/repos';
 import { useI18n } from '@/i18n';
+import { moneyChanged } from '@/lib/money-changed';
+import { createUndoQueue, type Waiting } from '@/lib/undo';
 import { useFlash } from '@/lib/use-flash';
 import { formatDay, formatKwacha, formatTime } from '@/lib/format';
 import { markVisited } from '@/lib/getting-started';
@@ -41,9 +45,10 @@ const time = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
 const EARLIER_SHOWN = 3;
 
 /**
- * Two jobs, each saying what to do: paste the message when a customer pays by
- * phone, and count the drawer at closing. Anything that does not add up is a
- * card with one question and its answers.
+ * What to do comes first: anything that does not add up is a card with one
+ * question and its answers, each of which can be undone for a few seconds.
+ * Under them are the two standing jobs: paste the message when a customer pays
+ * by phone, and count the drawer at closing.
  */
 export default function ReconcileScreen() {
   const { t } = useI18n();
@@ -64,8 +69,15 @@ export default function ReconcileScreen() {
   const [message, setMessage] = useFlash();
   const [showMatched, setShowMatched] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
+  const [asking, setAsking] = useState<Confirm | null>(null);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [queue] = useState(() => createUndoQueue(setWaiting));
+  // Cards already answered stay out of sight while their answer waits or saves.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  // Leaving the tab saves whatever is still waiting.
+  useFocusEffect(useCallback(() => () => void queue.flush(), [queue]));
 
-  async function perform(action: () => Promise<unknown>, success?: string) {
+  async function perform(action: () => Promise<unknown>, success?: string): Promise<boolean> {
     setBusy(true);
     setActionError(null);
     setMessage(null);
@@ -74,6 +86,8 @@ export default function ReconcileScreen() {
       await action();
       if (success) setMessage(success);
       reload();
+      moneyChanged();
+      return true;
     } catch (cause) {
       setActionError(
         cause instanceof PermissionError
@@ -82,21 +96,52 @@ export default function ReconcileScreen() {
             ? cause.message
             : t('reconcile.error')
       );
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  /** Cancelling a sale is the one action that asks first: it cannot be taken back. */
-  function confirmVoid(saleId: string, total: number) {
-    Alert.alert(t('money.voidTitle'), t('money.voidBody', { amount: formatKwacha(total) }), [
-      { text: t('money.keep'), style: 'cancel' },
-      {
-        text: t('money.voidConfirm'),
-        style: 'destructive',
-        onPress: () => void perform(() => voidSale(db, saleId, 'No payment received')),
+  const bringBack = (key: string) =>
+    setAnswered((keys) => new Set([...keys].filter((other) => other !== key)));
+
+  /** The card goes at once; the answer is saved only after the undo bar does. */
+  function answer(key: string, said: string, action: () => Promise<unknown>) {
+    setAnswered((keys) => new Set(keys).add(key));
+    queue.hold({
+      key,
+      message: said,
+      save: async () => {
+        // A refused answer brings its question back, with the reason on top.
+        if (!(await perform(action))) bringBack(key);
       },
-    ]);
+    });
+  }
+
+  function undo() {
+    const dropped = queue.undo();
+    if (dropped) bringBack(dropped.key);
+  }
+
+  /** Saves a waiting answer before another screen reads or writes. */
+  async function open(href: Href) {
+    await queue.flush();
+    router.push(href);
+  }
+
+  /** Cancelling a sale is the one action that asks first: it cannot be taken back. */
+  function confirmVoid(saleId: string, total: number, detail: string) {
+    setAsking({
+      title: t('money.voidTitle'),
+      message: t('money.voidBody'),
+      amount: formatKwacha(total),
+      detail,
+      icon: 'block',
+      tone: 'danger',
+      confirmLabel: t('money.voidConfirm'),
+      keepLabel: t('money.keep'),
+      onConfirm: () => void queue.flush().then(() => perform(() => voidSale(db, saleId, 'No payment received'))),
+    });
   }
 
   if (!data) {
@@ -125,11 +170,16 @@ export default function ReconcileScreen() {
   }
 
   const cash = data.cash;
-  const toCheck =
-    data.salesWithoutPayment.length +
-    data.needsReview.length +
-    data.paymentsWithoutSale.length +
-    data.earlier.length;
+  const stillOpen = (sale: SaleWithoutPayment & { paymentId?: string }) =>
+    !answered.has(`sale:${sale.saleId}`) && !answered.has(`pay:${sale.paymentId}`);
+  const shown = {
+    ...data,
+    salesWithoutPayment: data.salesWithoutPayment.filter(stillOpen),
+    needsReview: data.needsReview.filter(stillOpen),
+    paymentsWithoutSale: data.paymentsWithoutSale.filter((payment) => !answered.has(`msg:${payment.txnId}`)),
+    earlier: data.earlier.filter(stillOpen),
+  };
+  const toCheck = openQuestionCount(shown);
   const saleVars = (sale: SaleWithoutPayment) => ({
     provider: sale.provider ?? t('sale.new.mobileMoney'),
     time: time(sale.createdAt),
@@ -146,8 +196,12 @@ export default function ReconcileScreen() {
       question={t('money.q.gotIt')}
       amount={sale.total}
       meta={meta}
-      yes={{ label: t('common.yes'), icon: 'check', onPress: () => void perform(() => markSalePaid(db, sale.saleId)) }}
-      no={{ label: t('common.no'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
+      yes={{
+        label: t('common.yes'),
+        icon: 'check',
+        onPress: () => answer(`sale:${sale.saleId}`, t('money.said.paid'), () => markSalePaid(db, sale.saleId)),
+      }}
+      no={{ label: t('common.no'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total, meta) }}
       busy={busy}
     />
   );
@@ -165,40 +219,40 @@ export default function ReconcileScreen() {
         key: message.txnId,
         label: [time(message.receivedAt), message.sender || message.reference || message.provider].join(' · '),
         icon: 'sms',
-        onPress: () => void perform(() => pairPayment(db, sale.paymentId, message.txnId)),
+        onPress: () =>
+          answer(`pay:${sale.paymentId}`, t('money.said.paid'), () => pairPayment(db, sale.paymentId, message.txnId)),
       }))}
-      no={{ label: t('money.q.noMoney'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total) }}
+      no={{ label: t('money.q.noMoney'), icon: 'close', onPress: () => confirmVoid(sale.saleId, sale.total, meta) }}
       busy={busy}
     />
   );
 
+  const undoBar = waiting ? (
+    <View style={styles.undoBar} accessibilityLiveRegion="polite">
+      <Icon name="check_circle" size={iconSize.lg} color={colors.success} />
+      <Text style={styles.undoText}>{waiting.message}</Text>
+      <Button label={t('money.undo')} icon="undo" variant="secondary" onPress={undo} />
+    </View>
+  ) : undefined;
+
   return (
-    <Screen title={t('nav.money')} subtitle={t('reconcile.today')}>
+    <Screen title={t('nav.money')} footer={undoBar}>
       {message ? <Notice tone="success">{message}</Notice> : null}
       {actionError ? <Notice tone="error">{actionError}</Notice> : null}
 
       {canResolve ? (
         <>
-          <SectionTitle>{t('money.phone.title')}</SectionTitle>
-          <View style={styles.card}>
-            <Text style={styles.ask}>{t('money.phone.ask')}</Text>
-            <Button label={t('money.phone.paste')} icon="sms" onPress={() => router.push('/payment-message')} />
-          </View>
-
-          {toCheck === 0 && data.matched.length > 0 ? (
-            <View style={styles.row}>
-              <Icon name="check_circle" size={iconSize.lg} color={colors.success} />
-              <Text style={styles.good} accessibilityLiveRegion="polite">
-                {t('money.phone.allMatched')}
-              </Text>
-            </View>
+          {toCheck > 0 ? (
+            <Notice tone="warning">{t('money.waiting', { count: toCheck })}</Notice>
+          ) : data.matched.length > 0 ? (
+            <Notice tone="success">{t('money.phone.allMatched')}</Notice>
           ) : null}
 
-          {data.salesWithoutPayment.map((sale) => askGotIt(sale, sale.saleId, todayMeta(sale)))}
+          {shown.salesWithoutPayment.map((sale) => askGotIt(sale, sale.saleId, todayMeta(sale)))}
 
-          {data.needsReview.map((sale) => askWhich(sale, todayMeta(sale)))}
+          {shown.needsReview.map((sale) => askWhich(sale, todayMeta(sale)))}
 
-          {data.paymentsWithoutSale.map((payment) => (
+          {shown.paymentsWithoutSale.map((payment) => (
             <Question
               key={payment.txnId}
               icon="sms"
@@ -214,13 +268,52 @@ export default function ReconcileScreen() {
               hint={can('sales.record') ? undefined : t('money.q.askStaff')}
               yes={
                 can('sales.record')
-                  ? { label: t('money.makeSale'), icon: 'point_of_sale', onPress: () => router.push('/sale/new') }
+                  ? { label: t('money.makeSale'), icon: 'point_of_sale', onPress: () => void open('/sale/new') }
                   : undefined
               }
-              no={{ label: t('money.notSale'), icon: 'block', onPress: () => void perform(() => ignorePayment(db, payment.txnId)) }}
+              no={{
+                label: t('money.notSale'),
+                icon: 'block',
+                onPress: () =>
+                  answer(`msg:${payment.txnId}`, t('money.said.notSale'), () => ignorePayment(db, payment.txnId)),
+              }}
               busy={busy}
             />
           ))}
+
+          {/* Tax counts these too, so they must be answerable somewhere. */}
+          {shown.earlier.length > 0 ? (
+            <>
+              <SectionTitle>{t('money.phone.earlier')}</SectionTitle>
+              {(showEarlier ? shown.earlier : shown.earlier.slice(0, EARLIER_SHOWN)).map((sale) =>
+                sale.messages.length > 0
+                  ? askWhich(sale, earlierMeta(sale))
+                  : askGotIt(sale, sale.paymentId, earlierMeta(sale))
+              )}
+              {shown.earlier.length > EARLIER_SHOWN ? (
+                <TextLink
+                  accent
+                  label={
+                    showEarlier
+                      ? t('money.phone.showFewer')
+                      : t('money.phone.showAll', { count: shown.earlier.length })
+                  }
+                  onPress={() => setShowEarlier((value) => !value)}
+                />
+              ) : null}
+            </>
+          ) : null}
+
+          <SectionTitle>{t('money.phone.title')}</SectionTitle>
+          <View style={styles.card}>
+            <Text style={styles.ask}>{t('money.phone.ask')}</Text>
+            <Button
+              label={t('money.phone.paste')}
+              icon="sms"
+              variant="secondary"
+              onPress={() => void open('/payment-message')}
+            />
+          </View>
 
           {data.matched.length > 0 ? (
             <View style={styles.matched}>
@@ -240,43 +333,23 @@ export default function ReconcileScreen() {
                 : null}
             </View>
           ) : null}
-
-          {/* Tax counts these too, so they must be answerable somewhere. */}
-          {data.earlier.length > 0 ? (
-            <>
-              <SectionTitle>{t('money.phone.earlier')}</SectionTitle>
-              {(showEarlier ? data.earlier : data.earlier.slice(0, EARLIER_SHOWN)).map((sale) =>
-                sale.messages.length > 0
-                  ? askWhich(sale, earlierMeta(sale))
-                  : askGotIt(sale, sale.paymentId, earlierMeta(sale))
-              )}
-              {data.earlier.length > EARLIER_SHOWN ? (
-                <TextLink
-                  accent
-                  label={
-                    showEarlier
-                      ? t('money.phone.showFewer')
-                      : t('money.phone.showAll', { count: data.earlier.length })
-                  }
-                  onPress={() => setShowEarlier((value) => !value)}
-                />
-              ) : null}
-            </>
-          ) : null}
         </>
       ) : null}
 
       <SectionTitle>{t('money.cash.section')}</SectionTitle>
       <View style={styles.card}>
+        {/* First, because the count is judged against it. Staff count without seeing it. */}
+        {seesMoney ? <DrawerChange amount={cash.drawerChange} onPress={() => void open('/drawer-change')} /> : null}
         {cash.countedCash === undefined ? (
           <>
             <Text style={styles.ask}>{t('money.cash.closing')}</Text>
             <Button
               label={t('money.cash.count')}
               icon="calculate"
-              variant="secondary"
+              // The blue button only when no question is waiting for an answer.
+              variant={canResolve && toCheck > 0 ? 'secondary' : 'primary'}
               disabled={!canCountCash}
-              onPress={() => router.push('/cash-count')}
+              onPress={() => void open('/cash-count')}
             />
           </>
         ) : (
@@ -297,25 +370,27 @@ export default function ReconcileScreen() {
                 label={t('money.cash.again')}
                 icon="refresh"
                 variant="secondary"
-                onPress={() => router.push('/cash-count')}
+                onPress={() => void open('/cash-count')}
               />
             ) : (
               <Text style={styles.muted}>{t('reconcile.cash.staffNote')}</Text>
             )}
           </>
         )}
-        {/* The owner's setting; staff count without seeing it. */}
-        {seesMoney ? <DrawerChange amount={cash.drawerChange} onSaved={reload} /> : null}
       </View>
 
       {canResolve && DEMO_TOOLS ? (
         <View style={styles.demo}>
           <TextLink
             label={t('reconcile.demo')}
-            onPress={() => void perform(() => injectDemoMessages(db, data.day), t('reconcile.demoAdded'))}
+            onPress={() =>
+              void queue.flush().then(() => perform(() => injectDemoMessages(db, data.day), t('reconcile.demoAdded')))
+            }
           />
         </View>
       ) : null}
+
+      <ConfirmSheet request={asking} onClose={() => setAsking(null)} />
     </Screen>
   );
 }
@@ -349,17 +424,26 @@ function Question({
     <View style={styles.card}>
       <View style={styles.questionHead}>
         <View style={styles.questionIcon}>
-          <Icon name={icon} size={iconSize.lg} color={colors.warning} />
+          <Icon name={icon} size={iconSize.md} color={colors.warning} />
         </View>
-        <View style={styles.questionText}>
-          <Text style={styles.ask}>{question}</Text>
-          <Text style={styles.amount}>{formatKwacha(amount)}</Text>
-          <Text style={styles.muted}>{meta}</Text>
-        </View>
+        <Text style={styles.questionAsk}>{question}</Text>
+      </View>
+      {/* The full width of the card, so the date and time stay on one line. */}
+      <View style={styles.figures}>
+        <Text style={styles.amount}>{formatKwacha(amount)}</Text>
+        <Text style={styles.muted}>{meta}</Text>
       </View>
       {hint ? <Text style={styles.muted}>{hint}</Text> : null}
+      {/* Outlined, so a list of messages is not a wall of blue. */}
       {choices?.map((choice) => (
-        <Button key={choice.key} label={choice.label} icon={choice.icon} disabled={busy} onPress={choice.onPress} />
+        <Button
+          key={choice.key}
+          label={choice.label}
+          icon={choice.icon}
+          variant="secondary"
+          disabled={busy}
+          onPress={choice.onPress}
+        />
       ))}
       <View style={styles.answers}>
         {yes ? (
@@ -387,20 +471,33 @@ const styles = themed(() => StyleSheet.create({
     borderColor: colors.border,
     ...elevation.card,
   },
+  undoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...elevation.raised,
+  },
+  undoText: { flex: 1, fontSize: typeScale.body, color: colors.text, fontWeight: '600' },
   ask: { fontSize: typeScale.heading, color: colors.text, fontWeight: '700' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   good: { flex: 1, fontSize: typeScale.body, color: colors.success, fontWeight: '600' },
   muted: { fontSize: typeScale.body, color: colors.textMuted },
-  questionHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  questionHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   questionIcon: {
-    width: touch.big,
-    height: touch.big,
+    width: touch.minHeight - spacing.sm,
+    height: touch.minHeight - spacing.sm,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.warningSoft,
   },
-  questionText: { flex: 1, gap: spacing.xxs },
+  questionAsk: { flex: 1, fontSize: typeScale.heading, color: colors.text, fontWeight: '700' },
+  figures: { gap: spacing.xxs },
   amount: { fontFamily: fonts.display, fontSize: typeScale.display, color: colors.text, fontVariant: ['tabular-nums'] },
   answers: { flexDirection: 'row', gap: spacing.sm },
   answer: { flex: 1 },
