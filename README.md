@@ -81,6 +81,34 @@ Five people, one owner per area.
 | Given | Designer and storyteller | Colours, logo, fonts, wording sheet, components, MVP screens, clickable demo flow, visual story | _handle pending_ |
 | Happy | Pitch lead | Demo script, PowerPoint, video and the live presentation | [@happymukande](https://github.com/happymukande) |
 
+## Quick start with Docker
+
+You can run the backend API and PostgreSQL database with Docker Compose without needing Python or PostgreSQL installed on your machine:
+
+```bash
+# Start PostgreSQL database and Django backend API
+docker compose up -d
+
+# Check service logs
+docker compose logs -f backend
+
+# Seed demo data (owner: 0970000001 / demo1234, assistant: 0970000002 / 1234)
+docker compose exec backend python manage.py seed_demo --reset
+
+# Run backend tests
+docker compose exec backend python manage.py test tests
+
+# Optional: Run the mobile web app container as well
+docker compose --profile mobile up -d
+
+# Stop services
+docker compose down
+```
+
+- API docs: [http://localhost:8000/api/docs/](http://localhost:8000/api/docs/)
+- Django admin: [http://localhost:8000/admin/](http://localhost:8000/admin/)
+- Health endpoint: [http://localhost:8000/api/health/](http://localhost:8000/api/health/)
+
 ## Quick start (Windows PowerShell)
 
 Prerequisites: **Python 3.10+**, **Node 26 LTS** (see `mobile/.nvmrc`) and npm.

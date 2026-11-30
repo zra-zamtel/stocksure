@@ -23,7 +23,7 @@ python manage.py runserver
 - API docs (try every endpoint): http://localhost:8000/api/docs/
 - Django admin (tax rules, TaxMate content, users): http://localhost:8000/admin/
 - Demo logins are printed by `seed_demo` (owner `0970000001` / `demo1234`, assistant `0970000002` / `1234`).
-- PostgreSQL: `docker compose up -d db`, then `DATABASE_URL=postgres://stocksure:stocksure-dev@localhost:5432/stocksure` in `.env`.
+- PostgreSQL & Docker: Run `docker compose up -d` from repo root (or `backend/`) to start both PostgreSQL and the Django API. To start only the database for local virtualenv development: `docker compose up -d db`, then set `DATABASE_URL=postgres://stocksure:stocksure-dev@localhost:5432/stocksure` in `.env`.
 
 ## Deploy to AWS Lambda
 
