@@ -65,7 +65,14 @@ class GroqTaxMateWriter:
         except HTTPError as exc:
             # Keep provider diagnostics useful without logging credentials,
             # user questions, business context, or an untrusted response body.
-            logger.warning("TaxMate Groq request was rejected (HTTP %s).", exc.code)
+            content_type = exc.headers.get("Content-Type", "unknown") if exc.headers else "unknown"
+            request_id = exc.headers.get("x-request-id", "unavailable") if exc.headers else "unavailable"
+            logger.warning(
+                "TaxMate Groq request was rejected (HTTP %s, content type %s, request id %s).",
+                exc.code,
+                content_type,
+                request_id,
+            )
             return None
         except (URLError, TimeoutError, OSError) as exc:
             logger.warning("TaxMate Groq request failed (%s).", type(exc).__name__)
