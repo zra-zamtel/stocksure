@@ -8,7 +8,7 @@ import { ApiError, askTaxMateOnServer, type TaxMateMessage, type TaxMateReply } 
 import { taxMatePreviewReply } from '@/lib/taxmate-preview';
 import { useI18n } from '@/i18n';
 import { formatKwacha } from '@/lib/format';
-import { colors, radii, spacing, touch, typeScale } from '@/theme/tokens';
+import { colors, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type ChatMessage = TaxMateMessage & {
   context?: TaxMateReply['shop_context'];
@@ -261,7 +261,7 @@ function Fact({ label, value }: { label: string; value?: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   tabs: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg, padding: 4, backgroundColor: colors.surfaceAlt, borderRadius: radii.pill },
   tab: { flex: 1, minHeight: touch.minHeight - 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, borderRadius: radii.pill },
   activeTab: { backgroundColor: colors.surface },
@@ -296,4 +296,4 @@ const styles = StyleSheet.create({
   send: { minWidth: 60, height: touch.minHeight, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, paddingHorizontal: spacing.md },
   sendMuted: { opacity: 0.55 },
   sendText: { color: colors.primaryText, fontSize: typeScale.label, fontWeight: '700' },
-});
+}));

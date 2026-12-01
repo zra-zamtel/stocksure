@@ -98,6 +98,12 @@
   "nav.tax": "Tax",
   "nav.settings": "Settings",
   "nav.staff": "Staff",
+  "menu.open": "Open navigation menu",
+  "menu.navigation": "Navigation",
+  "menu.business": "Your business",
+  "menu.reports": "Reports",
+  "menu.assistant": "Assistant",
+  "menu.account": "Account",
 
   "scan.hint": "Point the camera at the product barcode",
   "scan.scanning": "Reading the barcode",
