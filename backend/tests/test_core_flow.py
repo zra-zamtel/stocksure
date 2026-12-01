@@ -315,11 +315,14 @@ class TaxMateAndUssdTests(TestCase):
     def test_groq_writer_falls_back_when_api_tier_is_rate_limited(self, _urlopen_mock):
         from apps.taxmate.ai import GroqTaxMateWriter
 
-        answer = GroqTaxMateWriter().write(
-            question="How are my sales?", language="en", history=[], reviewed_guidance=None,
-            shop_context={"available": True, "sales_counted_for_estimate_zmw": "150.00"},
-        )
+        with self.assertLogs("apps.taxmate.ai", level="WARNING") as captured:
+            answer = GroqTaxMateWriter().write(
+                question="How are my sales?", language="en", history=[], reviewed_guidance=None,
+                shop_context={"available": True, "sales_counted_for_estimate_zmw": "150.00"},
+            )
         self.assertIsNone(answer)
+        self.assertTrue(any("HTTP 429" in message for message in captured.output))
+        self.assertFalse(any("test-key" in message for message in captured.output))
 
     def ussd(self, phone, text):
         from rest_framework.test import APIClient

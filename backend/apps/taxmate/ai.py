@@ -1,9 +1,12 @@
 """Server-only Groq adapter for TaxMate's conversational writing layer."""
 import json
+import logging
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 class GroqTaxMateWriter:
@@ -59,7 +62,16 @@ class GroqTaxMateWriter:
         try:
             with urlopen(request, timeout=15) as response:
                 data = json.loads(response.read())
-        except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        except HTTPError as exc:
+            # Keep provider diagnostics useful without logging credentials,
+            # user questions, business context, or an untrusted response body.
+            logger.warning("TaxMate Groq request was rejected (HTTP %s).", exc.code)
+            return None
+        except (URLError, TimeoutError, OSError) as exc:
+            logger.warning("TaxMate Groq request failed (%s).", type(exc).__name__)
+            return None
+        except json.JSONDecodeError:
+            logger.warning("TaxMate Groq returned a non-JSON response.")
             # No credits, model entitlement, capacity, or network must never
             # break TaxMate's reviewed/backend-computed fallback response.
             return None
@@ -68,6 +80,7 @@ class GroqTaxMateWriter:
             content = data["choices"][0]["message"]["content"]
             answer = json.loads(content).get("answer", "").strip()
         except (KeyError, IndexError, TypeError, json.JSONDecodeError, AttributeError):
+            logger.warning("TaxMate Groq response did not contain the expected answer format.")
             return None
         return answer[:1800] or None
 

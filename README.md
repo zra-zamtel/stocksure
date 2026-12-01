@@ -153,10 +153,10 @@ Other entry points:
 
 To run only the mobile frontend from the repository root, use
 `npx --prefix mobile expo start mobile --web` (or `.\scripts\start-mobile.ps1`
-in PowerShell). The local mobile environment enables TaxMate preview replies,
-so the chat screen can be exercised without Django; preview replies do not use
-live shop data or call Groq. Set `EXPO_PUBLIC_TAXMATE_PREVIEW=0` in
-`mobile/.env` when the backend is ready to reconnect.
+in PowerShell). The checked-in `mobile/.env.example` defaults to TaxMate's live,
+authenticated endpoint. To preview the chat UI without Django, set
+`EXPO_PUBLIC_TAXMATE_PREVIEW=1` in `mobile/.env`; preview replies do not use
+live shop data or call Groq.
 
 `setup.ps1` only creates `backend/.env` when it is missing. That generated file
 uses the **local-demo profile**: debug on, and email codes and PIN reset
