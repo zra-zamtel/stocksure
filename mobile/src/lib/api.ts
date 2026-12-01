@@ -16,6 +16,8 @@ const STAFF_SIGN_IN_CONFIRM_PATH = '/api/v1/auth/staff-sign-in/confirm';
 const SYNC_PUSH_PATH = '/api/v1/sync/push';
 const SYNC_PULL_PATH = '/api/v1/sync/pull';
 const TOKEN_REFRESH_PATH = '/api/v1/auth/refresh/';
+const GOOGLE_LOGIN_PATH = '/api/v1/auth/google-login';
+const TAXMATE_ASK_PATH = '/api/taxmate/ask/';
 const TIMEOUT_MS = 12_000;
 
 function staffPinResetPath(staffId: string): string {
@@ -49,6 +51,7 @@ export type OwnerSession = {
 
 export type ApiErrorCode =
   | 'offline'
+  | 'timeout'
   | 'duplicate-phone'
   | 'duplicate-email'
   | 'account-conflict'
@@ -59,6 +62,9 @@ export type ApiErrorCode =
   | 'staff-not-found'
   | 'invalid-credentials'
   | 'email-unverified'
+  | 'google-account-not-found'
+  | 'google-not-configured'
+  | 'google-invalid-token'
   /** The email is already confirmed, so it cannot be changed before sign-up ends. */
   | 'email-verified'
   | 'invalid-token'
@@ -79,6 +85,48 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+export type TaxMateMessage = { role: 'user' | 'assistant'; content: string };
+export type TaxMateReply = {
+  answered: boolean;
+  answer: string;
+  generated?: boolean;
+  language_note?: string;
+  disclaimer: string;
+  official_channel: string;
+  data_notice?: string;
+  suggested_topics?: { id: number; question: string }[];
+  related?: { id: number; question: string }[];
+  shop_context?: {
+    available: boolean;
+    sales_period?: string;
+    verified_sales_zmw?: string;
+    unmatched_or_unverified_sales_zmw?: string;
+    sales_counted_for_estimate_zmw?: string;
+    year_to_date_sales_zmw?: string;
+    estimated_tax_zmw?: string;
+    warnings?: string[];
+  };
+};
+
+export async function askTaxMateOnServer(input: {
+  question: string;
+  language: 'en' | 'ny';
+  history: TaxMateMessage[];
+  deviceToken: string;
+}): Promise<TaxMateReply> {
+  const response = await postJson(
+    TAXMATE_ASK_PATH,
+    { question: input.question, language: input.language, history: input.history.slice(-8) },
+    { Authorization: `Bearer ${input.deviceToken}` },
+    20_000
+  );
+  if (response.ok) return (await response.json()) as TaxMateReply;
+  const payload = await readErrorPayload(response);
+  if (response.status === 401) throw new ApiError('unauthorized', 'Sign in again to use TaxMate.');
+  if (response.status === 403) throw new ApiError('forbidden', payload?.detail ?? 'TaxMate is only available to the shop owner.');
+  throw new ApiError('server', payload?.detail ?? 'TaxMate could not answer right now. Please try again.');
 }
 
 function configuredBaseUrl(): string | null {
@@ -110,10 +158,11 @@ export const API_BASE_URL = configuredBaseUrl() ?? developmentBaseUrl();
 async function postJson(
   path: string,
   body: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  timeoutMs = TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     return await fetch(`${API_BASE_URL}${path}`, {
@@ -122,8 +171,10 @@ async function postJson(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-  } catch {
-    // A refusal, a timeout and no signal all mean the same thing to the owner.
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') {
+      throw new ApiError('timeout', 'The service took too long to respond');
+    }
     throw new ApiError('offline', 'Could not reach the account service');
   } finally {
     clearTimeout(timer);
@@ -218,6 +269,38 @@ export async function loginOwnerOnServer(input: {
     throw new ApiError('validation', payload?.detail ?? 'Check the email address and password.');
   }
   throw new ApiError('server', payload?.detail ?? 'The sign-in service could not be reached.');
+}
+
+function googleLoginError(response: Response, payload: ErrorPayload | null): ApiError {
+  if (response.status === 404 && payload?.code === 'account_not_found') {
+    return new ApiError('google-account-not-found', payload.detail ?? 'No StockSure account uses that Google email.');
+  }
+  if (response.status === 401 && payload?.code === 'invalid_google_token') {
+    return new ApiError('google-invalid-token', payload.detail ?? 'Google could not verify that account.');
+  }
+  if (response.status === 503 && payload?.code === 'google_not_configured') {
+    return new ApiError('google-not-configured', payload.detail ?? 'Google sign-in is not configured yet.');
+  }
+  return new ApiError('server', payload?.detail ?? 'Google sign-in could not be completed.');
+}
+
+/** Exchange a PKCE-bound web authorization code for StockSure's owner session. */
+export async function loginOwnerWithGoogleOnServer(input: {
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+  clientId: string;
+}): Promise<OwnerSession> {
+  const response = await postJson(GOOGLE_LOGIN_PATH, input);
+  if (response.ok) return (await response.json()) as OwnerSession;
+  throw googleLoginError(response, await readErrorPayload(response));
+}
+
+/** Verify a native Google Sign-In ID token and exchange it for an owner session. */
+export async function loginOwnerWithGoogleIdTokenOnServer(idToken: string): Promise<OwnerSession> {
+  const response = await postJson(GOOGLE_LOGIN_PATH, { idToken });
+  if (response.ok) return (await response.json()) as OwnerSession;
+  throw googleLoginError(response, await readErrorPayload(response));
 }
 
 export type EmailCodeRequestResult = {

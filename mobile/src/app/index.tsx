@@ -7,5 +7,7 @@ import { useGateRoute } from '@/auth/gate';
  * restored shop data, or the tabs.
  */
 export default function Index() {
-  return <Redirect href={useGateRoute()} />;
+  const gate = useGateRoute();
+  const previewMode = __DEV__ && process.env.EXPO_PUBLIC_TAXMATE_PREVIEW === '1';
+  return <Redirect href={previewMode ? '/taxmate' : gate} />;
 }

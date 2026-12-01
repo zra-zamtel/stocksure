@@ -40,6 +40,8 @@ type ScreenProps = {
   children: ReactNode;
   scroll?: boolean;
   footer?: ReactNode;
+  /** A compact control beside the screen title, such as the navigation menu. */
+  leading?: ReactNode;
   /** One small action beside the title, such as the settings gear. */
   action?: ReactNode;
   /** A visible "Back" above the title, for pushed screens without their own close button. */
@@ -123,7 +125,7 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
-export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false }: ScreenProps) {
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, leading, action, back = false, offBar = false }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -161,8 +163,9 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
           <Text style={styles.backLabel}>{t('common.back')}</Text>
         </Pressable>
       ) : null}
-      {title || action ? (
+      {title || leading || action ? (
         <View style={styles.titleRow}>
+          {leading}
           {title ? (
             <View style={styles.titleText}>
               {eyebrow ? <Text style={styles.screenEyebrow}>{eyebrow}</Text> : null}

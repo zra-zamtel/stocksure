@@ -1,0 +1,78 @@
+"""Server-only Groq adapter for TaxMate's conversational writing layer."""
+import json
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from django.conf import settings
+
+
+class GroqTaxMateWriter:
+    def write(self, *, question, language, history, reviewed_guidance, shop_context):
+        api_key = getattr(settings, "GROQ_API_KEY", "").strip()
+        if not api_key:
+            return None
+
+        instructions = (
+            "You are TaxMate, a warm, practical assistant for small shop owners in Zambia. "
+            "Reply naturally and specifically, in the requested language. Use short, plain sentences. "
+            "Use only the supplied reviewed guidance and supplied StockSure facts. Never calculate or invent "
+            "taxes, rates, deadlines, law, or figures. If the data or reviewed guidance does not support an "
+            "answer, say so kindly and direct tax decisions to ZRA. Do not claim synced sales include offline "
+            "records. Do not repeat numeric figures; StockSure shows those separately. Never expose or guess "
+            "personal information. Keep the answer concise. Return an object containing only a string field named answer."
+        )
+        user_data = {
+            "language": language,
+            "reviewed_guidance": reviewed_guidance,
+            "shop_facts_from_backend": shop_context,
+            "recent_conversation": history[-8:],
+            "question": question,
+        }
+        body = {
+            "model": settings.TAXMATE_GROQ_MODEL,
+            "messages": [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": json.dumps(user_data, ensure_ascii=False)},
+            ],
+            "reasoning_effort": "low",
+            "max_completion_tokens": 320,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "taxmate_reply",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                        "required": ["answer"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+        }
+        request = Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                data = json.loads(response.read())
+        except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+            # No credits, model entitlement, capacity, or network must never
+            # break TaxMate's reviewed/backend-computed fallback response.
+            return None
+
+        try:
+            content = data["choices"][0]["message"]["content"]
+            answer = json.loads(content).get("answer", "").strip()
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError, AttributeError):
+            return None
+        return answer[:1800] or None
+
+
+def get_taxmate_writer():
+    if not getattr(settings, "GROQ_API_KEY", "").strip():
+        return None
+    return GroqTaxMateWriter()

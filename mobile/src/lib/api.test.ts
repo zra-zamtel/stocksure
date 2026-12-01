@@ -13,6 +13,7 @@ vi.mock('expo-crypto', () => ({
 
 const {
   API_BASE_URL,
+  askTaxMateOnServer,
   confirmPinResetOnServer,
   confirmStaffSignInOnServer,
   loginOwnerOnServer,
@@ -121,6 +122,35 @@ describe('UT-API owner registration client', () => {
   it('UT-API-08 reports no connection as offline', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Network request failed'))));
     expect((await failure()).code).toBe('offline');
+  });
+});
+
+describe('TaxMate API client', () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('posts the question and bounded history with the owner session token', async () => {
+    const fetchMock = respond(200, {
+      answered: true,
+      answer: 'Your synced sales are ready to review.',
+      disclaimer: 'General guidance.',
+      official_channel: 'Contact ZRA.',
+      suggested_topics: [{ id: 7, question: 'What does verified mean?' }],
+    });
+    const history = Array.from({ length: 10 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' as const : 'assistant' as const,
+      content: `message-${index}`,
+    }));
+
+    const reply = await askTaxMateOnServer({
+      question: 'How are sales?', language: 'en', history, deviceToken: 'owner-token',
+    });
+
+    expect(reply.suggested_topics?.[0].question).toBe('What does verified mean?');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://192.168.1.20:8000/api/taxmate/ask/');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer owner-token');
+    expect(JSON.parse(init.body as string).history).toEqual(history.slice(-8));
   });
 });
 

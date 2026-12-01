@@ -163,6 +163,10 @@ function RootNavigator() {
 
       <Stack.Protected redirectTo={gate} guard={!hasAccount && pendingOwner === null}>
         <Stack.Screen name="onboarding/language" />
+      </Stack.Protected>
+
+      {/* Allow the account form from sign-in as well as first-run onboarding. */}
+      <Stack.Protected redirectTo={gate} guard={!signedIn && pendingOwner === null}>
         <Stack.Screen name="onboarding/account" />
       </Stack.Protected>
 

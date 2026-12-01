@@ -31,7 +31,7 @@ try {
 
     & $VenvPython manage.py check
     if ($LASTEXITCODE -ne 0) {
-        throw 'backend/.env is not usable. Set DJANGO_SECRET_KEY and DJANGO_ALLOWED_HOSTS, or delete backend/.env and rerun .\scripts\setup.ps1 for local-demo values.'
+        throw 'Django startup checks failed; review the error above. If a Python module is missing, run .\scripts\setup.ps1 -SkipMobile to install backend requirements. If the error names a setting, check backend/.env. Do not delete backend/.env unless you intend to recreate its local settings.'
     }
 
     & $VenvPython manage.py migrate --noinput

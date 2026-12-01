@@ -114,9 +114,11 @@ class EmailCode(models.Model):
     class Purpose(models.TextChoices):
         VERIFY = "verify", "Verify email"
         PASSWORD_RESET = "password_reset", "Reset password"
+        EMAIL_CHANGE = "email_change", "Change email"
 
     user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="email_codes")
     purpose = models.CharField(max_length=20, choices=Purpose.choices)
+    target_email = models.EmailField(blank=True, default="")
     code_hash = models.CharField(max_length=255)
     expires_at = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)

@@ -30,8 +30,8 @@ Eight modules on one offline-first base:
 | G | Languages | English and Nyanja |
 | H | Offline-first sync | Works offline, syncs via an outbox when a connection returns |
 
-**Not in the MVP:** TaxMate assistant, admin analytics, real mobile money or ZRA
-integration, multiple shops, supplier orders, receipt printing.
+**Not in the MVP:** admin analytics, real mobile money or ZRA integration,
+multiple shops, supplier orders, receipt printing.
 
 The full single source of truth is
 [`StockSure MVP Scope Sheet.md`](./StockSure%20MVP%20Scope%20Sheet.md). Anything
@@ -105,6 +105,10 @@ docker compose --profile mobile up -d
 docker compose down
 ```
 
+The Compose backend uses `backend/.env`, the same file as local Django. Put
+backend-only settings such as `GROQ_API_KEY` there. The repository-root `.env`
+is only for Compose values such as database credentials and host ports.
+
 - API docs: [http://localhost:8000/api/docs/](http://localhost:8000/api/docs/)
 - Django admin: [http://localhost:8000/admin/](http://localhost:8000/admin/)
 - Health endpoint: [http://localhost:8000/api/health/](http://localhost:8000/api/health/)
@@ -146,6 +150,13 @@ Other entry points:
 .\scripts\test.ps1                   # backend tests, mobile tests, typecheck, lint
 .\scripts\test.ps1 -BackendOnly      # one side only
 ```
+
+To run only the mobile frontend from the repository root, use
+`npx --prefix mobile expo start mobile --web` (or `.\scripts\start-mobile.ps1`
+in PowerShell). The local mobile environment enables TaxMate preview replies,
+so the chat screen can be exercised without Django; preview replies do not use
+live shop data or call Groq. Set `EXPO_PUBLIC_TAXMATE_PREVIEW=0` in
+`mobile/.env` when the backend is ready to reconnect.
 
 `setup.ps1` only creates `backend/.env` when it is missing. That generated file
 uses the **local-demo profile**: debug on, and email codes and PIN reset
@@ -220,6 +231,14 @@ local-demo block to turn on `DJANGO_DEBUG`, the email code and the PIN
 reset code for a throwaway machine. To send real email, fill in the
 Gmail SMTP block; to use Supabase Postgres, set `DATABASE_URL`. Both are
 optional for local work; the backend README has the steps.
+
+Google sign-in requires public web and iOS client IDs in `mobile/.env.local`
+(see `mobile/.env.example`). Set `GOOGLE_OAUTH_CLIENT_IDS` in `backend/.env`
+to the accepted client IDs; web code exchange also needs the backend-only
+`GOOGLE_OAUTH_WEB_CLIENT_ID` and `GOOGLE_OAUTH_WEB_CLIENT_SECRET`. Native Google
+sign-in requires an Expo development build, not Expo Go; rebuild after adding
+the IDs so the iOS URL scheme and native module are included. Google sign-in
+connects an existing StockSure account with the same verified email.
 
 The app derives the backend host from the Expo development server. If that does
 not work on your setup (an emulator, a tunnel or a deployed server), start Expo

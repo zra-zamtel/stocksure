@@ -173,6 +173,11 @@ export default function SignInScreen() {
           title={t('auth.signIn.staffOption')}
           onPress={() => router.push('/staff-sign-in')}
         />
+        <OptionRow
+          icon="person_add"
+          title={t('onboarding.account.action')}
+          onPress={() => router.push('/onboarding/account')}
+        />
       </View>
     </SetupStep>
   );

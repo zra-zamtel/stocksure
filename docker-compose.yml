@@ -27,6 +27,10 @@ services:
       dockerfile: Dockerfile
     container_name: stocksure-backend
     restart: unless-stopped
+    # Use the same backend-only configuration as local Django. In particular,
+    # Groq credentials belong in backend/.env, never in the mobile bundle.
+    env_file:
+      - ./backend/.env
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     environment:

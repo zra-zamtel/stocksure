@@ -8,6 +8,7 @@ import { BackupStatusButton, useBackupState } from '@/components/backup-status';
 import { BigTile, PressScale, ProductTile } from '@/components/big-ui';
 import { SyncProblemBanner } from '@/components/connect-device';
 import { NotificationPrompt } from '@/components/notification-prompt';
+import { NavigationMenu } from '@/components/navigation-menu';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
 import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
@@ -100,6 +101,7 @@ export default function HomeScreen() {
       eyebrow={firstName ? greeting : undefined}
       title={firstName || greeting}
       subtitle={shopRecord?.name ?? t('app.name')}
+      leading={<NavigationMenu />}
       action={
         <View style={styles.headerActions}>
           <BackupStatusButton />

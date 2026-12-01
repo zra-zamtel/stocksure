@@ -122,6 +122,26 @@ class LoginSerializer(serializers.Serializer):
         return attrs
 
 
+class GoogleLoginSerializer(serializers.Serializer):
+    idToken = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    code = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    codeVerifier = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    redirectUri = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    clientId = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+    def validate(self, attrs):
+        id_token = attrs.get("idToken", "").strip()
+        web_values = [attrs.get(key, "").strip() for key in ("code", "codeVerifier", "redirectUri", "clientId")]
+        if id_token and any(web_values):
+            raise serializers.ValidationError("Send either an ID token or a web authorization code.")
+        if not id_token and not all(web_values):
+            raise serializers.ValidationError("Send a Google ID token or all web authorization-code fields.")
+        attrs["idToken"] = id_token
+        for key, value in zip(("code", "codeVerifier", "redirectUri", "clientId"), web_values):
+            attrs[key] = value
+        return attrs
+
+
 class EmailCodeRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     # Required while the email is unverified. The owner knows the phone number

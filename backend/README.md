@@ -70,6 +70,11 @@ small cross-region hop on each query. The main parameters are:
 | `EmailHostUser` | Full Gmail address |
 | `EmailHostPassword` | Gmail App Password |
 | `DefaultFromEmail` | The same Gmail address |
+| `GoogleOAuthClientIds` | Comma-separated Google OAuth client IDs accepted by token verification |
+| `GoogleOAuthWebClientId` | Web OAuth client ID used for the authorization-code exchange |
+| `GoogleOAuthWebClientSecret` | Server-only web OAuth secret; never put it in the app |
+| `GroqApiKey` | Optional backend-only key for Groq-powered TaxMate replies |
+| `TaxmateGroqModel` | Groq model ID available to the configured API account (defaults to `openai/gpt-oss-120b`) |
 | `AllowedHostsExtra` | Only for a custom domain |
 | `CsrfTrustedOriginsExtra` | Only for a custom domain, with `https://` |
 
@@ -249,6 +254,11 @@ callback URL, the demo walk-through and troubleshooting are in
   code is emailed automatically. The phone's PIN hash is validated and discarded.
 - `POST /api/auth/login` — email + password for the app (blocked until the email
   is verified) or phone + password for domain clients.
+- `POST /api/v1/auth/google-login` — verifies a native Google ID token or redeems
+  a PKCE-bound web authorization code, then signs in an existing owner account
+  whose verified StockSure email matches the Google email. It never creates an
+  account. Configure `GOOGLE_OAUTH_CLIENT_IDS`; web sign-in also requires the
+  web client ID and secret. Keep the secret on the backend.
 - `POST /api/auth/email-code/request` and `/verify` — single-use, 10-minute
   6-digit code that confirms the email (5 tries); a resend must also name the
   account phone.
@@ -325,10 +335,9 @@ Target (can be the estimate: `POST /api/taxpot/targets/from-estimate/`), suggest
 payment preparation checklist and a simulated payment. No real money moves; every response says so.
 
 ### Phase 5: TaxMate (`taxmate`)
-Answers come only from `ReviewedAnswer` rows that a person has marked reviewed in the admin; there is no free-text generation,
-so it cannot invent a tax rule. `POST /api/taxmate/ask/`, `GET /api/taxmate/topics/`, `GET /api/taxmate/explain-estimate/{id}/`.
-Every answer carries "general guidance, not official tax advice" and the ZRA pointer. Unanswered questions are logged so the team
-knows what to write next. Nyanja is served only once `answer_ny` is filled in and reviewed. `seed_taxmate` loads starter text (unreviewed).
+`POST /api/taxmate/ask/`, `GET /api/taxmate/topics/`, and `GET /api/taxmate/explain-estimate/{id}/` are owner-only and shop-scoped. Ask combines reviewed `ReviewedAnswer` guidance with aggregate sales calculated from that owner's synced records. It never sends item-level records, identity details, or an unvalidated tax rate/estimate to the model. If rules are not validated or AI is unavailable, it falls back to reviewed content and backend-computed sales totals.
+
+For optional conversational wording, set `GROQ_API_KEY` on the backend only. TaxMate uses Groq through its OpenAI-compatible Chat Completions API. The model defaults to `openai/gpt-oss-120b`; configure `TAXMATE_GROQ_MODEL` locally or the `TaxmateGroqModel` deployment parameter. Groq API rate limits and usage depend on the API account and model. Questions, recent chat, and aggregate shop facts may be sent to Groq. If credentials, credits, or service capacity are unavailable, TaxMate falls back to reviewed guidance and backend-computed facts. Nyanja tax answers remain limited to reviewed `answer_ny` content. `seed_taxmate` loads starter text unreviewed; review it before use.
 
 ### Phase 6: Reminders, USSD, dashboards (`notifications`, `ussd`, `analytics`)
 - SMS log doubles as the SMS preview (`/api/notifications/`). `python manage.py send_reminders` (run daily) sends missing-close, savings and due-date reminders.

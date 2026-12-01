@@ -25,7 +25,11 @@ try {
     Write-Host 'Press Ctrl+C to stop.' -ForegroundColor DarkGray
     Write-Host ''
 
-    & npx expo start
+    if ($env:OS -eq 'Windows_NT') {
+        & npx.cmd expo start
+    } else {
+        & npx expo start
+    }
 } finally {
     Pop-Location
 }

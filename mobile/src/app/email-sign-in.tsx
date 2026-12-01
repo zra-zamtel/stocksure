@@ -111,8 +111,8 @@ export default function EmailSignInScreen() {
     }
     void run(async () => {
       try {
-        await beginOwnerLogin({ email, password });
-        router.replace('/set-phone-pin');
+        const result = await beginOwnerLogin({ email, password });
+        router.replace(result === 'connected' ? '/' : '/set-phone-pin');
       } catch (cause) {
         if (!(cause instanceof ApiError) || cause.code !== 'email-unverified') throw cause;
         if (!cause.details.verificationSent) {
@@ -129,8 +129,8 @@ export default function EmailSignInScreen() {
 
   function handleConfirmCode() {
     void run(async () => {
-      await beginOwnerEmailCode({ email, code });
-      router.replace('/set-phone-pin');
+      const result = await beginOwnerEmailCode({ email, code });
+      router.replace(result === 'connected' ? '/' : '/set-phone-pin');
     });
   }
 
@@ -150,8 +150,8 @@ export default function EmailSignInScreen() {
       return;
     }
     void run(async () => {
-      await beginOwnerPasswordReset({ email, code, password: newPassword });
-      router.replace('/set-phone-pin');
+      const result = await beginOwnerPasswordReset({ email, code, password: newPassword });
+      router.replace(result === 'connected' ? '/' : '/set-phone-pin');
     });
   }
 

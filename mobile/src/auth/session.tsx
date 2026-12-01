@@ -10,6 +10,7 @@ import { wipeLocalShop } from '@/db/wipe';
 import { markHandedOver } from '@/lib/hand-over-store';
 import { NOTIFICATION_STORAGE_KEYS } from '@/notifications/store';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   createContext,
@@ -46,6 +47,8 @@ import {
   changeEmailOnServer,
   confirmPinResetOnServer,
   loginOwnerOnServer,
+  loginOwnerWithGoogleOnServer,
+  loginOwnerWithGoogleIdTokenOnServer,
   refreshDeviceTokenOnServer,
   registerOwnerOnServer,
   confirmPasswordResetOnServer,
@@ -148,9 +151,17 @@ type AuthValue = {
   /** Set while a staff member must replace the owner's one-time PIN. */
   staffPinChange: StaffPinChange | null;
   cancelStaffPinChange: () => void;
-  beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
+  /** Returns connected when this device already has the owner's local profile. */
+  beginOwnerLogin: (input: { email: string; password: string }) => Promise<'connected' | 'setup-required'>;
+  beginOwnerGoogleLogin: (input: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    clientId: string;
+  }) => Promise<'connected' | 'setup-required'>;
+  beginOwnerGoogleIdTokenLogin: (idToken: string) => Promise<'connected' | 'setup-required'>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
-  beginOwnerEmailCode: (input: { email: string; code: string }) => Promise<void>;
+  beginOwnerEmailCode: (input: { email: string; code: string }) => Promise<'connected' | 'setup-required'>;
   /** Confirms the email of the owner already signed in on this phone. */
   confirmOwnerEmail: (input: { email: string; code: string }) => Promise<void>;
   requestOwnerEmailCode: (email: string, phone?: string) => Promise<EmailCodeRequestResult>;
@@ -167,7 +178,7 @@ type AuthValue = {
   connectOwnerDevice: (input: { email: string; code: string }) => Promise<string>;
   requestOwnerPasswordReset: (email: string) => Promise<EmailCodeRequestResult>;
   /** Sets a new password with the emailed code; this phone then needs a PIN. */
-  beginOwnerPasswordReset: (input: { email: string; code: string; password: string }) => Promise<void>;
+  beginOwnerPasswordReset: (input: { email: string; code: string; password: string }) => Promise<'connected' | 'setup-required'>;
   completeDeviceSetup: (input: { pin: string }) => Promise<void>;
   cancelOwnerLogin: () => void;
   requestPinResetCode: () => Promise<PinResetRequestResult>;
@@ -267,8 +278,28 @@ function storeRestorePending(pending: boolean): void {
 const DEVICE_TOKEN_KEY = 'stocksure.deviceToken';
 const REFRESH_TOKEN_KEY = 'stocksure.refreshToken';
 
+/** SecureStore is native-only; browser sessions use tab-scoped storage. */
+function browserSessionStorage(): Window['sessionStorage'] | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** The access key lasts hours; the refresh key (when the server sent one) renews it. */
 async function storeDeviceToken(token: string, refresh?: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      const storage = browserSessionStorage();
+      storage?.setItem(DEVICE_TOKEN_KEY, token);
+      if (refresh) storage?.setItem(REFRESH_TOKEN_KEY, refresh);
+    } catch {
+      // The in-memory session remains usable until this browser tab closes.
+    }
+    return;
+  }
   try {
     await SecureStore.setItemAsync(DEVICE_TOKEN_KEY, token);
     if (refresh) await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refresh);
@@ -301,6 +332,15 @@ async function forgetShopOutsideDatabase(): Promise<void> {
       // A key that cannot be removed is reset by the next owner's setup.
     }
   }
+  if (Platform.OS === 'web') {
+    try {
+      browserSessionStorage()?.removeItem(DEVICE_TOKEN_KEY);
+      browserSessionStorage()?.removeItem(REFRESH_TOKEN_KEY);
+    } catch {
+      // Nothing depends on browser storage being available.
+    }
+    return;
+  }
   for (const key of [DEVICE_TOKEN_KEY, REFRESH_TOKEN_KEY]) {
     try {
       await SecureStore.deleteItemAsync(key);
@@ -311,6 +351,13 @@ async function forgetShopOutsideDatabase(): Promise<void> {
 }
 
 async function readRefreshToken(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    try {
+      return browserSessionStorage()?.getItem(REFRESH_TOKEN_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  }
   try {
     return (await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)) ?? null;
   } catch {
@@ -319,10 +366,38 @@ async function readRefreshToken(): Promise<string | null> {
 }
 
 async function readDeviceToken(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    try {
+      return browserSessionStorage()?.getItem(DEVICE_TOKEN_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  }
   try {
     return (await SecureStore.getItemAsync(DEVICE_TOKEN_KEY)) ?? null;
   } catch {
     return null;
+  }
+}
+
+async function clearStoredDeviceTokens(): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      const storage = browserSessionStorage();
+      storage?.removeItem(DEVICE_TOKEN_KEY);
+      storage?.removeItem(REFRESH_TOKEN_KEY);
+    } catch {
+      // An unavailable browser store is already equivalent to a missing session.
+    }
+    return;
+  }
+  try {
+    await Promise.all([
+      SecureStore.deleteItemAsync(DEVICE_TOKEN_KEY),
+      SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    ]);
+  } catch {
+    // A future online sign-in will replace any inaccessible stale values.
   }
 }
 
@@ -407,6 +482,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }) => {
       const phone = normalisePhone(input.phone);
       const email = input.email.trim().toLowerCase();
+      // Do this before the network call: the backend must not create an owner
+      // that this phone cannot cache because it already has a local owner.
+      if (await getOwner(db)) {
+        throw new Error('This phone already has an owner account. Sign in, or use another phone to create a separate account.');
+      }
       let pending = pendingRegistration.current;
       if (!pending || pending.phone !== phone) {
         pending = { phone, id: newId('owner') };
@@ -566,30 +646,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [db, refresh]
   );
 
+  const startOwnerSession = useCallback(async (session: OwnerSession): Promise<'connected' | 'setup-required'> => {
+    // Any accepted code proves the inbox, so the email is confirmed now.
+    clearEmailPending();
+    setEmailPending(null);
+
+    // A known owner already has a local PIN and shop data on this device.
+    // Reconnect the online session directly instead of asking them to create
+    // or replace that PIN every time they sign in.
+    const localOwner = await getOwner(db);
+    if (localOwner?.id === session.owner.id) {
+      await storeDeviceToken(session.deviceToken, session.refresh);
+      clearPinGuard();
+      setPendingOwner(null);
+      setDeviceToken(session.deviceToken);
+      setOwnerPreview({ name: localOwner.name, phone: localOwner.phone, email: localOwner.email });
+      setHasAccount(true);
+      setUser({ id: localOwner.id, name: localOwner.name, phone: localOwner.phone, role: 'owner' });
+      setStatus('ready');
+      setError(null);
+      await refresh();
+      return 'connected';
+    }
+
+    setPendingOwner({ owner: session.owner, deviceToken: session.deviceToken, refresh: session.refresh });
+    setStatus('ready');
+    setError(null);
+    return 'setup-required';
+  }, [db, refresh]);
+
   const beginOwnerLogin = useCallback(
     async (input: { email: string; password: string }) => {
       const session = await loginOwnerOnServer({
         email: input.email.trim().toLowerCase(),
         password: input.password,
       });
-      // A password sign-in only succeeds for a confirmed email.
-      clearEmailPending();
-      setEmailPending(null);
-      setPendingOwner({ owner: session.owner, deviceToken: session.deviceToken, refresh: session.refresh });
-      setStatus('ready');
-      setError(null);
+      return startOwnerSession(session);
     },
-    []
+    [startOwnerSession]
   );
 
-  const startOwnerSession = useCallback((session: OwnerSession) => {
-    // Any accepted code proves the inbox, so the email is confirmed now.
-    clearEmailPending();
-    setEmailPending(null);
-    setPendingOwner({ owner: session.owner, deviceToken: session.deviceToken, refresh: session.refresh });
-    setStatus('ready');
-    setError(null);
-  }, []);
+  const beginOwnerGoogleLogin = useCallback(
+    async (input: { code: string; codeVerifier: string; redirectUri: string; clientId: string }) => {
+      return startOwnerSession(await loginOwnerWithGoogleOnServer(input));
+    },
+    [startOwnerSession]
+  );
+
+  const beginOwnerGoogleIdTokenLogin = useCallback(
+    async (idToken: string) => {
+      return startOwnerSession(await loginOwnerWithGoogleIdTokenOnServer(idToken));
+    },
+    [startOwnerSession]
+  );
 
   const requestOwnerEmailCode = useCallback(
     async (email: string, phone?: string) =>
@@ -599,7 +708,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const beginOwnerEmailCode = useCallback(
     async (input: { email: string; code: string }) => {
-      startOwnerSession(await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code));
+      return startOwnerSession(await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code));
     },
     [startOwnerSession]
   );
@@ -641,7 +750,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const beginOwnerPasswordReset = useCallback(
     async (input: { email: string; code: string; password: string }) => {
-      startOwnerSession(
+      return startOwnerSession(
         await confirmPasswordResetOnServer({
           email: input.email.trim().toLowerCase(),
           code: input.code,
@@ -762,14 +871,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (renewing.current) return renewing.current;
     renewing.current = (async () => {
       const stored = await readRefreshToken();
-      if (!stored) return null;
+      if (!stored) {
+        await clearStoredDeviceTokens();
+        setDeviceToken(null);
+        return null;
+      }
       try {
         const next = await refreshDeviceTokenOnServer(stored);
         await storeDeviceToken(next.access, next.refresh);
         setDeviceToken(next.access);
         return next.access;
       } catch (cause) {
-        if (cause instanceof ApiError && cause.code === 'unauthorized') return null;
+        if (cause instanceof ApiError && cause.code === 'unauthorized') {
+          await clearStoredDeviceTokens();
+          setDeviceToken(null);
+          return null;
+        }
         throw cause;
       }
     })().finally(() => {
@@ -868,6 +985,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       staffPinChange,
       cancelStaffPinChange: () => setStaffPinChange(null),
       beginOwnerLogin,
+      beginOwnerGoogleLogin,
+      beginOwnerGoogleIdTokenLogin,
       beginOwnerEmailCode,
       confirmOwnerEmail,
       connectOwnerDevice,
@@ -888,6 +1007,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handOverPhone,
     renewDeviceToken,
     beginOwnerLogin,
+    beginOwnerGoogleLogin,
+    beginOwnerGoogleIdTokenLogin,
     beginOwnerEmailCode,
     beginOwnerPasswordReset,
     cancelOwnerLogin,

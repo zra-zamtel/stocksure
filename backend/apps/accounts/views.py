@@ -19,12 +19,20 @@ from apps.shops.models import Membership, Shop
 from apps.sync.models import Shop as SyncShop
 
 from .emails import send_branded
+from .google_auth import (
+    GoogleAuthNotConfigured,
+    GoogleTokenInvalid,
+    GoogleVerificationUnavailable,
+    authenticate_google_code,
+    authenticate_google_id_token,
+)
 from .models import EmailCode, PinResetCode, StaffProfile, User
 from .serializers import (
     DevicePinSerializer,
     EmailChangeSerializer,
     EmailCodeRequestSerializer,
     EmailCodeVerifySerializer,
+    GoogleLoginSerializer,
     LoginSerializer,
     MeSerializer,
     OwnerRegistrationSerializer,
@@ -422,6 +430,48 @@ class LoginView(APIView):
             send_verify_code(user, payload)
             return Response(payload, status=status.HTTP_403_FORBIDDEN)
 
+        return Response(auth_payload(user), status=status.HTTP_200_OK)
+
+
+class GoogleLoginView(APIView):
+    """Exchange a verified Google identity for an existing StockSure owner session."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "google-login"
+
+    def post(self, request):
+        serializer = GoogleLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            if data["idToken"]:
+                claims = authenticate_google_id_token(data["idToken"])
+            else:
+                claims = authenticate_google_code(
+                    data["code"], data["codeVerifier"], data["redirectUri"], data["clientId"]
+                )
+        except GoogleAuthNotConfigured:
+            return error("google_not_configured", "Google sign-in is not configured yet.", status.HTTP_503_SERVICE_UNAVAILABLE)
+        except GoogleTokenInvalid:
+            return error("invalid_google_token", "Google could not verify that account.", status.HTTP_401_UNAUTHORIZED)
+        except GoogleVerificationUnavailable:
+            return error("google_unavailable", "Google sign-in is temporarily unavailable.", status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        email = (claims.get("email") or "").strip().lower()
+        if not email or claims.get("email_verified") is not True:
+            return error("invalid_google_token", "Google must verify the account email.", status.HTTP_401_UNAUTHORIZED)
+        user = User.objects.filter(
+            email__iexact=email,
+            email_verified_at__isnull=False,
+            is_active=True,
+            memberships__role=Membership.Role.OWNER,
+            memberships__is_active=True,
+            memberships__shop__is_active=True,
+        ).distinct().first()
+        if user is None:
+            return error("account_not_found", "No verified StockSure owner account uses that Google email.", status.HTTP_404_NOT_FOUND)
         return Response(auth_payload(user), status=status.HTTP_200_OK)
 
 

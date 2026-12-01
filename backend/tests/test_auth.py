@@ -447,6 +447,55 @@ class OwnerLoginTests(AuthTestCase):
 
 
 @override_settings(EXPOSE_EMAIL_TOKEN=True)
+class GoogleLoginTests(AuthTestCase):
+    endpoint = "/api/v1/auth/google-login"
+
+    def setUp(self):
+        super().setUp()
+        self.owner, _ = make_owner()
+
+    @patch("apps.accounts.views.authenticate_google_id_token")
+    def test_verified_google_owner_gets_the_regular_stock_sure_session(self, verify):
+        verify.return_value = {"email": "ELTON@example.com", "email_verified": True}
+        response = self.post(self.endpoint, {"idToken": "signed-google-token"})
+
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
+        self.assertEqual(payload["owner"]["id"], str(self.owner.id))
+        self.assertTrue(payload["deviceToken"])
+        self.assertTrue(payload["refresh"])
+
+    @patch("apps.accounts.views.authenticate_google_id_token")
+    def test_google_email_must_be_verified(self, verify):
+        verify.return_value = {"email": self.owner.email, "email_verified": False}
+        response = self.post(self.endpoint, {"idToken": "signed-google-token"})
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "invalid_google_token")
+
+    @patch("apps.accounts.views.authenticate_google_id_token")
+    def test_google_login_only_matches_an_existing_stock_sure_owner(self, verify):
+        verify.return_value = {"email": "new@example.com", "email_verified": True}
+        response = self.post(self.endpoint, {"idToken": "signed-google-token"})
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["code"], "account_not_found")
+
+    @patch("apps.accounts.views.authenticate_google_code")
+    def test_web_pkce_code_gets_the_regular_stock_sure_session(self, exchange):
+        exchange.return_value = {"email": self.owner.email, "email_verified": True}
+        response = self.post(self.endpoint, {
+            "code": "one-time-code", "codeVerifier": "pkce-verifier",
+            "redirectUri": "https://stocksure.example/", "clientId": "web-client-id",
+        })
+
+        self.assertEqual(response.status_code, 200, response.content)
+        exchange.assert_called_once_with(
+            "one-time-code", "pkce-verifier", "https://stocksure.example/", "web-client-id"
+        )
+
+
+@override_settings(EXPOSE_EMAIL_TOKEN=True)
 class EmailCodeTests(AuthTestCase):
     request_url = "/api/v1/auth/email-code/request"
     verify_url = "/api/v1/auth/email-code/verify"

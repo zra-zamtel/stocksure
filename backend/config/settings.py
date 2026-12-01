@@ -49,6 +49,9 @@ if not DEBUG and not RUNNING_TESTS and SECRET_KEY in INSECURE_SECRET_KEYS:
     raise ImproperlyConfigured("Replace the placeholder DJANGO_SECRET_KEY before deploying.")
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
+GOOGLE_OAUTH_CLIENT_IDS = env_list("GOOGLE_OAUTH_CLIENT_IDS")
+GOOGLE_OAUTH_WEB_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_WEB_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_WEB_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_WEB_CLIENT_SECRET", "").strip()
 if not ALLOWED_HOSTS:
     if not DEBUG and not RUNNING_TESTS:
         raise ImproperlyConfigured("Set DJANGO_ALLOWED_HOSTS when DJANGO_DEBUG is off.")
@@ -148,7 +151,7 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STORAGES = {
+STORAGES: dict[str, dict[str, object]] = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
 }
@@ -206,6 +209,7 @@ REST_FRAMEWORK = {
         "anon": "300/min",
         "register": "60/min",
         "login": "60/min",
+        "google-login": "20/min",
         "email-code": "60/min",
         "staff-signin": "60/min",
         "staff-register": "60/min",
@@ -221,6 +225,7 @@ REST_FRAMEWORK = {
         "webhook": "300/min",
         "collections": "30/min",
         "collections_status": "240/min",
+        "taxmate": "10/min",
         "trading-record": "10/min",
     },
 }
@@ -245,6 +250,8 @@ SMS_BACKEND = os.environ.get("SMS_BACKEND", "apps.integrations.sms.ConsoleSMSBac
 AI_INVOICE_READER = os.environ.get("AI_INVOICE_READER", "apps.integrations.ai.MockInvoiceReader")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+TAXMATE_GROQ_MODEL = os.environ.get("TAXMATE_GROQ_MODEL", "openai/gpt-oss-120b")
 ZAMTEL_WEBHOOK_SECRET = os.environ.get("ZAMTEL_WEBHOOK_SECRET", "").strip()
 if not ZAMTEL_WEBHOOK_SECRET and not DEBUG and not RUNNING_TESTS:
     raise ImproperlyConfigured("Set ZAMTEL_WEBHOOK_SECRET when DJANGO_DEBUG is off.")
