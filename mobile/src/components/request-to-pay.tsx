@@ -378,7 +378,7 @@ function Pulse() {
 }
 
 const styles = themed(() => StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(30, 30, 28, 0.45)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.lg * 1.5,

@@ -417,7 +417,7 @@ const styles = themed(() => StyleSheet.create({
   codeBoxInvalid: { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
   codeDigit: { fontFamily: fonts.display, fontSize: typeScale.title, color: colors.text },
   codeInput: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, color: 'transparent' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(30, 30, 28, 0.45)' },
+  backdrop: { flex: 1, backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.xl,
