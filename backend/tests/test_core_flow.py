@@ -265,6 +265,25 @@ class TaxMateAndUssdTests(TestCase):
         self.assertEqual(write.call_args.kwargs["shop_context"]["sales_counted_for_estimate_zmw"], "123.45")
 
     @override_settings(GROQ_API_KEY="test-key")
+    @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="I can help you get ready; confirm current tax details with ZRA.")
+    def test_taxmate_uses_groq_for_unmatched_questions_without_sending_shop_data(self, write):
+        response = self.oc.post(
+            "/api/taxmate/ask/",
+            {"question": "How can I prepare for an upcoming tax payment?"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            response.data["answer"],
+            "I can help you get ready; confirm current tax details with ZRA.",
+        )
+        self.assertTrue(response.data["generated"])
+        self.assertFalse(response.data["answered"])
+        self.assertIsNone(write.call_args.kwargs["reviewed_guidance"])
+        self.assertEqual(write.call_args.kwargs["shop_context"], {"available": False})
+
+    @override_settings(GROQ_API_KEY="test-key")
     @patch("apps.taxmate.ai.GroqTaxMateWriter.write")
     def test_taxmate_does_not_generate_unreviewed_nyanja_translation(self, write):
         ReviewedAnswer.objects.create(

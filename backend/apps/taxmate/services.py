@@ -166,7 +166,7 @@ def conversational_answer(question, language, history, match, payload, context):
         return payload
 
     writer = get_taxmate_writer()
-    if writer is None or not (match or asks_about_shop_data):
+    if writer is None:
         return payload
     try:
         answer = writer.write(
