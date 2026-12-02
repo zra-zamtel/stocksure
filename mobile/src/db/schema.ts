@@ -390,4 +390,31 @@ export const migrations: string[] = [
   );
   CREATE INDEX idx_reconciliation_item_day ON reconciliation_item (day);
   `,
+
+  // v15 - TaxMate chat stays on this phone for now. Keeping conversations and
+  // messages owner-scoped gives a clean seam for later cloud sync without
+  // adding chat content to the business sync queue.
+  `
+  CREATE TABLE taxmate_conversation (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL REFERENCES owner(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_taxmate_conversation_owner_updated
+    ON taxmate_conversation(owner_id, updated_at DESC);
+
+  CREATE TABLE taxmate_message (
+    id TEXT PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES taxmate_conversation(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    context_json TEXT,
+    suggestions_json TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_taxmate_message_conversation_created
+    ON taxmate_message(conversation_id, created_at);
+  `,
 ];

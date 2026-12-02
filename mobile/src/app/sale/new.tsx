@@ -91,7 +91,7 @@ export default function NewSaleScreen() {
   // so two pop-ups are never on screen together.
   const [dialogAfterSheet, setDialogAfterSheet] = useState(false);
   const [lastVia, setLastVia] = useState<Via>({ method: 'cash' });
-  const [done, setDone] = useState<{ saleId: string; total: number; method: Method } | null>(null);
+  const [done, setDone] = useState<{ saleId: string; total: number; taxRate: number; estimatedTax: number; method: Method } | null>(null);
 
   const index = useMemo(() => {
     const map = new Map<
@@ -367,7 +367,7 @@ export default function NewSaleScreen() {
       // After any reconcile above, so the alert and reminders see the saved sale.
       afterSale();
       setSheetOpen(false);
-      setDone({ saleId: result.saleId, total: priced.total, method: via.method });
+      setDone({ saleId: result.saleId, total: result.total, taxRate: result.taxRate, estimatedTax: result.estimatedTax, method: via.method });
       setQuantityByVariant({});
       setPaid(null);
       setReference('');
@@ -405,9 +405,11 @@ export default function NewSaleScreen() {
     return (
       <SaleDone
         total={done.total}
+        estimatedTax={done.estimatedTax}
+        taxRate={done.taxRate}
         method={done.method}
         onNewSale={() => setDone(null)}
-        onDone={() => router.back()}
+        onDone={() => router.replace('/(tabs)')}
         onReceipt={() => router.replace(`/sale/${done.saleId}`)}
       />
     );

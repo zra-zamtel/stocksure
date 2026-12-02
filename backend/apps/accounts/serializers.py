@@ -71,7 +71,7 @@ class OwnerRegistrationSerializer(serializers.Serializer):
 
     id = serializers.CharField(max_length=64, required=False, allow_blank=True)
     name = serializers.CharField(max_length=150)
-    phone = serializers.CharField(max_length=32)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, allow_null=True)
     email = serializers.EmailField(max_length=254)
     password = serializers.CharField(
         min_length=8,
@@ -91,8 +91,8 @@ class OwnerRegistrationSerializer(serializers.Serializer):
             raise serializers.ValidationError("Enter the owner's name.")
         return name
 
-    def validate_phone(self, value: str) -> str:
-        return validate_phone_value(value)
+    def validate_phone(self, value: str | None) -> str | None:
+        return validate_phone_value(value) if value and value.strip() else None
 
     def validate_email(self, value: str) -> str:
         return value.strip().lower()
@@ -168,6 +168,20 @@ class EmailChangeSerializer(serializers.Serializer):
 
     def validate_email(self, value: str) -> str:
         return value.strip().lower()
+
+
+class ProfileUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150, required=False)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, allow_null=True)
+
+    def validate_name(self, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Enter your name.")
+        return name
+
+    def validate_phone(self, value: str | None) -> str | None:
+        return validate_phone_value(value) if value and value.strip() else None
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):

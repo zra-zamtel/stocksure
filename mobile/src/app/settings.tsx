@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { Toggle } from '@/components/charts';
 import { Button, Choice, Field, Icon, IconButton, Screen, SectionTitle, TextLink } from '@/components/ui';
-import { isValidTpin, PROFILES, profileForShop, type ProfileId } from '@/core';
+import { isValidEmail, isValidPhone, isValidTpin, normalisePhone, PROFILES, profileForShop, type ProfileId } from '@/core';
 import { useShop, useSmartInvoiceLink } from '@/db/hooks';
 import { saveMoneySettings, saveShopDetails } from '@/db/repos';
 import { useSync } from '@/db/use-sync';
@@ -23,7 +23,7 @@ export default function SettingsScreen() {
   const { t, language, setLanguage } = useI18n();
   const router = useRouter();
   const db = useSQLiteContext();
-  const { ownerPreview, signOut, refresh, deviceToken } = useAuth();
+  const { ownerPreview, user, signOut, refresh, deviceToken, updateOwnerProfile, changeOwnerEmail } = useAuth();
   const { data: shop, reload } = useShop();
   const [theme, setTheme] = useState<ThemePreference>(themePreference);
   const { data: smartInvoice } = useSmartInvoiceLink();
@@ -38,6 +38,45 @@ export default function SettingsScreen() {
   const [tpin, setTpin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [editingPersonal, setEditingPersonal] = useState(false);
+  const [personalName, setPersonalName] = useState('');
+  const [personalPhone, setPersonalPhone] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
+  const [personalError, setPersonalError] = useState<string | null>(null);
+  const [personalSaving, setPersonalSaving] = useState(false);
+
+  function startEditingPersonal() {
+    setPersonalName(ownerPreview?.name ?? '');
+    setPersonalPhone(ownerPreview?.phone ? normalisePhone(ownerPreview.phone) : '');
+    setPersonalEmail(ownerPreview?.email ?? '');
+    setPersonalError(null);
+    setEditingPersonal(true);
+  }
+
+  async function savePersonalDetails() {
+    if (personalSaving) return;
+    if (!personalName.trim()) return setPersonalError(t('settings.personalNameRequired'));
+    if (!isValidEmail(personalEmail)) return setPersonalError(t('settings.personalEmailInvalid'));
+    if (personalPhone.trim() && !isValidPhone(personalPhone)) return setPersonalError(t('settings.personalPhoneInvalid'));
+    setPersonalSaving(true);
+    setPersonalError(null);
+    try {
+      await updateOwnerProfile({ name: personalName, phone: personalPhone });
+      const currentEmail = ownerPreview?.email?.trim().toLowerCase() ?? '';
+      const nextEmail = personalEmail.trim().toLowerCase();
+      if (nextEmail && nextEmail !== currentEmail) {
+        await changeOwnerEmail(nextEmail);
+        setEditingPersonal(false);
+        router.push('/onboarding/verify-email');
+      } else {
+        setEditingPersonal(false);
+      }
+    } catch (cause) {
+      setPersonalError(cause instanceof Error ? cause.message : 'Could not update your personal details.');
+    } finally {
+      setPersonalSaving(false);
+    }
+  }
 
   async function changeLanguage(next: Language) {
     setLanguage(next);
@@ -265,6 +304,28 @@ export default function SettingsScreen() {
             onPress={() => router.push('/ussd-pin')}
             last
           />
+        </Group>
+      )}
+
+      {editingPersonal ? (
+        <Group title={t('settings.personalDetails')}>
+          <View style={styles.groupPad}>
+            <Field label={t('settings.fullName')} value={personalName} onChangeText={setPersonalName} autoCapitalize="words" required />
+            <Field label={t('settings.emailAddress')} value={personalEmail} onChangeText={setPersonalEmail} keyboardType="email-address" autoCapitalize="none" />
+            <Field label={`${t('settings.phoneNumber')} (${t('common.optional')})`} value={personalPhone} onChangeText={setPersonalPhone} keyboardType="phone-pad" prefix="+260" />
+            <Text style={styles.hint}>{t('settings.emailChangeHint')}</Text>
+            {personalError ? <Text style={styles.error} accessibilityLiveRegion="polite">{personalError}</Text> : null}
+            <View style={styles.pair}>
+              <View style={styles.pairItem}><Button label={t('common.cancel')} variant="secondary" onPress={() => setEditingPersonal(false)} /></View>
+              <View style={styles.pairItem}><Button label={personalSaving ? t('common.saving') : t('common.save')} loading={personalSaving} disabled={personalSaving} onPress={() => void savePersonalDetails()} /></View>
+            </View>
+          </View>
+        </Group>
+      ) : (
+        <Group title={t('settings.personalDetails')} action={user?.role === 'owner' ? <TextLink accent label={t('settings.edit')} onPress={startEditingPersonal} /> : undefined}>
+          <ListRow label={t('settings.fullName')} value={ownerPreview?.name ?? t('common.notYet')} />
+          <ListRow label={t('settings.emailAddress')} value={ownerPreview?.email ?? t('common.notYet')} />
+          <ListRow label={t('settings.phoneNumber')} value={ownerPreview?.phone || t('settings.phoneNotAdded')} last />
         </Group>
       )}
 

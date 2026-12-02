@@ -173,10 +173,10 @@ export default function AccountScreen() {
           required
         />
         <Field
-          label={t('onboarding.account.phone')}
+          label={`${t('onboarding.account.phone')} (${t('common.optional')})`}
           value={phone}
           onChangeText={edit('phone', setPhone)}
-          hint={t('onboarding.account.hint.phone')}
+          hint={t('onboarding.account.phoneOptionalHint')}
           error={fieldErrors.phone}
           placeholder="97 123 4567"
           keyboardType="phone-pad"
@@ -184,7 +184,7 @@ export default function AccountScreen() {
           inputRef={phoneRef}
           autoComplete="tel"
           textContentType="telephoneNumber"
-          required
+          required={false}
         />
         <Field
           label={t('onboarding.account.email')}

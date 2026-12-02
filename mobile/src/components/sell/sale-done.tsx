@@ -28,6 +28,8 @@ const DISC = touch.big * 2 + spacing.sm;
 
 export function SaleDone({
   total,
+  estimatedTax,
+  taxRate,
   method,
   onNewSale,
   onDone,
@@ -35,6 +37,8 @@ export function SaleDone({
 }: {
   /** Sale total in ngwee. */
   total: number;
+  estimatedTax: number;
+  taxRate: number;
   method: Method;
   onNewSale: () => void;
   onDone: () => void;
@@ -83,6 +87,9 @@ export function SaleDone({
           <Text style={styles.amount} numberOfLines={1} adjustsFontSizeToFit>
             {amount}
           </Text>
+          <Text style={styles.taxEstimate}>
+            {t('sale.done.potentialTax', { rate: String(Math.round(taxRate * 100)), amount: formatKwacha(estimatedTax) })}
+          </Text>
           <View style={styles.method}>
             <Icon name={METHOD_ICON[method]} size={iconSize.lg} color={colors.textMuted} />
             <Text style={styles.methodText}>{methodText}</Text>
@@ -123,6 +130,7 @@ const styles = themed(() =>
       textAlign: 'center',
       fontVariant: ['tabular-nums'],
     },
+    taxEstimate: { color: colors.textMuted, fontSize: typeScale.label, textAlign: 'center' },
     method: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     methodText: { fontSize: typeScale.body, color: colors.textMuted },
     actions: { gap: spacing.md },

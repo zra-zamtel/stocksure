@@ -139,7 +139,9 @@ export default function EmailSignInScreen() {
     void run(async () => {
       const result = await requestOwnerPasswordReset(email);
       goTo('reset-confirm');
-      setInfo(t('auth.code.sentReset', { email: cleanEmail }));
+      setInfo(result.verificationSent === false
+        ? 'The backend could not send an email code. Email delivery is not configured yet.'
+        : t('auth.code.sentReset', { email: cleanEmail }));
       setDemoCode(result.demoCode ?? null);
     });
   }

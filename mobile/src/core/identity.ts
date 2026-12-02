@@ -71,7 +71,7 @@ export function validateOwnerAccount(input: {
 }): AccountErrorCode[] {
   const errors: AccountErrorCode[] = [];
   if (!input.name.trim()) errors.push('name-required');
-  if (!isValidPhone(input.phone)) errors.push('phone-invalid');
+  if (input.phone.trim() && !isValidPhone(input.phone)) errors.push('phone-invalid');
   if (!input.email.trim()) errors.push('email-required');
   else if (!isValidEmail(input.email)) errors.push('email-invalid');
   if (!isValidPassword(input.password)) errors.push('password-invalid');

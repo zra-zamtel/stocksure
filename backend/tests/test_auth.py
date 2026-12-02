@@ -138,12 +138,29 @@ class RegisterOwnerTests(AuthTestCase):
         self.assertEqual(verify.status_code, 200)
         self.assertIsNotNone(User.objects.get().email_verified_at)
 
+    def test_phone_is_optional_on_signup(self):
+        payload = self.payload()
+        payload.pop("phone")
+
+        response = self.post(self.endpoint, payload)
+
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertIsNone(User.objects.get().phone)
+        self.assertIsNone(response.json()["owner"]["phone"])
+
     @patch("apps.accounts.emails.send_mail", side_effect=Exception("smtp down"))
     def test_registration_succeeds_when_email_delivery_fails(self, _send_mail):
         response = self.post_register()
 
         self.assertEqual(response.status_code, 201)
         self.assertTrue(User.objects.filter(email="elton@example.com").exists())
+        self.assertFalse(response.json()["verificationSent"])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_console_email_backend_does_not_claim_a_code_was_delivered(self):
+        response = self.post_register()
+
+        self.assertEqual(response.status_code, 201)
         self.assertFalse(response.json()["verificationSent"])
 
     def test_normalises_an_international_phone(self):
@@ -1037,8 +1054,9 @@ class RegisterOwnerEdgeTests(AuthTestCase):
         response = self.post(self.endpoint, {})
 
         self.assertEqual(response.status_code, 400)
-        for field in ("name", "phone", "email", "password"):
+        for field in ("name", "email", "password"):
             self.assertIn(field, response.json())
+        self.assertNotIn("phone", response.json())
 
     def test_rejects_a_blank_name(self):
         response = self.post(self.endpoint, self.payload(name=" "))
@@ -1105,6 +1123,31 @@ class MoreOwnerLoginTests(AuthTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["email"], "elton@example.com")
+
+    def test_owner_can_update_name_and_phone(self):
+        response = self.client.patch(
+            "/api/v1/auth/me",
+            data=json.dumps({"name": "  Updated Name ", "phone": "0965551122"}),
+            content_type="application/json",
+            **auth(self.owner),
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["name"], "Updated Name")
+        self.assertEqual(response.json()["phone"], "260965551122")
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.phone, "260965551122")
+
+    def test_owner_can_remove_optional_phone(self):
+        response = self.client.patch(
+            "/api/v1/auth/me",
+            data=json.dumps({"phone": ""}),
+            content_type="application/json",
+            **auth(self.owner),
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIsNone(response.json()["phone"])
 
     def test_me_requires_auth(self):
         self.assertEqual(self.client.get("/api/v1/auth/me").status_code, 401)
@@ -1245,11 +1288,12 @@ class ChangeEmailTests(AuthTestCase):
 
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
-        self.assertEqual(body["owner"]["email"], "elton@example.com")
+        self.assertEqual(body["owner"]["email"], "elton@exmaple.com")
+        self.assertEqual(body["pendingEmail"], "elton@example.com")
         self.assertTrue(body["verificationSent"])
         self.assertEqual(mail.outbox[-1].to, ["elton@example.com"])
         self.owner.refresh_from_db()
-        self.assertEqual(self.owner.email, "elton@example.com")
+        self.assertEqual(self.owner.email, "elton@exmaple.com")
         self.assertIsNone(self.owner.email_verified_at)
         # The code sent to the mistyped address no longer works.
         stale = self.post(
@@ -1271,17 +1315,25 @@ class ChangeEmailTests(AuthTestCase):
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.email, "elton@exmaple.com")
 
-    def test_a_confirmed_email_cannot_be_changed_here(self):
+    def test_a_confirmed_email_changes_only_after_new_address_is_verified(self):
         self.owner.email_verified_at = timezone.now()
         self.owner.save(update_fields=["email_verified_at"])
 
         response = self.change()
 
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "email_verified")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["verificationSent"])
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.email, "elton@exmaple.com")
-        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(mail.outbox[-1].to, ["elton@example.com"])
+        verified = self.post(
+            "/api/v1/auth/email-code/verify",
+            {"email": "elton@example.com", "code": response.json()["demoCode"]},
+        )
+        self.assertEqual(verified.status_code, 200, verified.content)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.email, "elton@example.com")
+        self.assertIsNotNone(self.owner.email_verified_at)
 
     def test_another_owners_confirmed_email_is_refused(self):
         make_owner(email="taken@example.com", phone="0977777777", shop=False)

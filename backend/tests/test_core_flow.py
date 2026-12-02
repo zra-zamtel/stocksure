@@ -14,6 +14,8 @@ from apps.notifications.models import Notification
 from apps.sales.models import Sale
 from apps.sync.models import Sale as SyncSale
 from apps.sync.models import Shop as SyncShop
+from apps.sync.models import Product as SyncProduct, ProductVariant as SyncVariant, StockMovement as SyncMovement
+from apps.sync.models import Payment as SyncPayment, Reconciliation as SyncReconciliation, TaxPeriod as SyncTaxPeriod
 from apps.shops.models import Shop as LegacyShop
 from apps.tax.models import TaxRuleSet
 from apps.taxmate.models import ReviewedAnswer
@@ -266,7 +268,7 @@ class TaxMateAndUssdTests(TestCase):
 
     @override_settings(GROQ_API_KEY="test-key")
     @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="I can help you get ready; confirm current tax details with ZRA.")
-    def test_taxmate_uses_groq_for_unmatched_questions_without_sending_shop_data(self, write):
+    def test_taxmate_sends_relevant_tax_data_to_groq_without_auto_showing_stats(self, write):
         response = self.oc.post(
             "/api/taxmate/ask/",
             {"question": "How can I prepare for an upcoming tax payment?"},
@@ -281,7 +283,9 @@ class TaxMateAndUssdTests(TestCase):
         self.assertTrue(response.data["generated"])
         self.assertFalse(response.data["answered"])
         self.assertIsNone(write.call_args.kwargs["reviewed_guidance"])
-        self.assertEqual(write.call_args.kwargs["shop_context"], {"available": False})
+        self.assertTrue(write.call_args.kwargs["shop_context"]["available"])
+        self.assertEqual(write.call_args.kwargs["shop_context"]["requested_stats"], ["tax_paid", "tax_estimate"])
+        self.assertNotIn("shop_context", response.data)
 
     @override_settings(GROQ_API_KEY="test-key")
     @patch("apps.taxmate.ai.GroqTaxMateWriter.write")
@@ -302,6 +306,92 @@ class TaxMateAndUssdTests(TestCase):
 
         LegacyShop.objects.create(owner=self.owner, name="Second shop")
         self.assertFalse(current_shop_context(self.shop)["available"])
+
+    @override_settings(GROQ_API_KEY="test-key")
+    @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="Verified sales are records matched to confirmed payments.")
+    def test_taxmate_does_not_show_or_send_stats_for_a_definition_question(self, write):
+        response = self.oc.post(
+            "/api/taxmate/ask/", {"question": "What does verified sales mean?"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn("shop_context", response.data)
+        self.assertEqual(write.call_args.kwargs["shop_context"], {"available": False})
+
+    @override_settings(GROQ_API_KEY="test-key")
+    @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="Your sales have been steady lately.")
+    def test_taxmate_uses_sales_context_for_feedback_without_showing_numeric_stats(self, write):
+        now = timezone.now()
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        SyncSale.objects.create(
+            id="feedback-sale", shop=sync_shop, created_at=now, updated_at=now, total=12345,
+        )
+
+        response = self.oc.post(
+            "/api/taxmate/ask/", {"question": "Give me feedback on my sales"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn("shop_context", response.data)
+        self.assertEqual(write.call_args.kwargs["shop_context"]["sales_counted_for_estimate_zmw"], "123.45")
+
+    @override_settings(GROQ_API_KEY="test-key")
+    @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="Sales were quieter last month.")
+    def test_taxmate_keeps_sales_context_for_a_clear_follow_up(self, write):
+        now = timezone.now()
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        SyncSale.objects.create(
+            id="followup-sale", shop=sync_shop, created_at=now, updated_at=now, total=12345,
+        )
+
+        response = self.oc.post(
+            "/api/taxmate/ask/",
+            {
+                "question": "How about last month?",
+                "history": [{"role": "user", "content": "Give me feedback on my sales"}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn("shop_context", response.data)
+        self.assertEqual(write.call_args.kwargs["shop_context"]["sales_counted_for_estimate_zmw"], "123.45")
+
+    @override_settings(GROQ_API_KEY="test-key")
+    @patch("apps.taxmate.ai.GroqTaxMateWriter.write", return_value="Your stock and records are ready to review.")
+    def test_taxmate_supplies_shop_scoped_stock_cash_and_tax_summaries(self, write):
+        now = timezone.now()
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        product = SyncProduct.objects.create(
+            id="taxmate-product", shop=sync_shop, name="Private item name", created_at=now, updated_at=now,
+        )
+        variant = SyncVariant.objects.create(
+            id="taxmate-variant", shop=sync_shop, product=product, low_stock_level=2,
+            created_at=now, updated_at=now,
+        )
+        SyncMovement.objects.create(
+            id="taxmate-stock", shop=sync_shop, variant=variant, quantity_change=1,
+            reason="opening", created_at=now, updated_at=now,
+        )
+        SyncReconciliation.objects.create(
+            id="taxmate-close", shop=sync_shop, day=timezone.localdate(), counted_cash=12500,
+            expected_cash=12000, opening_float=5000, status="closed", created_at=now, updated_at=now,
+        )
+        SyncTaxPeriod.objects.create(
+            id="taxmate-period", shop=sync_shop, starts_on=date(timezone.localdate().year, timezone.localdate().month, 1),
+            ends_on=timezone.localdate(), due_on=timezone.localdate(), paid=True,
+            turnover=10000, estimated_tax=500, rate_used="0.05", created_at=now, updated_at=now,
+        )
+
+        response = self.oc.post("/api/taxmate/ask/", {"question": "Show my stock levels and cash count. Was tax paid this month?"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        facts = response.data["shop_context"]
+        self.assertEqual(facts["requested_stats"], ["stock", "cash", "tax_paid"])
+        self.assertEqual(facts["stock"]["units_on_hand"], 1)
+        self.assertEqual(facts["cash_closes"][0]["variance_zmw"], "5.00")
+        self.assertTrue(facts["tax_periods"][0]["paid"])
+        serialized_facts = json.dumps(write.call_args.kwargs["shop_context"])
+        self.assertIn("Private item name", serialized_facts)
 
     @override_settings(GROQ_API_KEY="test-key", TAXMATE_GROQ_MODEL="openai/gpt-oss-120b")
     @patch("apps.taxmate.ai.urlopen")

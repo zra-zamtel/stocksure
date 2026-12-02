@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
+import type { TaxMateReply } from '@/lib/api';
 import {
   addDaysIso,
+  autoSetAside,
   attributesKey,
   attributesOf,
   cleanAttributes,
@@ -57,6 +59,7 @@ import {
   type StockMovement,
   type StockState,
   type TaxRules,
+  DEFAULT_TAX_RULES,
   type VariantAttribute,
 } from '@/core';
 
@@ -209,21 +212,128 @@ export interface SaleSummary {
   recordedByName: string;
   /** 'cash', 'mobile_money' or 'split': how the customer paid. */
   paymentMethod: 'cash' | 'mobile_money' | 'split' | null;
+  paymentProviders: string | null;
+  taxRate: number;
+  estimatedTax: Ngwee;
+  taxPaid: number | null;
 }
 
-export async function listSales(db: SQLiteDatabase, limit = 50): Promise<SaleSummary[]> {
-  return db.getAllAsync<SaleSummary>(
+export type SaleDateFilter = { year?: number; month?: number; day?: number };
+
+export async function listSales(db: SQLiteDatabase, limit = 50, filter: SaleDateFilter = {}): Promise<SaleSummary[]> {
+  const conditions: string[] = [];
+  const filterArgs: string[] = [];
+  if (filter.year) { conditions.push("strftime('%Y', s.created_at, 'localtime') = ?"); filterArgs.push(String(filter.year)); }
+  if (filter.month) { conditions.push("strftime('%m', s.created_at, 'localtime') = ?"); filterArgs.push(String(filter.month).padStart(2, '0')); }
+  if (filter.day) { conditions.push("strftime('%d', s.created_at, 'localtime') = ?"); filterArgs.push(String(filter.day).padStart(2, '0')); }
+  const rows = await db.getAllAsync<Omit<SaleSummary, 'estimatedTax'> & { total: number }>(
     `SELECT s.id, s.created_at AS createdAt, s.total, s.status, s.reconcile_status AS reconcileStatus,
             COALESCE(o.name, st.name, s.recorded_by) AS recordedByName,
             (SELECT CASE WHEN COUNT(DISTINCT p.method) > 1 THEN 'split' ELSE MIN(p.method) END
-               FROM payment p WHERE p.sale_id = s.id) AS paymentMethod
+               FROM payment p WHERE p.sale_id = s.id) AS paymentMethod,
+            (SELECT group_concat(DISTINCT p.provider) FROM payment p
+              WHERE p.sale_id = s.id AND p.provider IS NOT NULL) AS paymentProviders,
+            COALESCE(tp.rate_used, ?) AS taxRate, tp.paid AS taxPaid
        FROM sale s
        LEFT JOIN owner o ON o.id = s.recorded_by
        LEFT JOIN staff st ON st.id = s.recorded_by
+       LEFT JOIN tax_period tp ON date(s.created_at, 'localtime') BETWEEN tp.starts_on AND tp.ends_on
+      ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
       ORDER BY s.created_at DESC
       LIMIT ?`,
+    DEFAULT_TAX_RULES.rate,
+    ...filterArgs,
     limit
   );
+  return rows.map((sale) => ({
+    ...sale,
+    // A void sale does not contribute to turnover. The shared helper rounds
+    // down so the planning figure never overstates what to set aside.
+    estimatedTax: sale.status === 'active'
+      ? autoSetAside(sale.total, { ...DEFAULT_TAX_RULES, rate: sale.taxRate })
+      : 0,
+  }));
+}
+
+export interface LocalTaxMateMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  id: string;
+  context?: TaxMateReply['shop_context'];
+  suggestions?: { id: number; question: string }[];
+  createdAt: string;
+}
+
+export interface LocalTaxMateConversation {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+export async function listTaxMateConversations(db: SQLiteDatabase, ownerId: string): Promise<LocalTaxMateConversation[]> {
+  return db.getAllAsync(
+    `SELECT id, title, updated_at AS updatedAt FROM taxmate_conversation
+      WHERE owner_id = ? ORDER BY updated_at DESC`, ownerId
+  );
+}
+
+export async function createTaxMateConversation(db: SQLiteDatabase, ownerId: string, title = 'New chat'): Promise<string> {
+  const id = newId('chat');
+  const stamp = nowIso();
+  await db.runAsync(
+    'INSERT INTO taxmate_conversation (id, owner_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    id, ownerId, title, stamp, stamp
+  );
+  return id;
+}
+
+export async function loadTaxMateMessages(db: SQLiteDatabase, ownerId: string, conversationId: string): Promise<LocalTaxMateMessage[]> {
+  const rows = await db.getAllAsync<{
+    id: string; role: 'user' | 'assistant'; content: string; contextJson: string | null;
+    suggestionsJson: string | null; createdAt: string;
+  }>(
+    `SELECT m.id, m.role, m.content, m.context_json AS contextJson,
+            m.suggestions_json AS suggestionsJson, m.created_at AS createdAt
+       FROM taxmate_message m JOIN taxmate_conversation c ON c.id = m.conversation_id
+      WHERE c.owner_id = ? AND c.id = ? ORDER BY m.created_at, m.rowid`, ownerId, conversationId
+  );
+  return rows.map((row) => ({
+    id: row.id, role: row.role, content: row.content, createdAt: row.createdAt,
+    context: parseJsonRecord(row.contextJson) as TaxMateReply['shop_context'], suggestions: parseJsonArray(row.suggestionsJson),
+  }));
+}
+
+function parseJsonRecord(value: string | null): Record<string, unknown> | undefined {
+  if (!value) return undefined;
+  try { const parsed = JSON.parse(value); return parsed && typeof parsed === 'object' ? parsed : undefined; } catch { return undefined; }
+}
+
+function parseJsonArray(value: string | null): { id: number; question: string }[] | undefined {
+  if (!value) return undefined;
+  try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : undefined; } catch { return undefined; }
+}
+
+export async function appendTaxMateMessage(
+  db: SQLiteDatabase, ownerId: string, conversationId: string,
+  message: Pick<LocalTaxMateMessage, 'role' | 'content' | 'context' | 'suggestions'>
+): Promise<void> {
+  const id = newId('chatmsg');
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    const owned = await db.getFirstAsync<{ id: string; title: string }>(
+      'SELECT id, title FROM taxmate_conversation WHERE id = ? AND owner_id = ?', conversationId, ownerId
+    );
+    if (!owned) throw new Error('Chat not found for this account');
+    await db.runAsync(
+      `INSERT INTO taxmate_message (id, conversation_id, role, content, context_json, suggestions_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id, conversationId, message.role, message.content,
+      message.context ? JSON.stringify(message.context) : null,
+      message.suggestions ? JSON.stringify(message.suggestions) : null, stamp
+    );
+    const title = owned.title === 'New chat' && message.role === 'user' ? message.content.slice(0, 48) : owned.title;
+    await db.runAsync('UPDATE taxmate_conversation SET title = ?, updated_at = ? WHERE id = ?', title, stamp, conversationId);
+  });
 }
 
 export interface DayTotals {
@@ -387,6 +497,8 @@ export class InsufficientStockError extends Error {
 export interface RecordedSale {
   saleId: string;
   total: Ngwee;
+  taxRate: number;
+  estimatedTax: Ngwee;
   belowCost: { variantId: string; finalPrice: Ngwee }[];
 }
 
@@ -402,6 +514,11 @@ export async function recordSale(db: SQLiteDatabase, input: RecordSaleInput): Pr
   if (errors.length > 0) throw new Error(errors.join('. '));
 
   const saleId = newId('sale');
+  const taxPeriod = await db.getFirstAsync<{ rate: number }>(
+    "SELECT rate_used AS rate FROM tax_period WHERE date(?, 'localtime') BETWEEN starts_on AND ends_on LIMIT 1",
+    createdAt
+  );
+  const taxRate = taxPeriod?.rate ?? DEFAULT_TAX_RULES.rate;
   const requested = new Map<string, number>();
   for (const line of priced.lines) {
     requested.set(line.variantId, (requested.get(line.variantId) ?? 0) + line.quantity);
@@ -548,6 +665,8 @@ export async function recordSale(db: SQLiteDatabase, input: RecordSaleInput): Pr
   return {
     saleId,
     total: priced.total,
+    taxRate,
+    estimatedTax: autoSetAside(priced.total, { ...DEFAULT_TAX_RULES, rate: taxRate }),
     belowCost: priced.belowCostLines.map((line) => ({
       variantId: line.variantId,
       finalPrice: line.finalPrice,

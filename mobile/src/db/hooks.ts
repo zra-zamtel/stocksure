@@ -47,6 +47,7 @@ import {
   type ReconcileDayResult,
   type SaleDetail,
   type SaleSummary,
+  type SaleDateFilter,
   type ShopRecord,
   type StaffRecord,
   type TaxPotView,
@@ -148,8 +149,9 @@ export function useShop() {
   return useQuery<ShopRecord | null>(null, (db) => getShop(db));
 }
 
-export function useSales() {
-  return useQuery<SaleSummary[]>([], (db) => listSales(db));
+export function useSales(filter: SaleDateFilter = {}) {
+  const limit = filter.year || filter.month || filter.day ? 1000 : 50;
+  return useQuery<SaleSummary[]>([], (db) => listSales(db, limit, filter), [filter.year, filter.month, filter.day, limit]);
 }
 
 export function useStaff() {

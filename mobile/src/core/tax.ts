@@ -1,6 +1,17 @@
 import { roundNgwee } from './money';
 import type { Ngwee, TaxRules } from './types';
 
+/** Default planning rules used when a shop has not received a validated rule set. */
+export const DEFAULT_TAX_RULES: TaxRules = {
+  version: 2,
+  rate: 0.05,
+  threshold: 500_000_000,
+  thresholdBasis: 'year',
+  periodDays: 30,
+  dueDaysAfterPeriod: 14,
+  reminderDaysBefore: [7, 3, 0],
+};
+
 export interface TaxEstimate {
   turnover: Ngwee;
   rate: number;

@@ -56,6 +56,7 @@ import {
   requestPasswordResetOnServer,
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
+  updateOwnerProfileOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
   type EmailChangeResult,
@@ -170,6 +171,7 @@ type AuthValue = {
    * code to the new address. This phone then remembers the new address.
    */
   changeOwnerEmail: (email: string) => Promise<EmailChangeResult>;
+  updateOwnerProfile: (input: { name: string; phone: string }) => Promise<void>;
   /**
    * Reconnects this phone to the owner's online account with an emailed code,
    * without leaving the current screen or setting a new PIN. Throws
@@ -475,12 +477,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const registerOwner = useCallback(
     async (input: {
       name: string;
-      phone: string;
+      phone?: string;
       email: string;
       password: string;
       pin: string;
     }) => {
-      const phone = normalisePhone(input.phone);
+      const phone = input.phone?.trim() ? normalisePhone(input.phone) : '';
       const email = input.email.trim().toLowerCase();
       // Do this before the network call: the backend must not create an owner
       // that this phone cannot cache because it already has a local owner.
@@ -511,7 +513,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const owner = await createOwner(db, {
         id: session.owner.id,
         name: session.owner.name,
-        phone: session.owner.phone,
+        phone: session.owner.phone ?? '',
         email: session.owner.email ?? email,
         pinHash,
       });
@@ -722,8 +724,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // owner on this phone, so online actions work without another sign-in.
       const owner = await getOwner(db);
       if (owner && owner.id === session.owner.id) {
+        const saved = await upsertOwnerFromServer(db, {
+          id: owner.id,
+          name: session.owner.name,
+          phone: session.owner.phone ?? '',
+          email: session.owner.email,
+          pinHash: owner.pinHash,
+        });
         await storeDeviceToken(session.deviceToken, session.refresh);
         setDeviceToken(session.deviceToken);
+        setOwnerPreview({ name: saved.name, phone: saved.phone, email: saved.email });
+        setUser((current) => current?.id === saved.id ? { ...current, name: saved.name, phone: saved.phone } : current);
       }
     },
     [db]
@@ -789,7 +800,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const owner = await upsertOwnerFromServer(db, {
         id: pendingOwner.owner.id,
         name: pendingOwner.owner.name,
-        phone: pendingOwner.owner.phone,
+        phone: pendingOwner.owner.phone ?? '',
         email: pendingOwner.owner.email,
         pinHash,
       });
@@ -913,21 +924,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!renewed) throw cause;
         result = await changeEmailOnServer({ deviceToken: renewed, email: next });
       }
-      const saved = result.owner.email ?? next;
+      const saved = result.owner.email ?? owner.email ?? '';
       await upsertOwnerFromServer(db, {
         id: owner.id,
-        name: owner.name,
-        phone: owner.phone,
+        name: result.owner.name,
+        phone: result.owner.phone ?? owner.phone,
         email: saved,
         pinHash: owner.pinHash,
       });
-      markEmailPending(saved, result.verificationSent);
-      setEmailPending({ email: saved, sent: result.verificationSent });
-      setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
+      markEmailPending(result.pendingEmail, result.verificationSent);
+      setEmailPending({ email: result.pendingEmail, sent: result.verificationSent });
+      setOwnerPreview({ name: result.owner.name, phone: result.owner.phone ?? owner.phone, email: saved });
       return result;
     },
     [db, deviceToken, renewDeviceToken]
   );
+
+  const updateOwnerProfile = useCallback(async (input: { name: string; phone: string }) => {
+    const owner = await getOwner(db);
+    if (!owner) throw new Error('No owner account is stored on this phone');
+    let token = deviceToken ?? (await readDeviceToken());
+    if (!token) token = await renewDeviceToken();
+    if (!token) throw new ApiError('unauthorized', 'Sign in with your email again.');
+    const phone = input.phone.trim() ? normalisePhone(input.phone) : '';
+    let updated: Awaited<ReturnType<typeof updateOwnerProfileOnServer>>;
+    try {
+      updated = await updateOwnerProfileOnServer({ deviceToken: token, name: input.name.trim(), phone });
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.code === 'unauthorized')) throw cause;
+      const renewed = await renewDeviceToken();
+      if (!renewed) throw cause;
+      updated = await updateOwnerProfileOnServer({ deviceToken: renewed, name: input.name.trim(), phone });
+    }
+    const saved = await upsertOwnerFromServer(db, {
+      id: owner.id,
+      name: updated.name,
+      phone: updated.phone ?? '',
+      email: updated.email,
+      pinHash: owner.pinHash,
+    });
+    setOwnerPreview({ name: saved.name, phone: saved.phone, email: saved.email });
+    setUser((current) => current?.id === saved.id ? { ...current, name: saved.name, phone: saved.phone } : current);
+  }, [db, deviceToken, renewDeviceToken]);
 
   const signOut = useCallback(() => setUser(null), []);
 
@@ -992,6 +1030,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       connectOwnerDevice,
       requestOwnerEmailCode,
       changeOwnerEmail,
+      updateOwnerProfile,
       requestOwnerPasswordReset,
       beginOwnerPasswordReset,
       completeDeviceSetup,
@@ -1013,6 +1052,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     beginOwnerPasswordReset,
     cancelOwnerLogin,
     changeOwnerEmail,
+    updateOwnerProfile,
     confirmOwnerEmail,
     connectOwnerDevice,
     completeDeviceSetup,

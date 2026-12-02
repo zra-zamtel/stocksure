@@ -12,23 +12,12 @@ import type {
   TaxRules,
 } from '@/core/types';
 import { variantLabel } from '@/core/profiles';
+import { DEFAULT_TAX_RULES } from '@/core/tax';
 
 const kwacha = (amount: number) => Math.round(amount * 100);
 const at = (time: string) => `2026-11-17T${time}:00+02:00`;
 
-export const taxRules: TaxRules = {
-  version: 2,
-  // From ZRA, 18 November 2026 (scope sheet section 7): 5% of monthly
-  // turnover, turnover tax for businesses below K5 million a year and income
-  // tax from K5 million a year, due on the 14th of the following month.
-  // Every tax figure on screen is derived from this object.
-  rate: 0.05,
-  threshold: 500_000_000, // K5,000,000 in ngwee
-  thresholdBasis: 'year',
-  periodDays: 30,
-  dueDaysAfterPeriod: 14,
-  reminderDaysBefore: [7, 3, 0],
-};
+export const taxRules: TaxRules = DEFAULT_TAX_RULES;
 
 export const shop: Shop = {
   id: 'shop-1',

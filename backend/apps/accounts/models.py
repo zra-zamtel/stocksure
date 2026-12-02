@@ -15,42 +15,44 @@ class UserManager(BaseUserManager):
     def get_by_natural_key(self, username):
         # Normalise here as well so createsuperuser's duplicate check (and
         # ModelBackend.authenticate) matches "0765..." to the stored "260765...".
-        return self.get(phone=normalize_phone(username))
-
-    def _create(self, phone, password, **extra):
+        phone = normalize_phone(username)
         if not phone:
-            raise ValueError("A phone number is required.")
-        phone = validate_zm_phone(phone)
+            raise self.model.DoesNotExist
+        return self.get(phone=phone or None)
+
+    def _create(self, phone=None, password=None, **extra):
+        phone = validate_zm_phone(phone) if phone else None
         user = self.model(phone=phone, **extra)
         user.set_password(password)
         user.save(using=self._db)
         return user
 
-    def create_user(self, phone, password=None, **extra):
+    def create_user(self, phone=None, password=None, **extra):
         extra.setdefault("is_staff", False)
         extra.setdefault("is_superuser", False)
         return self._create(phone, password, **extra)
 
-    def create_superuser(self, phone, password=None, **extra):
+    def create_superuser(self, phone=None, password=None, **extra):
+        if not phone:
+            raise ValueError("A phone number is required for a superuser.")
         extra.setdefault("is_staff", True)
         extra.setdefault("is_superuser", True)
         return self._create(phone, password, **extra)
 
 
 class User(AbstractBaseUser, PermissionsMixin):
-    """Phone number is the login. Owners and assistants are both Users; their role per shop
-    lives on shops.Membership.
+    """Owners and assistants are both Users; their role per shop lives on Membership.
 
-    Email is the online identity used by the mobile app. Password sign-in stays blocked
-    until an emailed code proves the owner controls the inbox. The phone PIN never reaches
-    this model: it is an offline unlock checked on the phone.
+    Owners sign in to the mobile app with a verified email and password. Their phone is
+    optional contact information; staff and domain clients can still use phone sign-in.
+    The phone PIN never reaches this model: it is an offline unlock checked on-device.
     """
 
     class Language(models.TextChoices):
         ENGLISH = "en", "English"
         NYANJA = "ny", "Nyanja"
 
-    phone = models.CharField(max_length=15, unique=True)
+    phone = models.CharField(max_length=15, unique=True, null=True, blank=True)
     full_name = models.CharField(max_length=150, blank=True)
     email = models.EmailField(blank=True)
     email_verified_at = models.DateTimeField(null=True, blank=True)
@@ -74,7 +76,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         ]
 
     def __str__(self):
-        return f"{self.full_name or 'User'} ({self.phone})"
+        return f"{self.full_name or 'User'} ({self.phone or self.email or self.id})"
 
 
 class StaffProfile(models.Model):

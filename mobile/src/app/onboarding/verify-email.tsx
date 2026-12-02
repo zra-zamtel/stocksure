@@ -67,8 +67,11 @@ export default function VerifyEmailScreen() {
     setBusy('resend');
     setError(null);
     try {
-      await requestOwnerEmailCode(email, ownerPreview?.phone);
-      setMail('again');
+      const changingEmail = email.trim().toLowerCase() !== (ownerPreview?.email ?? '').trim().toLowerCase();
+      const result = changingEmail
+        ? await changeOwnerEmail(email)
+        : await requestOwnerEmailCode(email, ownerPreview?.phone);
+      setMail(result.verificationSent === false ? 'none' : 'again');
       setCode('');
     } catch (cause) {
       setError(t(cause instanceof ApiError && cause.code === 'offline' ? 'verify.offline' : 'verify.failed'));

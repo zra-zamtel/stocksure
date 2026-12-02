@@ -37,6 +37,7 @@ from .serializers import (
     MeSerializer,
     OwnerRegistrationSerializer,
     OwnerSerializer,
+    ProfileUpdateSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     PinResetConfirmSerializer,
@@ -83,7 +84,9 @@ def auth_payload(user: User) -> dict:
     }
 
 
-def issue_email_code(user: User, purpose: str) -> tuple[EmailCode, str]:
+def issue_email_code(
+    user: User, purpose: str, *, target_email: str = ""
+) -> tuple[EmailCode, str]:
     """Create a 6-digit code, retiring earlier live codes of the same purpose."""
     now = timezone.now()
     user.email_codes.filter(purpose=purpose, used_at__isnull=True).update(used_at=now)
@@ -91,18 +94,26 @@ def issue_email_code(user: User, purpose: str) -> tuple[EmailCode, str]:
     row = EmailCode.objects.create(
         user=user,
         purpose=purpose,
+        target_email=target_email,
         code_hash=make_password(code),
         expires_at=now + EMAIL_CODE_TTL,
     )
     return row, code
 
 
-def send_email_code(user: User, code: str, purpose: str) -> None:
+def send_email_code(
+    user: User, code: str, purpose: str, *, recipient: str | None = None
+) -> None:
+    if "console" in settings.EMAIL_BACKEND.lower():
+        raise RuntimeError("Email delivery is not configured on this backend.")
+    recipient = recipient or user.email
     hello = f"Hello {user.full_name or 'there'},"
-    details = [("Email", user.email), ("Expires", "in 10 minutes"), ("Account", user.phone)]
+    details = [("Email", recipient), ("Expires", "in 10 minutes")]
+    if user.phone:
+        details.append(("Phone", user.phone))
     if purpose == EmailCode.Purpose.PASSWORD_RESET:
         send_branded(
-            to=user.email,
+            to=recipient,
             subject="Your StockSure password reset code",
             preheader="Use this code to choose a new password. It expires in 10 minutes.",
             eyebrow="Password reset",
@@ -119,15 +130,16 @@ def send_email_code(user: User, code: str, purpose: str) -> None:
             ),
         )
     else:
+        changing = purpose == EmailCode.Purpose.EMAIL_CHANGE
         send_branded(
-            to=user.email,
-            subject="Your StockSure confirmation code",
-            preheader="Use this code to finish setting up your shop. It expires in 10 minutes.",
-            eyebrow="One last step",
-            heading="Confirm your email",
+            to=recipient,
+            subject=("Your StockSure email change code" if changing else "Your StockSure confirmation code"),
+            preheader=("Use this code to confirm your new email address." if changing else "Use this code to finish setting up your shop.") + " It expires in 10 minutes.",
+            eyebrow=("Confirm your new email" if changing else "One last step"),
+            heading=("Confirm your new email" if changing else "Confirm your email"),
             paragraphs=[
                 hello,
-                "Enter this code in the StockSure app to finish creating your account.",
+                ("Enter this code in the StockSure app to confirm your new email address." if changing else "Enter this code in the StockSure app to finish creating your account."),
             ],
             code=code,
             details=details,
@@ -217,17 +229,19 @@ def check_email_code(user: User | None, purpose: str, code: str) -> Response | N
     return None
 
 
-def send_verify_code(user: User, payload: dict) -> None:
+def send_verify_code(user: User, payload: dict, *, target_email: str = "") -> None:
     """Email a confirmation code and record in ``payload`` whether it went out."""
     payload["verificationSent"] = False
     try:
-        _, code = issue_email_code(user, EmailCode.Purpose.VERIFY)
-        send_email_code(user, code, EmailCode.Purpose.VERIFY)
+        purpose = EmailCode.Purpose.EMAIL_CHANGE if target_email else EmailCode.Purpose.VERIFY
+        _, code = issue_email_code(user, purpose, target_email=target_email)
+        recipient = target_email or user.email
+        send_email_code(user, code, purpose, recipient=recipient)
         payload["verificationSent"] = True
         if settings.EXPOSE_EMAIL_TOKEN:
             payload["demoCode"] = code
     except Exception as exc:  # noqa: BLE001 - report it; the owner can resend
-        logger.warning("Could not send the confirmation code to %s: %s", user.id, exc)
+        logger.warning("Could not send the confirmation code for user %s (%s)", user.id, type(exc).__name__)
 
 
 def owner_shop(user: User, shop_id=None) -> Membership | None:
@@ -247,9 +261,9 @@ class RegisterOwnerView(APIView):
     """POST /api/auth/register
 
     Registration is the one online moment in account creation. The phone sends
-    an id it generated; retrying with the same id and phone returns the existing
-    account instead of creating a second one. The PIN hash is validated and
-    discarded: the phone checks the PIN offline.
+    an id it generated; retrying with the same id returns the existing account
+    instead of creating a second one. The PIN hash is validated and discarded:
+    the phone checks the PIN offline.
     """
 
     authentication_classes = []
@@ -261,7 +275,7 @@ class RegisterOwnerView(APIView):
         serializer = OwnerRegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        phone = data["phone"]
+        phone = data.get("phone")
         email = data["email"]
         client_id = data.get("id") or None
 
@@ -273,14 +287,14 @@ class RegisterOwnerView(APIView):
                 status.HTTP_409_CONFLICT,
             )
 
-        existing = User.objects.filter(phone=phone).first()
+        existing = User.objects.filter(phone=phone).first() if phone else same_client
         if existing and (same_client is None or existing.id != same_client.id):
             return error(
                 "phone_taken",
                 "That phone number is already registered.",
                 status.HTTP_409_CONFLICT,
             )
-        if User.objects.filter(phone=phone, staff_profile__isnull=False).exists():
+        if phone and User.objects.filter(phone=phone, staff_profile__isnull=False).exists():
             return error(
                 "phone_taken",
                 "That phone number belongs to a staff account.",
@@ -513,24 +527,28 @@ class RequestEmailCodeView(APIView):
         payload = {"expiresAt": (timezone.now() + EMAIL_CODE_TTL).isoformat()}
 
         user = User.objects.filter(email=data["email"]).first()
-        # The phone number proves this is the person who registered the claim;
-        # an inbox owner who never registered this account cannot know it.
+        # If the account has a phone number, ask for it too. Email-only
+        # accounts can request the initial code for their own address.
         if user is None or user.email_verified_at is not None or data.get("phone") != user.phone:
             return Response(payload, status=status.HTTP_200_OK)
 
-        row, code = issue_email_code(user, EmailCode.Purpose.VERIFY)
-        send_email_code(user, code, EmailCode.Purpose.VERIFY)
-        payload["expiresAt"] = row.expires_at.isoformat()
-        if settings.EXPOSE_EMAIL_TOKEN:
-            payload["demoCode"] = code
+        try:
+            row, code = issue_email_code(user, EmailCode.Purpose.VERIFY)
+            send_email_code(user, code, EmailCode.Purpose.VERIFY)
+            payload["expiresAt"] = row.expires_at.isoformat()
+            payload["verificationSent"] = True
+            if settings.EXPOSE_EMAIL_TOKEN:
+                payload["demoCode"] = code
+        except Exception as exc:  # noqa: BLE001 - report delivery state to this account owner
+            payload["verificationSent"] = False
+            logger.warning("Could not send a verification code for user %s (%s)", user.id, type(exc).__name__)
         return Response(payload, status=status.HTTP_200_OK)
 
 
 class VerifyEmailCodeView(APIView):
     """POST /api/auth/email-code/verify
 
-    The code proves the owner controls the email address. Confirm it and issue
-    JWT tokens for this phone.
+    The code proves control of the email address. Confirm it and issue JWT tokens.
     """
 
     authentication_classes = []
@@ -544,11 +562,32 @@ class VerifyEmailCodeView(APIView):
         data = serializer.validated_data
 
         user = User.objects.filter(email=data["email"]).first()
+        change_code = None
+        if user is None:
+            change_code = (
+                EmailCode.objects.select_related("user")
+                .filter(
+                    purpose=EmailCode.Purpose.EMAIL_CHANGE,
+                    target_email=data["email"],
+                    used_at__isnull=True,
+                )
+                .first()
+            )
+            if change_code:
+                user = change_code.user
         with transaction.atomic():
-            refused = check_email_code(user, EmailCode.Purpose.VERIFY, data["code"])
+            purpose = EmailCode.Purpose.EMAIL_CHANGE if change_code else EmailCode.Purpose.VERIFY
+            refused = check_email_code(user, purpose, data["code"])
             if refused:
                 return refused
-            if user.email_verified_at is None:
+            if purpose == EmailCode.Purpose.EMAIL_CHANGE:
+                target_email = change_code.target_email
+                if User.objects.filter(email=target_email).exclude(id=user.id).exists():
+                    return error("email_taken", "That email address is already registered.", status.HTTP_409_CONFLICT)
+                user.email = target_email
+                user.email_verified_at = timezone.now()
+                user.save(update_fields=["email", "email_verified_at"])
+            elif user.email_verified_at is None:
                 user.email_verified_at = timezone.now()
                 user.save(update_fields=["email_verified_at"])
 
@@ -558,10 +597,9 @@ class VerifyEmailCodeView(APIView):
 class ChangeEmailView(APIView):
     """POST /api/auth/email-change
 
-    A new owner who mistyped their email at sign-up fixes it here, before it is
-    confirmed. The device key from sign-up proves it is the same owner. A
-    confirmed address cannot be changed this way, and another owner's confirmed
-    address is never taken. A fresh code goes to the new address.
+    The signed-in owner requests a change to their email. The old address stays
+    on the account until a code sent to the new address is confirmed. Another
+    owner's confirmed address is never taken.
     """
 
     permission_classes = [IsAuthenticated]
@@ -574,14 +612,10 @@ class ChangeEmailView(APIView):
         email = serializer.validated_data["email"]
         user = request.user
 
-        if hasattr(user, "staff_profile"):
+        if hasattr(user, "staff_profile") or owner_shop(user) is None:
             return error("forbidden", "Only the owner can change this email.", status.HTTP_403_FORBIDDEN)
-        if user.email_verified_at is not None:
-            return error(
-                "email_verified",
-                "This email is already confirmed and cannot be changed here.",
-                status.HTTP_409_CONFLICT,
-            )
+        if email == user.email:
+            return error("email_unchanged", "That is already the email on your account.", status.HTTP_400_BAD_REQUEST)
 
         email_owner = User.objects.filter(email=email).exclude(id=user.id).first()
         if email_owner and email_owner.email_verified_at is not None:
@@ -594,14 +628,12 @@ class ChangeEmailView(APIView):
         try:
             with transaction.atomic():
                 if email_owner:
-                    # Same rule as sign-up: an unconfirmed claim is provisional.
+                    # An unverified claim is provisional and may be released.
                     email_owner.email = ""
                     email_owner.save(update_fields=["email"])
-                user.email = email
-                user.save(update_fields=["email"])
-                # Codes sent to the old address must not confirm the new one.
                 user.email_codes.filter(
-                    purpose=EmailCode.Purpose.VERIFY, used_at__isnull=True
+                    purpose__in=[EmailCode.Purpose.VERIFY, EmailCode.Purpose.EMAIL_CHANGE],
+                    used_at__isnull=True,
                 ).update(used_at=timezone.now())
         except IntegrityError:
             return error(
@@ -610,8 +642,8 @@ class ChangeEmailView(APIView):
                 status.HTTP_409_CONFLICT,
             )
 
-        payload = {"owner": OwnerSerializer(user).data}
-        send_verify_code(user, payload)
+        payload = {"owner": OwnerSerializer(user).data, "pendingEmail": email}
+        send_verify_code(user, payload, target_email=email)
         return Response(payload, status=status.HTTP_200_OK)
 
 
@@ -636,11 +668,16 @@ class RequestPasswordResetView(APIView):
         if user is None or user.email_verified_at is None:
             return Response(payload, status=status.HTTP_200_OK)
 
-        row, code = issue_email_code(user, EmailCode.Purpose.PASSWORD_RESET)
-        send_email_code(user, code, EmailCode.Purpose.PASSWORD_RESET)
-        payload["expiresAt"] = row.expires_at.isoformat()
-        if settings.EXPOSE_EMAIL_TOKEN:
-            payload["demoCode"] = code
+        try:
+            row, code = issue_email_code(user, EmailCode.Purpose.PASSWORD_RESET)
+            send_email_code(user, code, EmailCode.Purpose.PASSWORD_RESET)
+            payload["expiresAt"] = row.expires_at.isoformat()
+            payload["verificationSent"] = True
+            if settings.EXPOSE_EMAIL_TOKEN:
+                payload["demoCode"] = code
+        except Exception as exc:  # noqa: BLE001 - don't claim an email was sent when it wasn't
+            payload["verificationSent"] = False
+            logger.warning("Could not send a password reset code for user %s (%s)", user.id, type(exc).__name__)
         return Response(payload, status=status.HTTP_200_OK)
 
 
@@ -1123,3 +1160,22 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+    def patch(self, request, *args, **kwargs):
+        user = request.user
+        if hasattr(user, "staff_profile") or owner_shop(user) is None:
+            return error("forbidden", "Only the owner can change these details.", status.HTTP_403_FORBIDDEN)
+        serializer = ProfileUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if not data:
+            return Response(MeSerializer(user).data)
+        if "name" in data:
+            user.full_name = data["name"]
+        if "phone" in data:
+            user.phone = data["phone"]
+        try:
+            user.save(update_fields=[*(["full_name"] if "name" in data else []), *(["phone"] if "phone" in data else [])])
+        except IntegrityError:
+            return error("phone_taken", "That phone number is already in use.", status.HTTP_409_CONFLICT)
+        return Response(MeSerializer(user).data, status=status.HTTP_200_OK)

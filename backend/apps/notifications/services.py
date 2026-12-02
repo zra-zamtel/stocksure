@@ -13,6 +13,8 @@ ESTIMATE_NOTE = "This is an estimate, not a ZRA assessment."
 
 def notify_owner(shop, kind, message, dedupe_key=""):
     """Create + send an SMS to the shop owner. With a dedupe_key, the same key is sent only once."""
+    if not shop.owner.phone:
+        return None
     if dedupe_key and Notification.objects.filter(shop=shop, dedupe_key=dedupe_key).exists():
         return None
     note = Notification.objects.create(

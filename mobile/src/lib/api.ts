@@ -27,7 +27,7 @@ function staffPinResetPath(staffId: string): string {
 type RegisterOwnerRequest = {
   id: string;
   name: string;
-  phone: string;
+  phone?: string;
   email: string;
   password: string;
   pinHash: string;
@@ -36,7 +36,7 @@ type RegisterOwnerRequest = {
 export type ServerOwner = {
   id: string;
   name: string;
-  phone: string;
+  phone: string | null;
   email?: string;
 };
 
@@ -119,6 +119,7 @@ export type TaxMateReply = {
   related?: { id: number; question: string }[];
   shop_context?: {
     available: boolean;
+    requested_stats?: ('sales' | 'stock' | 'cash' | 'payments' | 'tax_paid' | 'tax_estimate')[];
     sales_period?: string;
     verified_sales_zmw?: string;
     unmatched_or_unverified_sales_zmw?: string;
@@ -126,6 +127,18 @@ export type TaxMateReply = {
     year_to_date_sales_zmw?: string;
     estimated_tax_zmw?: string;
     warnings?: string[];
+    stock?: {
+      variant_count: number; units_on_hand: number; low_or_out_of_stock_variants: number;
+      items?: { product: string; variant: string | null; units_on_hand: number; low_stock_level: number }[];
+      items_truncated?: boolean;
+    };
+    sales_by_month?: { month: string; total_zmw: string; sale_count: number }[];
+    sales_by_day?: { day: string; total_zmw: string; sale_count: number }[];
+    cash_sales_this_period_zmw?: string;
+    payments_this_period?: { method: string; provider: string | null; total_zmw: string; payment_count: number }[];
+    payments_by_month?: { month: string; method: string; provider: string | null; total_zmw: string; payment_count: number }[];
+    cash_closes?: { day: string; counted_cash_zmw: string | null; expected_drawer_cash_zmw: string; variance_zmw: string | null; closed: boolean }[];
+    tax_periods?: { period: string; paid?: boolean; estimated_tax_zmw?: string; turnover_zmw?: string }[];
   };
 };
 
@@ -330,6 +343,7 @@ export async function loginOwnerWithGoogleIdTokenOnServer(idToken: string): Prom
 
 export type EmailCodeRequestResult = {
   expiresAt: string;
+  verificationSent?: boolean;
   /** Local demo servers only. */
   demoCode?: string;
 };
@@ -337,7 +351,7 @@ export type EmailCodeRequestResult = {
 async function readCodeRequest(response: Response): Promise<EmailCodeRequestResult> {
   if (response.ok) {
     const payload = (await response.json()) as Partial<EmailCodeRequestResult>;
-    return { expiresAt: payload.expiresAt ?? '', demoCode: payload.demoCode };
+    return { expiresAt: payload.expiresAt ?? '', verificationSent: payload.verificationSent, demoCode: payload.demoCode };
   }
   const payload = await readErrorPayload(response);
   if (response.status === 400) {
@@ -384,6 +398,7 @@ export async function verifyEmailCodeOnServer(email: string, code: string): Prom
 
 export type EmailChangeResult = {
   owner: ServerOwner;
+  pendingEmail: string;
   /** Whether the server managed to email a code to the new address. */
   verificationSent: boolean;
   /** Local demo servers only. */
@@ -407,6 +422,7 @@ export async function changeEmailOnServer(input: {
     const payload = (await response.json()) as Partial<EmailChangeResult> & { owner: ServerOwner };
     return {
       owner: payload.owner,
+      pendingEmail: payload.pendingEmail ?? input.email,
       verificationSent: payload.verificationSent !== false,
       demoCode: payload.demoCode,
     };
@@ -431,6 +447,26 @@ export async function changeEmailOnServer(input: {
     throw new ApiError('validation', payload?.detail ?? 'Check the email address.');
   }
   throw new ApiError('server', payload?.detail ?? 'The account service could not change the email.');
+}
+
+/** Update the signed-in owner's name and optional phone number. */
+export async function updateOwnerProfileOnServer(input: {
+  deviceToken: string;
+  name: string;
+  phone: string;
+}): Promise<{ name: string; phone: string | null; email: string }> {
+  const response = await requestJson('/api/v1/auth/me', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.deviceToken}` },
+    body: JSON.stringify({ name: input.name, phone: input.phone }),
+  });
+  if (response.ok) return (await response.json()) as { name: string; phone: string | null; email: string };
+  const payload = await readErrorPayload(response);
+  if (response.status === 401) throw new ApiError('unauthorized', payload?.detail ?? 'Sign in again to change your details.');
+  if (response.status === 403) throw new ApiError('forbidden', payload?.detail ?? 'Only the owner can change these details.');
+  if (response.status === 409 && payload?.code === 'phone_taken') throw new ApiError('duplicate-phone', payload.detail ?? 'That phone number is already in use.');
+  if (response.status === 400) throw new ApiError('validation', payload?.detail ?? 'Check your name and phone number.');
+  throw new ApiError('server', payload?.detail ?? 'The account service could not update your details.');
 }
 
 /** Email a code for setting a new password. Generic for unknown emails. */

@@ -16,6 +16,7 @@ import {
   Field,
   FormError,
   Icon,
+  IconButton,
   LoadingList,
   Pill,
   Row,
@@ -249,7 +250,7 @@ export default function ProductScreen() {
   }
 
   return (
-    <Screen back title={product.name} subtitle={product.category}>
+    <Screen back title={product.name} subtitle={product.category} action={<IconButton name="home" label={t('nav.home')} onPress={() => router.replace('/(tabs)')} />}>
       <View style={styles.pictureRow}>
         <ProductTile
           id={product.id}

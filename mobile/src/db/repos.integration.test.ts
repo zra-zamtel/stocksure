@@ -63,6 +63,10 @@ import {
   totalsForDay,
   updateOwnerPinHash,
   updateStaffPinHash,
+  appendTaxMateMessage,
+  createTaxMateConversation,
+  listTaxMateConversations,
+  loadTaxMateMessages,
   upsertOwnerFromServer,
   upsertStaffFromServer,
   voidSale,
@@ -430,6 +434,18 @@ describe('IT-STAFF staff identity', () => {
     await createOwner(db, owner);
   });
 
+  it('stores owner-scoped TaxMate conversations and messages locally', async () => {
+    const chatId = await createTaxMateConversation(db, owner.id);
+    await appendTaxMateMessage(db, owner.id, chatId, { role: 'user', content: 'How are sales?' });
+    await appendTaxMateMessage(db, owner.id, chatId, { role: 'assistant', content: 'Here is your summary.' });
+
+    expect(await listTaxMateConversations(db, owner.id)).toHaveLength(1);
+    expect(await listTaxMateConversations(db, 'another-owner')).toHaveLength(0);
+    expect((await loadTaxMateMessages(db, owner.id, chatId)).map((message) => message.content)).toEqual([
+      'How are sales?', 'Here is your summary.',
+    ]);
+  });
+
   it('IT-STAFF-01 caches a staff member without writing to the outbox', async () => {
     const created = await createStaff(db, staff);
 
@@ -510,8 +526,25 @@ describe('IT-STAFF staff identity', () => {
     expect((await listSales(db)).map((sale) => sale.recordedByName).sort()).toEqual(['Elton', 'Given']);
     // The sales list says how each sale was paid, and stock history says who sold.
     expect((await listSales(db)).map((sale) => sale.paymentMethod)).toEqual(['cash', 'cash']);
+    expect((await listSales(db))[0].estimatedTax).toBe(Math.round(8000 * 0.05));
     const sold = (await listMovements(db, variantId)).filter((m) => m.reason === 'sale');
     expect(sold.map((m) => m.byName).sort()).toEqual(['Elton', 'Given']);
+  });
+
+  it('lists filtered financial records with payment network and monthly tax status', async () => {
+    await shop();
+    const { variantId } = await product(2);
+    await ensureTaxPeriod(db, rules, DAY);
+    await db.runAsync("UPDATE tax_period SET paid = 1 WHERE starts_on = '2026-11-01'");
+    await recordSale(db, {
+      ...cashSale(variantId, 1, at(DAY, '10:00')),
+      payments: [{ method: 'mobile_money', provider: 'MTN', amount: 8000 }],
+    });
+
+    const rows = await listSales(db, 50, { year: 2026, month: 11, day: 17 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ paymentMethod: 'mobile_money', paymentProviders: 'MTN', taxRate: 0.04, estimatedTax: 320, taxPaid: 1 });
+    expect(await listSales(db, 50, { year: 2025 })).toHaveLength(0);
   });
 });
 
