@@ -6,12 +6,15 @@ import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider 
 import { Logo, SetupStep } from '@/components/onboarding';
 import { Button, TextLink } from '@/components/ui';
 import { useI18n } from '@/i18n';
+import { shouldShowOfflineSignInHint } from '@/lib/network';
 import { waitLabelParts, type GuardStatus } from '@/lib/pin-guard';
+import { useDeviceOffline } from '@/lib/use-device-offline';
 import { spacing } from '@/theme/tokens';
 
 export default function SignInScreen() {
   const { t } = useI18n();
   const router = useRouter();
+  const isOffline = useDeviceOffline();
   const { ownerPreview, signIn, pinLock, onboardingComplete, hasOwner, shopRestorePending } = useAuth();
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export default function SignInScreen() {
   const waitMs = lockEndsAt === null ? 0 : Math.max(0, lockEndsAt - now);
   const locked = onlineRequired || waitMs > 0;
   const wait = waitLabelParts(waitMs);
+  const showOfflineNote = shouldShowOfflineSignInHint(isOffline, onlineRequired);
 
   async function handleSignIn() {
     if (submitting || locked || pin.length < 4) return;
@@ -159,7 +163,7 @@ export default function SignInScreen() {
       {hasOwner && !onboardingComplete && !shopRestorePending ? (
         <Notice tone="info">{t('auth.signIn.setupContinues')}</Notice>
       ) : null}
-      <Hint icon="wifi_off">{t('auth.signIn.offlineNote')}</Hint>
+      {showOfflineNote ? <Hint icon="wifi_off">{t('auth.signIn.offlineNote')}</Hint> : null}
 
       <SectionDivider label={t('auth.signIn.otherWays')} />
       <View style={styles.options}>
