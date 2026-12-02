@@ -514,6 +514,7 @@ class SyncTestCase(SyncBase):
 
     def test_ussd_tax_estimate_uses_synced_sales(self):
         from datetime import date
+        from unittest.mock import patch
 
         from apps.tax.models import TaxRuleSet
         from apps.ussd.services import handle
@@ -528,7 +529,8 @@ class SyncTestCase(SyncBase):
         self.push_schema()
         self.push([self.change("q_sale", "sale", "sale_1", sale_payload())])
 
-        answer = handle("0971234567", "4821*4")
+        with patch("apps.ussd.services.local_today", return_value=date.fromisoformat(DAY)):
+            answer = handle("0971234567", "4821*4")
 
         self.assertIn("Estimated tax this month: K22.50", answer)
 
