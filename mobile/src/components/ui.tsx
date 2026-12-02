@@ -508,13 +508,23 @@ type ButtonProps = {
   onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'danger';
   disabled?: boolean;
+  /** Overrides the default disabled opacity when a firmer look is wanted. */
+  disabledOpacity?: number;
   /** Shows a spinner beside the label and blocks taps while work is running. */
   loading?: boolean;
   /** A symbol before the label. */
   icon?: AndroidSymbol;
 };
 
-export function Button({ label, onPress, variant = 'primary', disabled, loading, icon }: ButtonProps) {
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  disabled,
+  disabledOpacity,
+  loading,
+  icon,
+}: ButtonProps) {
   const ink = variant === 'secondary' ? colors.text : colors.primaryText;
   return (
     <Pressable
@@ -528,7 +538,7 @@ export function Button({ label, onPress, variant = 'primary', disabled, loading,
         variant === 'secondary' && styles.buttonSecondary,
         variant === 'danger' && styles.buttonDanger,
         pressed && styles.buttonPressed,
-        disabled && styles.buttonDisabled,
+        disabled && (disabledOpacity !== undefined ? { opacity: disabledOpacity } : styles.buttonDisabled),
         loading && styles.buttonLoading,
       ]}
     >

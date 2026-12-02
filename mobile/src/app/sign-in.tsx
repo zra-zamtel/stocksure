@@ -117,6 +117,7 @@ export default function SignInScreen() {
           label={t('auth.signIn.action')}
           loading={submitting}
           disabled={pin.length < 4 || submitting || locked}
+          disabledOpacity={0.75}
           onPress={() => void handleSignIn()}
         />
       }
@@ -135,7 +136,6 @@ export default function SignInScreen() {
           shakeKey={shakeKey}
           onSubmit={() => void handleSignIn()}
           disabled={locked}
-          autoFocus
         />
         {hasOwner ? (
           <View style={styles.forgot}>
@@ -171,11 +171,6 @@ export default function SignInScreen() {
           icon="mail"
           title={t('auth.signIn.emailOption')}
           onPress={() => router.push('/email-sign-in')}
-        />
-        <OptionRow
-          icon="badge"
-          title={t('auth.signIn.staffOption')}
-          onPress={() => router.push('/staff-sign-in')}
         />
       </View>
     </SetupStep>
