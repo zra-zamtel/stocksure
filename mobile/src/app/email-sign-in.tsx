@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/auth/session';
-import { Notice } from '@/components/auth';
+import { CODE_LENGTH, CodeBoxes, Notice, successBeat } from '@/components/auth';
 import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
 import { isValidEmail } from '@/core';
@@ -54,6 +54,9 @@ export default function EmailSignInScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
+  // Bumped on a wrong code, which shakes the boxes.
+  const [shakeKey, setShakeKey] = useState(0);
 
   const reveal = { show: t('common.showTyped'), hide: t('common.hideTyped') };
   const cleanEmail = email.trim().toLowerCase();
@@ -93,8 +96,11 @@ export default function EmailSignInScreen() {
     try {
       await task();
     } catch (cause) {
+      setVerified(false);
       if (cause instanceof ApiError && (cause.code === 'invalid-code' || cause.code === 'expired-code')) {
         setCodeError(describe(cause));
+        setShakeKey((key) => key + 1);
+        setCode('');
       } else {
         setError(describe(cause));
       }
@@ -127,9 +133,18 @@ export default function EmailSignInScreen() {
     });
   }
 
-  function handleConfirmCode() {
+  function handleConfirmCode(value = code) {
+    if (value.length !== CODE_LENGTH) return;
     void run(async () => {
-      await beginOwnerEmailCode({ email, code });
+      await beginOwnerEmailCode(
+        { email, code: value },
+        {
+          onVerified: async () => {
+            setVerified(true);
+            await successBeat();
+          },
+        }
+      );
       router.replace('/set-phone-pin');
     });
   }
@@ -155,7 +170,7 @@ export default function EmailSignInScreen() {
     });
   }
 
-  const codeReady = code.length === 6;
+  const codeReady = code.length === CODE_LENGTH;
   const footer = {
     password: (
       <Button
@@ -165,14 +180,17 @@ export default function EmailSignInScreen() {
         onPress={handlePasswordSignIn}
       />
     ),
-    confirm: (
-      <Button
-        label={busy ? t('auth.code.checking') : t('auth.code.confirmAction')}
-        loading={busy}
-        disabled={busy || !codeReady}
-        onPress={handleConfirmCode}
-      />
-    ),
+    // The sixth digit sends the code; the button is there while it is checked
+    // or to try again after a network error.
+    confirm:
+      busy || (error && codeReady) ? (
+        <Button
+          label={busy ? t('auth.code.checking') : t('common.retry')}
+          loading={busy}
+          disabled={busy || !codeReady || verified}
+          onPress={() => handleConfirmCode()}
+        />
+      ) : null,
     'reset-request': (
       <Button
         label={busy ? t('auth.code.sending') : t('auth.code.sendReset')}
@@ -193,23 +211,21 @@ export default function EmailSignInScreen() {
 
   const resetting = step === 'reset-request' || step === 'reset-confirm';
 
+  // Confirming an email checks the code on its own, so the sixth digit sends
+  // it. A password reset needs the new password too, so that one waits.
   const codeField = (
-    <Field
+    <CodeBoxes
       label={t('auth.code.label')}
       value={code}
-      onChangeText={(value) => {
-        setCode(value.replace(/\D/g, ''));
+      onChange={(value) => {
+        setCode(value);
         if (codeError) setCodeError(null);
       }}
+      onComplete={step === 'confirm' ? handleConfirmCode : undefined}
       error={codeError}
-      autoComplete="one-time-code"
-      textContentType="oneTimeCode"
-      placeholder="123456"
-      keyboardType="numeric"
-      icon="mail"
-      maxLength={6}
-      autoFocus
-      required
+      shakeKey={shakeKey}
+      success={verified}
+      disabled={busy}
     />
   );
 

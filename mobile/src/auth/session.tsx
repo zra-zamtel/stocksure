@@ -76,6 +76,13 @@ export type OnboardingRoute =
   | '/onboarding/money'
   | '/onboarding/first-products';
 
+/**
+ * `onVerified` runs once the PIN or code is known to be right and before the
+ * session changes (which swaps the screen), so the screen can show it went
+ * green first. It is awaited.
+ */
+export type Verified = { onVerified?: () => Promise<void> | void };
+
 type SignInResult =
   | 'ok'
   | 'wrong-pin'
@@ -141,7 +148,7 @@ type AuthValue = {
     password: string;
     pin: string;
   }) => Promise<void>;
-  signIn: (pin: string) => Promise<SignInResult>;
+  signIn: (pin: string, options?: Verified) => Promise<SignInResult>;
   /** How long the PIN stays locked after wrong tries, and whether email sign-in is now required. */
   pinLock: () => Promise<GuardStatus>;
   /** A staff member's first sign-in on a phone that does not know them yet. */
@@ -151,9 +158,9 @@ type AuthValue = {
   cancelStaffPinChange: () => void;
   beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
-  beginOwnerEmailCode: (input: { email: string; code: string }) => Promise<void>;
+  beginOwnerEmailCode: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   /** Confirms the email of the owner already signed in on this phone. */
-  confirmOwnerEmail: (input: { email: string; code: string }) => Promise<void>;
+  confirmOwnerEmail: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   requestOwnerEmailCode: (email: string, phone?: string) => Promise<EmailCodeRequestResult>;
   /**
    * Fixes a mistyped sign-up email before it is confirmed and emails a fresh
@@ -165,7 +172,7 @@ type AuthValue = {
    * without leaving the current screen or setting a new PIN. Throws
    * OwnerMismatchError when the code belongs to a different owner account.
    */
-  connectOwnerDevice: (input: { email: string; code: string }) => Promise<string>;
+  connectOwnerDevice: (input: { email: string; code: string }, options?: Verified) => Promise<string>;
   requestOwnerPasswordReset: (email: string) => Promise<EmailCodeRequestResult>;
   /** Sets a new password with the emailed code; this phone then needs a PIN. */
   beginOwnerPasswordReset: (input: { email: string; code: string; password: string }) => Promise<void>;
@@ -455,7 +462,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signIn = useCallback(
-    async (pin: string): Promise<SignInResult> => {
+    async (pin: string, options?: Verified): Promise<SignInResult> => {
       const identities = await listIdentities(db);
       if (identities.length === 0) return 'no-account';
 
@@ -504,6 +511,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       clearPinGuard();
       rememberPinLength(matched.id, pin.length);
+      await options?.onVerified?.();
       setUser({ id: matched.id, name: matched.name, phone: matched.phone, role: matched.role });
       await refresh();
       return 'ok';
@@ -602,15 +610,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const beginOwnerEmailCode = useCallback(
-    async (input: { email: string; code: string }) => {
-      startOwnerSession(await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code));
+    async (input: { email: string; code: string }, options?: Verified) => {
+      const session = await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code);
+      await options?.onVerified?.();
+      startOwnerSession(session);
     },
     [startOwnerSession]
   );
 
   const confirmOwnerEmail = useCallback(
-    async (input: { email: string; code: string }) => {
+    async (input: { email: string; code: string }, options?: Verified) => {
       const session = await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code);
+      await options?.onVerified?.();
       clearEmailPending();
       setEmailPending(null);
       // The code also returns a fresh device key. Keep it when it is for the
@@ -625,10 +636,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const connectOwnerDevice = useCallback(
-    async (input: { email: string; code: string }) => {
+    async (input: { email: string; code: string }, options?: Verified) => {
       const session = await verifyEmailCodeOnServer(input.email.trim().toLowerCase(), input.code);
       const owner = await getOwner(db);
       if (!owner || owner.id !== session.owner.id) throw new OwnerMismatchError();
+      await options?.onVerified?.();
       clearEmailPending();
       setEmailPending(null);
       await storeDeviceToken(session.deviceToken, session.refresh);

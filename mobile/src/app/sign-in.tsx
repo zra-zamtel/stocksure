@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/auth/session';
-import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider } from '@/components/auth';
+import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider, successBeat } from '@/components/auth';
 import { Logo, SetupStep } from '@/components/onboarding';
 import { Button, TextLink } from '@/components/ui';
 import { useI18n } from '@/i18n';
@@ -22,6 +22,8 @@ export default function SignInScreen() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  // Right PIN: the boxes go green for a moment before the shop opens.
+  const [verified, setVerified] = useState(false);
   // Too many wrong PINs lock the PIN for a while, and finally until the owner
   // signs in with email. The countdown below is for display only; every
   // attempt is checked again against the phone's own clock.
@@ -65,7 +67,12 @@ export default function SignInScreen() {
     setPinError(null);
     setSubmitting(true);
     try {
-      const result = await signIn(value);
+      const result = await signIn(value, {
+        onVerified: async () => {
+          setVerified(true);
+          await successBeat();
+        },
+      });
       if (result === 'wrong-pin') {
         setPinError(t('auth.signIn.wrongPin'));
         setShakeKey((key) => key + 1);
@@ -102,6 +109,7 @@ export default function SignInScreen() {
       // back to the setup screen it stopped on.
       router.replace('/');
     } catch (cause) {
+      setVerified(false);
       setError(cause instanceof Error ? cause.message : t('auth.signIn.failed'));
     } finally {
       setSubmitting(false);
@@ -119,7 +127,7 @@ export default function SignInScreen() {
       footer={
         // With auto-check on, the button shows only while checking, or to try
         // again after something other than a wrong PIN (which clears the boxes).
-        autoLength === null || submitting || (error && pin.length >= 4) ? (
+        !verified && (autoLength === null || submitting || (error && pin.length >= 4)) ? (
           <Button
             label={t(error && !submitting ? 'common.retry' : 'auth.signIn.action')}
             loading={submitting}
@@ -145,6 +153,7 @@ export default function SignInScreen() {
           error={pinError}
           invalid={(Boolean(error) || Boolean(pinError) || locked) && pin.length === 0}
           shakeKey={shakeKey}
+          success={verified}
           onSubmit={() => void handleSignIn()}
           disabled={locked}
         />

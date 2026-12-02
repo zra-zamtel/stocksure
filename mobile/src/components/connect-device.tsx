@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -6,7 +6,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,13 +14,11 @@ import { useSync } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
-import { Notice } from './auth';
+import { CODE_LENGTH, CodeBoxes, Notice, successBeat } from './auth';
 import { Button, Card, Field, Icon, IconBadge, IconButton, TextLink } from './ui';
 
 // Hidden for the rest of this app session once the owner closes it.
 let reminderDismissed = false;
-
-const CODE_LENGTH = 6;
 
 const ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
   offline: 'connect.error.offline',
@@ -55,6 +52,8 @@ export function ConnectDevice({
   const [phase, setPhase] = useState<'email' | 'sending' | 'code' | 'checking' | 'done'>('email');
   const [error, setError] = useState<string | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
 
   function explain(cause: unknown, fallback: string): string {
     if (cause instanceof OwnerMismatchError) return t('connect.error.mismatch');
@@ -83,11 +82,21 @@ export function ConnectDevice({
     setPhase('checking');
     setError(null);
     try {
-      const token = await connectOwnerDevice({ email, code: value });
+      const token = await connectOwnerDevice(
+        { email, code: value },
+        {
+          onVerified: async () => {
+            setVerified(true);
+            await successBeat();
+          },
+        }
+      );
       setPhase('done');
       onConnected?.(token);
     } catch (cause) {
+      setVerified(false);
       setError(explain(cause, 'auth.code.error.invalid'));
+      setShakeKey((key) => key + 1);
       setCode('');
       setPhase('code');
     }
@@ -120,21 +129,21 @@ export function ConnectDevice({
           </View>
           {demoCode ? <Notice tone="info">{`${demoCode} · ${t('auth.code.demoNote')}`}</Notice> : null}
           <CodeBoxes
+            label={t('auth.code.label')}
             value={code}
-            invalid={Boolean(error)}
             onChange={(next) => {
               setCode(next);
               setError(null);
-              // The sixth digit submits, so there is nothing else to tap.
-              if (next.length === CODE_LENGTH) void confirm(next);
             }}
+            // The sixth digit submits, so there is nothing else to tap.
+            onComplete={(next) => void confirm(next)}
+            shakeKey={shakeKey}
+            success={verified}
+            disabled={phase === 'checking'}
           />
-          <Button
-            label={phase === 'checking' ? t('auth.code.checking') : t('connect.confirm')}
-            loading={phase === 'checking'}
-            disabled={code.length !== CODE_LENGTH}
-            onPress={() => void confirm()}
-          />
+          {phase === 'checking' && !verified ? (
+            <Button label={t('auth.code.checking')} loading disabled onPress={() => undefined} />
+          ) : null}
           <TextLink label={t('verify.resend')} onPress={() => void send()} />
         </>
       ) : (
@@ -161,61 +170,6 @@ export function ConnectDevice({
   );
 
   return bare ? <View style={styles.stack}>{content}</View> : <Card style={styles.stack}>{content}</Card>;
-}
-
-/** Six boxes that show the digits as they are typed. One hidden input drives them. */
-function CodeBoxes({
-  value,
-  onChange,
-  invalid,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  invalid?: boolean;
-}) {
-  const { t } = useI18n();
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
-
-  useEffect(() => {
-    // Opening the code step brings the keyboard up straight away.
-    const timer = setTimeout(() => input.current?.focus(), 150);
-    return () => clearTimeout(timer);
-  }, []);
-
-  return (
-    <Pressable onPress={() => input.current?.focus()} style={styles.codeRow} accessible={false}>
-      {Array.from({ length: CODE_LENGTH }, (_, index) => {
-        const digit = value[index];
-        const active = index === Math.min(value.length, CODE_LENGTH - 1);
-        return (
-          <View
-            key={index}
-            style={[
-              styles.codeBox,
-              digit ? styles.codeBoxFilled : null,
-              active && !invalid ? styles.codeBoxActive : null,
-              invalid ? styles.codeBoxInvalid : null,
-            ]}
-          >
-            <Text style={styles.codeDigit}>{digit ?? ''}</Text>
-          </View>
-        );
-      })}
-      <TextInput
-        ref={input}
-        value={value}
-        // Pasting the code from the email works: anything that is not a digit
-        // is dropped, so "Your code is 123 456" still fills the six boxes.
-        onChangeText={(text) => onChange(text.replace(/\D/g, '').slice(0, CODE_LENGTH))}
-        keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        autoComplete="one-time-code"
-        caretHidden
-        accessibilityLabel={t('auth.code.label')}
-        style={styles.codeInput}
-      />
-    </Pressable>
-  );
 }
 
 /** The connect steps in a bottom sheet, so a screen keeps its own layout. */
@@ -400,23 +354,6 @@ const styles = themed(() => StyleSheet.create({
   sentTo: { gap: 2 },
   emailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   email: { flexShrink: 1, fontSize: typeScale.body, fontWeight: '700', color: colors.text },
-  codeRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  codeBox: {
-    flex: 1,
-    maxWidth: 52,
-    height: 58,
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeBoxFilled: { borderColor: colors.charcoal, backgroundColor: colors.surface },
-  codeBoxActive: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.primarySoft },
-  codeBoxInvalid: { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
-  codeDigit: { fontFamily: fonts.display, fontSize: typeScale.title, color: colors.text },
-  codeInput: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, color: 'transparent' },
   backdrop: { flex: 1, backgroundColor: 'rgba(30, 30, 28, 0.45)' },
   sheet: {
     backgroundColor: colors.surface,
