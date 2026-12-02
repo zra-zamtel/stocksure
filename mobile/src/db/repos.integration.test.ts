@@ -1042,6 +1042,7 @@ describe('IT-SALE recording and voiding sales', () => {
       discounts: 0,
       cost: 15000,
       grossProfit: 9000,
+      unknownCostLines: 0,
     });
   });
 

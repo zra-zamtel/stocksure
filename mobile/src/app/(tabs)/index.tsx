@@ -56,6 +56,8 @@ export default function HomeScreen() {
   const { data: openCount } = useOpenItemCount(can('reconcile.resolve'));
   const managesProducts = can('products.manage');
   const saveCard = useSaveShopCard();
+  // Items sold with no cost price would count their whole price as profit.
+  const profitKnown = totals.unknownCostLines === 0;
 
   // Right after setup, go straight to the first sale.
   useEffect(() => {
@@ -113,7 +115,11 @@ export default function HomeScreen() {
         accessibilityLabel={[
           `${t('home.today.salesToday')}: ${formatKwacha(totals.salesTotal)}`,
           t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', { count: totals.saleCount }),
-          seesProfit ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}` : null,
+          seesProfit
+            ? profitKnown
+              ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}`
+              : t('home.today.profitUnknown')
+            : null,
         ]
           .filter(Boolean)
           .join('. ')}
@@ -150,7 +156,9 @@ export default function HomeScreen() {
                   })}
                 </Text>
               </View>
-              {seesProfit ? (
+              {seesProfit && !profitKnown ? (
+                <Text style={styles.heroMeta}>{t('home.today.profitUnknown')}</Text>
+              ) : seesProfit ? (
                 <View style={styles.heroStat}>
                   <Icon
                     name="trending_up"

@@ -1433,5 +1433,7 @@
   "starter.general.candles": "Makandulo",
   "starter.general.airtime": "Ma unit",
   "starter.general.batteries": "Mabatire",
-  "starter.general.matches": "Machesi"
+  "starter.general.matches": "Machesi",
+  "home.today.profitUnknown": "Onjezani mitengo yogulira kuti muone phindu",
+  "auth.signIn.unsavedPin": "Shopu yanu sinasungidwe pa intaneti, choncho PIN singasinthidwe. Kulakwitsa kumangokudikiritsani."
 }

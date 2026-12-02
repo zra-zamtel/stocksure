@@ -183,7 +183,7 @@ export function useMovements(variantId: string) {
 
 export function useDayTotals() {
   return useQuery(
-    { salesTotal: 0, saleCount: 0, discounts: 0, cost: 0, grossProfit: 0 },
+    { salesTotal: 0, saleCount: 0, discounts: 0, cost: 0, grossProfit: 0, unknownCostLines: 0 },
     (db) => totalsForDay(db, todayLocal())
   );
 }

@@ -455,12 +455,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const identities = await listIdentities(db);
       if (identities.length === 0) return 'no-account';
 
-      // Too many wrong PINs in a row lock the PIN, so it cannot be guessed.
-      const guard = await pinGuardStatus();
+      // Too many wrong PINs in a row lock the PIN, so it cannot be guessed. A
+      // shop never saved online has no account to unlock it with, so it only waits.
+      const owner = await getOwner(db);
+      const mode = owner && !owner.email ? 'offline' : 'online';
+      const guard = await pinGuardStatus(mode);
       if (guard.requiresOnline) return 'online-required';
       if (guard.remainingMs > 0) return 'pin-locked';
       const wrongPin = async (): Promise<SignInResult> => {
-        const after = await recordWrongPin();
+        const after = await recordWrongPin(mode);
         if (after.requiresOnline) return 'online-required';
         return after.remainingMs > 0 ? 'pin-locked' : 'wrong-pin';
       };
@@ -508,7 +511,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [db, refresh]
   );
 
-  const pinLock = useCallback(() => pinGuardStatus(), []);
+  const pinLock = useCallback(async () => {
+    const owner = await getOwner(db);
+    return pinGuardStatus(owner && !owner.email ? 'offline' : 'online');
+  }, [db]);
 
   const signInStaff = useCallback(
     async (input: { phone: string; pin: string; newPin?: string }): Promise<'ok' | 'choose-pin'> => {

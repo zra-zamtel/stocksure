@@ -232,6 +232,8 @@ export interface DayTotals {
   discounts: Ngwee;
   cost: Ngwee;
   grossProfit: Ngwee;
+  /** Lines sold with no cost price (0), which make grossProfit too high. */
+  unknownCostLines: number;
 }
 
 export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<DayTotals> {
@@ -241,6 +243,7 @@ export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<Day
     saleCount: number;
     discounts: number;
     cost: number;
+    unknownCostLines: number;
   }>(
     `SELECT
        COALESCE((SELECT SUM(total) FROM sale WHERE status = 'active' AND ${inRange('created_at')}), 0) AS salesTotal,
@@ -249,7 +252,13 @@ export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<Day
        COALESCE((SELECT SUM(l.buy_price * l.quantity)
                    FROM sale_line l
                    JOIN sale s ON s.id = l.sale_id
-                  WHERE s.status = 'active' AND ${inRange('s.created_at')}), 0) AS cost`,
+                  WHERE s.status = 'active' AND ${inRange('s.created_at')}), 0) AS cost,
+       COALESCE((SELECT COUNT(*)
+                   FROM sale_line l
+                   JOIN sale s ON s.id = l.sale_id
+                  WHERE s.status = 'active' AND l.buy_price = 0 AND ${inRange('s.created_at')}), 0) AS unknownCostLines`,
+    start,
+    end,
     start,
     end,
     start,
@@ -268,6 +277,7 @@ export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<Day
     discounts: totals?.discounts ?? 0,
     cost,
     grossProfit: salesTotal - cost,
+    unknownCostLines: totals?.unknownCostLines ?? 0,
   };
 }
 

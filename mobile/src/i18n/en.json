@@ -1450,5 +1450,7 @@
   "starter.general.candles": "Candles",
   "starter.general.airtime": "Airtime",
   "starter.general.batteries": "Batteries",
-  "starter.general.matches": "Matches"
+  "starter.general.matches": "Matches",
+  "home.today.profitUnknown": "Add cost prices to see profit",
+  "auth.signIn.unsavedPin": "Your shop is not saved online yet, so the PIN cannot be reset. Wrong tries only make you wait."
 }

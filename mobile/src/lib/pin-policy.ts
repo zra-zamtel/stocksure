@@ -5,6 +5,10 @@
  * wrong PIN costs a longer wait, and after ten the phone refuses the PIN
  * altogether until the owner signs in online with email and password.
  *
+ * A shop not yet saved online has no account to sign in to, so there the
+ * tenth and later wrong PINs each cost an hour instead: a forgotten PIN is
+ * never a permanent lock-out, and guessing a 4-digit PIN still takes months.
+ *
  * Waits are timed with the phone's uptime clock, not the wall clock, so moving
  * the date forward does not shorten them. A restart resets uptime, so after a
  * restart the whole wait starts again: restarting can never make it shorter.
@@ -13,12 +17,16 @@
 
 export const ONLINE_AFTER_FAILURES = 10;
 
+/** Whether this phone's owner has an online account to sign in with. */
+export type LockMode = 'online' | 'offline';
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
 /** The wait after the Nth wrong PIN in a row. Wrong PINs 1 and 2 cost nothing. */
-export function cooldownMsAfter(failures: number): number {
-  if (failures < 3 || failures >= ONLINE_AFTER_FAILURES) return 0;
+export function cooldownMsAfter(failures: number, mode: LockMode = 'online'): number {
+  if (failures >= ONLINE_AFTER_FAILURES) return mode === 'offline' ? 60 * MINUTE : 0;
+  if (failures < 3) return 0;
   if (failures <= 4) return 30 * SECOND;
   if (failures <= 6) return MINUTE;
   if (failures <= 8) return 5 * MINUTE;
@@ -42,9 +50,9 @@ export type GuardStatus = {
 export const CLEAN_STATE: GuardState = { failures: 0, lockedForMs: 0, lockedAtUptime: null };
 
 /** Records one more wrong PIN and starts the wait it earns. */
-export function registerFailure(state: GuardState, uptimeNow: number): GuardState {
+export function registerFailure(state: GuardState, uptimeNow: number, mode: LockMode = 'online'): GuardState {
   const failures = state.failures + 1;
-  const lockedForMs = cooldownMsAfter(failures);
+  const lockedForMs = cooldownMsAfter(failures, mode);
   return { failures, lockedForMs, lockedAtUptime: lockedForMs > 0 ? uptimeNow : null };
 }
 
@@ -52,8 +60,12 @@ export function registerFailure(state: GuardState, uptimeNow: number): GuardStat
  * What the phone should do now, plus the state to save. A wait whose start is
  * ahead of the current uptime means the phone restarted, so it begins again.
  */
-export function evaluate(state: GuardState, uptimeNow: number): { status: GuardStatus; next: GuardState } {
-  if (state.failures >= ONLINE_AFTER_FAILURES) {
+export function evaluate(
+  state: GuardState,
+  uptimeNow: number,
+  mode: LockMode = 'online'
+): { status: GuardStatus; next: GuardState } {
+  if (mode === 'online' && state.failures >= ONLINE_AFTER_FAILURES) {
     return { status: { remainingMs: 0, requiresOnline: true, failures: state.failures }, next: state };
   }
   if (state.lockedForMs <= 0) {
