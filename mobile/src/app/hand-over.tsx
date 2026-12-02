@@ -1,10 +1,12 @@
 import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
-import { useState, type ReactNode } from 'react';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HandOverError, useAuth } from '@/auth/session';
 import { ConnectSheet } from '@/components/connect-device';
 import { Button, Card, Field, Icon, Screen, SectionTitle } from '@/components/ui';
+import { countSales } from '@/db/repos';
 import { resetSyncProblem, useSync } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
 import { formatDateTime } from '@/lib/format';
@@ -19,7 +21,8 @@ import { colors, fonts, iconSize, radii, spacing, themed, typeScale } from '@/th
 export default function HandOverScreen() {
   const { t } = useI18n();
   const router = useRouter();
-  const { deviceToken, handOverPhone } = useAuth();
+  const db = useSQLiteContext();
+  const { deviceToken, handOverPhone, ownerPreview } = useAuth();
   const sync = useSync();
   const [connectOpen, setConnectOpen] = useState(false);
   const [pin, setPin] = useState('');
@@ -29,11 +32,30 @@ export default function HandOverScreen() {
 
   const connected = deviceToken !== null;
   const backedUp = connected && sync.pending === 0 && sync.lastSyncAt !== null && sync.problem === null;
+  // Never saved online: nothing can be backed up, so the owner may clear the
+  // phone anyway once told what is lost (step 1 says it, the button repeats it).
+  const unsaved = !connected && !ownerPreview?.email;
+  const ready = backedUp || unsaved;
+  const [salesHere, setSalesHere] = useState(0);
+  useEffect(() => {
+    if (!unsaved) return;
+    let cancelled = false;
+    countSales(db)
+      .then((count) => {
+        if (!cancelled) setSalesHere(count);
+      })
+      .catch(() => {
+        // The warning still says sales are lost, just without the number.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db, unsaved]);
 
   async function clearPhone() {
     setError(null);
     setPinError(null);
-    if (!backedUp) {
+    if (!ready) {
       setError(t('handOver.error.notBackedUp'));
       return;
     }
@@ -43,7 +65,7 @@ export default function HandOverScreen() {
     }
     setClearing(true);
     try {
-      await handOverPhone(pin);
+      await handOverPhone(pin, { discardUnsaved: unsaved });
       resetSyncProblem();
       // The phone has no account now; the gate opens setup like a new install,
       // and that first screen says the phone was cleared.
@@ -63,7 +85,20 @@ export default function HandOverScreen() {
     }
   }
 
-  const backupStep: { done: boolean; text: string; action?: ReactNode } = !connected
+  const backupStep: { done: boolean; text: string; action?: ReactNode } = unsaved
+    ? {
+        done: false,
+        text: t(salesHere === 1 ? 'handOver.unsaved.textOne' : 'handOver.unsaved.text', { count: salesHere }),
+        action: (
+          <Button
+            label={t('saveShop.action')}
+            icon="cloud_upload"
+            variant="secondary"
+            onPress={() => router.push('/save-shop')}
+          />
+        ),
+      }
+    : !connected
     ? {
         done: false,
         text: t('handOver.backup.notConnected'),
@@ -97,12 +132,12 @@ export default function HandOverScreen() {
     <Screen back title={t('handOver.title')} subtitle={t('handOver.subtitle')}>
       <Card>
         <Fact icon="delete" tone="danger" text={t('handOver.clears')} />
-        <Fact icon="cloud_done" tone="success" text={t('handOver.keeps')} />
+        {unsaved ? null : <Fact icon="cloud_done" tone="success" text={t('handOver.keeps')} />}
       </Card>
 
       <SectionTitle>{t('handOver.steps')}</SectionTitle>
 
-      <Step n={1} title={t('handOver.backup.title')} done={backupStep.done} text={backupStep.text}>
+      <Step n={1} title={t(unsaved ? 'handOver.unsaved.title' : 'handOver.backup.title')} done={backupStep.done} text={backupStep.text}>
         {backupStep.action}
       </Step>
 
@@ -110,10 +145,10 @@ export default function HandOverScreen() {
         n={2}
         title={t('handOver.confirm.title')}
         done={false}
-        disabled={!backedUp}
-        text={backedUp ? t('handOver.confirm.text') : t('handOver.confirm.waiting')}
+        disabled={!ready}
+        text={ready ? t('handOver.confirm.text') : t('handOver.confirm.waiting')}
       >
-        {backedUp ? (
+        {ready ? (
           <Field
             label={t('handOver.confirm.pin')}
             value={pin}
@@ -130,12 +165,12 @@ export default function HandOverScreen() {
         ) : null}
       </Step>
 
-      <Step n={3} title={t('handOver.clear.title')} done={false} disabled={!backedUp} text={t('handOver.clear.text')}>
+      <Step n={3} title={t('handOver.clear.title')} done={false} disabled={!ready} text={t('handOver.clear.text')}>
         <Button
-          label={t('handOver.clear.action')}
+          label={t(unsaved ? 'handOver.unsaved.action' : 'handOver.clear.action')}
           icon="phonelink_erase"
           variant="danger"
-          disabled={!backedUp}
+          disabled={!ready}
           loading={clearing}
           onPress={() => void clearPhone()}
         />

@@ -24,6 +24,7 @@ import {
 import {
   can as roleCan,
   newId,
+  isValidPhone,
   normalisePhone,
   type Permission,
   type ProfileId,
@@ -38,6 +39,7 @@ import {
   listStaff,
   markStaffFirstSignIn,
   saveShopDetails,
+  updateOwnerPhone,
   updateOwnerPinHash,
   upsertOwnerFromServer,
   upsertStaffFromServer,
@@ -161,6 +163,14 @@ type AuthValue = {
    * code confirms the address afterwards.
    */
   saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
+  /** Before the shop is saved: gives the owner another phone number. */
+  changeUnsavedPhone: (phone: string) => Promise<void>;
+  /**
+   * Before the shop is saved: clears this phone's shop and everything in it,
+   * so the owner can sign in to a shop that is already online. No PIN: the
+   * owner is signed in, and the screen asks first.
+   */
+  discardUnsavedShop: () => Promise<void>;
   signIn: (pin: string, options?: Verified) => Promise<SignInResult>;
   /** How long the PIN stays locked after wrong tries, and whether email sign-in is now required. */
   pinLock: () => Promise<GuardStatus>;
@@ -199,7 +209,7 @@ type AuthValue = {
    * any change is still waiting to upload, because those would be lost.
    * Everything already uploaded stays on the owner's account.
    */
-  handOverPhone: (pin: string) => Promise<void>;
+  handOverPhone: (pin: string, options?: { discardUnsaved?: boolean }) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -446,6 +456,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       markEmailPending(saved, session.verificationSent !== false);
       setEmailPending({ email: saved, sent: session.verificationSent !== false });
       setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
+    },
+    [db]
+  );
+
+  const changeUnsavedPhone = useCallback(
+    async (input: string) => {
+      const owner = await getOwner(db);
+      if (!owner || owner.email) throw new Error('Only a shop not yet saved online can change its number here');
+      if (!isValidPhone(input)) throw new Error('phone-invalid');
+      const phone = normalisePhone(input);
+      await updateOwnerPhone(db, owner.id, phone);
+      setOwnerPreview({ name: owner.name, phone, email: owner.email });
+      setUser((current) => (current && current.id === owner.id ? { ...current, phone } : current));
     },
     [db]
   );
@@ -827,29 +850,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => setUser(null), []);
 
+  /** Wipes the shop and resets the session to a new install. */
+  const clearShop = useCallback(async () => {
+    await wipeLocalShop(db);
+    await forgetShopOutsideDatabase();
+    clearPinGuard();
+    forgetPinLengths();
+    setPendingOwner(null);
+    setStaffPinChange(null);
+    setEmailPending(null);
+    setDeviceToken(null);
+    setUser(null);
+  }, [db]);
+
   const handOverPhone = useCallback(
-    async (pin: string) => {
+    async (pin: string, options?: { discardUnsaved?: boolean }) => {
       const owner = await getOwner(db);
       if (!owner || user?.role !== 'owner') throw new HandOverError('not-owner');
       if (!(await verifyPin(pin, owner.pinHash))) throw new HandOverError('pin');
+      // A shop never saved online can be cleared with what it holds, once the
+      // owner has been told it is lost. Anything else must upload first.
+      const discarding = options?.discardUnsaved === true && !owner.email;
       // Checked last, right before clearing: a sale recorded on another tab a
       // moment ago must not be wiped before it uploads.
-      if ((await pendingCount(db)) > 0) throw new HandOverError('pending');
+      if (!discarding && (await pendingCount(db)) > 0) throw new HandOverError('pending');
 
-      await wipeLocalShop(db);
-      await forgetShopOutsideDatabase();
-      clearPinGuard();
-      forgetPinLengths();
-      setPendingOwner(null);
-      setStaffPinChange(null);
-      setEmailPending(null);
-      setDeviceToken(null);
-      setUser(null);
+      await clearShop();
       markHandedOver();
       await refresh();
     },
-    [db, refresh, user?.role]
+    [clearShop, db, refresh, user?.role]
   );
+
+  const discardUnsavedShop = useCallback(async () => {
+    const owner = await getOwner(db);
+    if (!owner || user?.role !== 'owner' || owner.email) throw new HandOverError('not-owner');
+    await clearShop();
+    await refresh();
+  }, [clearShop, db, refresh, user?.role]);
 
   const value = useMemo<AuthValue>(() => {
     const nextOnboardingRoute: OnboardingRoute = onboarding.hasShop
@@ -874,6 +912,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       can: (permission) => roleCan(user?.role, permission, { hasStaff }),
       createShopOnPhone,
       saveShopOnline,
+      changeUnsavedPhone,
+      discardUnsavedShop,
       signIn,
       pinLock,
       signInStaff,
@@ -918,6 +958,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh,
     createShopOnPhone,
     saveShopOnline,
+    changeUnsavedPhone,
+    discardUnsavedShop,
     requestOwnerEmailCode,
     requestOwnerPasswordReset,
     requestPinResetCode,

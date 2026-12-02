@@ -1,15 +1,19 @@
 import { useRouter } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import { useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { SetupStep } from '@/components/onboarding';
-import { Button, Field, FormError, HelpTip } from '@/components/ui';
-import { isValidEmail, isValidPassword } from '@/core';
+import { Button, Field, FormError, HelpTip, TextLink } from '@/components/ui';
+import { formatPhone, isValidEmail, isValidPassword, isValidPhone } from '@/core';
+import { countSales } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
 import { spacing } from '@/theme/tokens';
 
-type FieldName = 'email' | 'password';
+type FieldName = 'email' | 'password' | 'phone';
 
 const API_ERROR_FIELDS: Partial<Record<ApiErrorCode, FieldName>> = {
   'duplicate-email': 'email',
@@ -17,7 +21,6 @@ const API_ERROR_FIELDS: Partial<Record<ApiErrorCode, FieldName>> = {
 
 const API_ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
   offline: 'saveShop.error.offline',
-  'duplicate-phone': 'saveShop.error.phoneTaken',
   'duplicate-email': 'onboarding.account.error.duplicateEmail',
   'account-conflict': 'onboarding.account.error.accountConflict',
   validation: 'onboarding.account.error.validation',
@@ -32,13 +35,19 @@ const API_ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
 export default function SaveShopScreen() {
   const { t } = useI18n();
   const router = useRouter();
-  const { saveShopOnline } = useAuth();
+  const db = useSQLiteContext();
+  const { saveShopOnline, changeUnsavedPhone, discardUnsavedShop, ownerPreview } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The phone number already has a shop online: offer another number, or that shop.
+  const [phoneTaken, setPhoneTaken] = useState<string | null>(null);
+  const [newPhone, setNewPhone] = useState('');
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const phoneRef = useRef<ComponentRef<typeof TextInput>>(null);
   const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
@@ -49,19 +58,29 @@ export default function SaveShopScreen() {
     if (!email.trim()) next.email = t('onboarding.account.error.emailRequired');
     else if (!isValidEmail(email)) next.email = t('onboarding.account.error.emailInvalid');
     if (!isValidPassword(password)) next.password = t('onboarding.account.error.passwordInvalid');
+    if (phoneTaken !== null && !isValidPhone(newPhone)) next.phone = t('onboarding.account.error.phoneInvalid');
     setErrors(next);
-    if (next.email || next.password) {
-      (next.email ? emailRef : passwordRef).current?.focus();
+    if (next.phone || next.email || next.password) {
+      (next.phone ? phoneRef : next.email ? emailRef : passwordRef).current?.focus();
       return;
     }
 
     setSaving(true);
     try {
+      if (phoneTaken !== null) await changeUnsavedPhone(newPhone);
       await saveShopOnline({ email, password });
       // The gate shows the emailed-code screen next.
       router.replace('/');
     } catch (cause) {
-      if (cause instanceof ApiError) {
+      if (cause instanceof ApiError && cause.code === 'duplicate-phone') {
+        if (phoneTaken === null) {
+          setPhoneTaken(ownerPreview?.phone ?? '');
+        } else {
+          // The other number has a shop too.
+          setErrors({ phone: t('saveShop.taken.alsoTaken') });
+          phoneRef.current?.focus();
+        }
+      } else if (cause instanceof ApiError) {
         const message = t(API_ERROR_KEYS[cause.code] ?? 'onboarding.account.error.server');
         const field = API_ERROR_FIELDS[cause.code];
         if (field) setErrors({ [field]: message });
@@ -75,15 +94,64 @@ export default function SaveShopScreen() {
 
   const reveal = { show: t('common.showTyped'), hide: t('common.hideTyped') };
 
+  async function askOpenOtherShop() {
+    const sales = await countSales(db).catch(() => 0);
+    setConfirm({
+      title: t('saveShop.taken.openTitle'),
+      message: t(sales === 1 ? 'saveShop.taken.openMessageOne' : 'saveShop.taken.openMessage', {
+        count: sales,
+        phone: formatPhone(phoneTaken ?? ''),
+      }),
+      icon: 'warning',
+      tone: 'danger',
+      confirmLabel: t('saveShop.taken.openConfirm'),
+      keepLabel: t('saveShop.taken.keep'),
+      onConfirm: () => {
+        void discardUnsavedShop()
+          .then(() => router.replace('/email-sign-in'))
+          .catch(() => setError(t('handOver.error.generic')));
+      },
+    });
+  }
+
   return (
     <SetupStep
       title={t('saveShop.title')}
       subtitle={t('saveShop.subtitle')}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       backLabel={t('common.back')}
-      footer={<Button label={t('saveShop.action')} disabled={saving} loading={saving} onPress={submit} />}
+      footer={
+        <Button
+          label={t(phoneTaken !== null ? 'saveShop.taken.action' : 'saveShop.action')}
+          disabled={saving}
+          loading={saving}
+          onPress={submit}
+        />
+      }
     >
+      {phoneTaken !== null ? (
+        <Notice tone="warning">{t('saveShop.taken.text', { phone: formatPhone(phoneTaken) })}</Notice>
+      ) : null}
+
       <View style={styles.fields}>
+        {phoneTaken !== null ? (
+          <Field
+            label={t('saveShop.taken.newPhone')}
+            value={newPhone}
+            onChangeText={(value) => {
+              setNewPhone(value);
+              setErrors((current) => ({ ...current, phone: undefined }));
+            }}
+            error={errors.phone}
+            placeholder="97 123 4567"
+            keyboardType="phone-pad"
+            prefix="+260"
+            inputRef={phoneRef}
+            autoComplete="tel"
+            textContentType="telephoneNumber"
+            required
+          />
+        ) : null}
         <Field
           label={t('onboarding.account.email')}
           value={email}
@@ -124,10 +192,23 @@ export default function SaveShopScreen() {
       <HelpTip icon="wifi">{t('saveShop.note')}</HelpTip>
 
       {error ? <FormError message={error} /> : null}
+
+      {phoneTaken !== null ? (
+        <View style={styles.links}>
+          <TextLink
+            lead={t('saveShop.taken.otherLead')}
+            label={t('saveShop.taken.openLink')}
+            onPress={() => void askOpenOtherShop()}
+          />
+        </View>
+      ) : null}
+
+      <ConfirmSheet request={confirm} onClose={() => setConfirm(null)} />
     </SetupStep>
   );
 }
 
 const styles = StyleSheet.create({
   fields: { gap: spacing.md },
+  links: { alignItems: 'center' },
 });

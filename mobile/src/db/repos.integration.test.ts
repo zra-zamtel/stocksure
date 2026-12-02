@@ -22,6 +22,7 @@ import {
   type ExpenseInput,
   completeOnboarding,
   createOwner,
+  updateOwnerPhone,
   createProduct,
   createProductWithVariants,
   expiringVariants,
@@ -358,6 +359,13 @@ describe('IT-ONB onboarding and account', () => {
     await updateOwnerPinHash(db, 'owner_1', 'new');
     expect((await getOwner(db))?.pinHash).toBe('new');
     await expect(updateOwnerPinHash(db, 'missing', 'new')).rejects.toThrow();
+  });
+
+  it('IT-ONB-10 gives an unsaved owner another phone number', async () => {
+    await createOwner(db, { id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    await updateOwnerPhone(db, 'owner_1', '0961234567');
+    expect((await getOwner(db))?.phone).toBe('0961234567');
+    await expect(updateOwnerPhone(db, 'missing', '0961234567')).rejects.toThrow();
   });
 
   it('IT-ONB-10 caches the owner email with the local account', async () => {

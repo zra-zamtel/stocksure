@@ -830,6 +830,26 @@ export async function updateOwnerPinHash(
   if (result.changes === 0) throw new Error('Could not update the PIN on this phone');
 }
 
+/**
+ * Changes the owner's phone number on this phone. Only for a shop not yet
+ * saved online, whose number lives nowhere else.
+ */
+export async function updateOwnerPhone(db: SQLiteDatabase, ownerId: string, phone: string): Promise<void> {
+  const result = await db.runAsync(
+    'UPDATE owner SET phone = ?, updated_at = ? WHERE id = ?',
+    phone,
+    nowIso(),
+    ownerId
+  );
+  if (result.changes === 0) throw new Error('Could not change the phone number on this phone');
+}
+
+/** Every sale ever recorded on this phone, voided ones included. */
+export async function countSales(db: SQLiteDatabase): Promise<number> {
+  const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM sale');
+  return row?.n ?? 0;
+}
+
 export interface StaffRecord {
   id: string;
   name: string;
