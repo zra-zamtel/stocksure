@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/session';
 import { BottomSheet, PressScale, ProductTile } from '@/components/big-ui';
 import { MoneyKeypad } from '@/components/money-keypad';
 import { SETUP_STEPS, SetupStep } from '@/components/onboarding';
-import { Button, FormError, Icon, IconButton, TextLink } from '@/components/ui';
+import { Button, Choice, FormError, Icon, IconButton, TextLink } from '@/components/ui';
 import { parsePrice, profileForShop, starterItemsFor, type StarterItem } from '@/core';
 import { taxRules } from '@/data/fake';
 import { useProducts, useShop } from '@/db/hooks';
@@ -18,10 +18,12 @@ import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
 
 const TILE = 84;
 const MAX_STOCK = 9999;
+/** One-tap counts for the usual amounts; +/- fine-tunes. */
+const QUICK_COUNTS = [5, 10, 20, 50] as const;
 
 /**
  * Setup step 3: about 12 common items for the chosen kind of shop, as picture
- * tiles. Tapping one asks only its price (stock is optional) and adds it.
+ * tiles. Tapping one asks its price and how many are on hand, then adds it.
  * "Add my own" opens the full Add product form. Skipping is allowed.
  */
 export default function StarterItemsScreen() {
@@ -34,8 +36,8 @@ export default function StarterItemsScreen() {
 
   const [picked, setPicked] = useState<StarterItem | null>(null);
   const [price, setPrice] = useState('');
-  // At least one: an item with none on hand cannot be sold.
-  const [stock, setStock] = useState(1);
+  // Asked, never assumed: a made-up count would run out after a sale or two.
+  const [stock, setStock] = useState<number | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function StarterItemsScreen() {
   function open(item: StarterItem) {
     setPicked(item);
     setPrice('');
-    setStock(1);
+    setStock(null);
     setSheetError(null);
   }
 
@@ -59,6 +61,10 @@ export default function StarterItemsScreen() {
     const parsed = parsePrice(price);
     if (!parsed.ok) {
       setSheetError(t('onboarding.items.error.price'));
+      return;
+    }
+    if (stock === null || stock < 1) {
+      setSheetError(t('onboarding.items.error.stock'));
       return;
     }
     setAdding(true);
@@ -168,16 +174,30 @@ export default function StarterItemsScreen() {
           <IconButton
             name="remove"
             label={t('onboarding.items.less')}
-            onPress={() => setStock((value) => Math.max(1, value - 1))}
+            onPress={() => setStock((value) => (value === null ? null : Math.max(1, value - 1)))}
           />
           <Text style={styles.stockValue} accessibilityLiveRegion="polite">
-            {stock}
+            {stock ?? '–'}
           </Text>
           <IconButton
             name="add"
             label={t('onboarding.items.more')}
-            onPress={() => setStock((value) => Math.min(MAX_STOCK, value + 1))}
+            onPress={() => setStock((value) => Math.min(MAX_STOCK, (value ?? 0) + 1))}
           />
+        </View>
+        <View style={styles.quick} accessibilityRole="radiogroup">
+          {QUICK_COUNTS.map((value) => (
+            <Choice
+              key={value}
+              label={String(value)}
+              selected={stock === value}
+              fit
+              onPress={() => {
+                setStock(value);
+                setSheetError(null);
+              }}
+            />
+          ))}
         </View>
 
         {sheetError ? <FormError message={sheetError} /> : null}
@@ -212,6 +232,7 @@ const styles = themed(() =>
       paddingVertical: spacing.sm,
       borderRadius: radii.md,
     },
+    quick: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     stockLabel: { flex: 1, fontSize: typeScale.body, color: colors.text },
     stockValue: {
       minWidth: 40,

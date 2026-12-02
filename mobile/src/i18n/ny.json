@@ -1332,7 +1332,7 @@
   "onboarding.items.added": "Chaonjezedwa",
   "onboarding.items.priceAsk": "Mumachigulitsa pa mtengo wanji?",
   "onboarding.items.price": "Mtengo",
-  "onboarding.items.stock": "Muli nazo zingati?",
+  "onboarding.items.stock": "Muli nazo zingati pano?",
   "onboarding.items.less": "Chotsani chimodzi",
   "onboarding.items.more": "Onjezani chimodzi",
   "onboarding.items.add": "Onjezani",
@@ -1449,5 +1449,6 @@
   "handOver.unsaved.title": "Shopu iyi sinasungidwe pa intaneti",
   "handOver.unsaved.text": "Kufufuta foni iyi kutaya malonda ake {count} kosatha. Sungani shopu choyamba kuti muwasunge.",
   "handOver.unsaved.textOne": "Kufufuta foni iyi kutaya malonda ake amodzi kosatha. Sungani shopu choyamba kuti muwasunge.",
-  "handOver.unsaved.action": "Fufutani, tayani malonda"
+  "handOver.unsaved.action": "Fufutani, tayani malonda",
+  "onboarding.items.error.stock": "Dinani kuchuluka komwe muli nako pano."
 }

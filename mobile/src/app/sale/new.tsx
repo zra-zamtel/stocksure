@@ -205,8 +205,10 @@ export default function NewSaleScreen() {
   const setQuantity = (variantId: string, next: number) => {
     setShortfalls(null);
     const entry = index.get(variantId);
-    // Nothing on hand: nobody sells it until it is restocked in Products.
-    if (entry && entry.onHand <= 0 && next > (quantityByVariant[variantId] ?? 0)) {
+    // Nothing on hand: only someone who can approve an override may still sell
+    // it (the count may simply be wrong); they confirm at payment. Others wait
+    // for a restock.
+    if (entry && entry.onHand <= 0 && !canApproveOverride && next > (quantityByVariant[variantId] ?? 0)) {
       setToast(t('sale.new.outOfStock'));
       return;
     }
@@ -234,7 +236,7 @@ export default function NewSaleScreen() {
         setScanMessage(t('sale.new.scanNotFound', { code }));
         return;
       }
-      if (entry.onHand <= 0) {
+      if (entry.onHand <= 0 && !canApproveOverride) {
         setToast(t('sale.new.outOfStock'));
         return;
       }

@@ -1349,7 +1349,7 @@
   "onboarding.items.added": "Added",
   "onboarding.items.priceAsk": "What price do you sell it for?",
   "onboarding.items.price": "Price",
-  "onboarding.items.stock": "How many do you have?",
+  "onboarding.items.stock": "How many do you have now?",
   "onboarding.items.less": "One less",
   "onboarding.items.more": "One more",
   "onboarding.items.add": "Add",
@@ -1466,5 +1466,6 @@
   "handOver.unsaved.title": "This shop isn't saved online",
   "handOver.unsaved.text": "Clearing this phone loses its {count} sales for good. Save the shop first to keep them.",
   "handOver.unsaved.textOne": "Clearing this phone loses its 1 sale for good. Save the shop first to keep it.",
-  "handOver.unsaved.action": "Clear and lose sales"
+  "handOver.unsaved.action": "Clear and lose sales",
+  "onboarding.items.error.stock": "Tap how many you have now."
 }
