@@ -29,6 +29,8 @@ export default function TaxScreen() {
   const estimate = estimateTurnoverTax(snapshot.turnover, taxRules, snapshot.yearToDate);
   const pot = potStatus(estimate.estimatedTax, snapshot.potBalance);
   const period = snapshot.period;
+  // 0.05 → "5%", 0.015 → "1.5%".
+  const ratePercent = `${Number((estimate.rate * 100).toFixed(2))}%`;
 
   if (initialLoading) {
     return (
@@ -97,11 +99,22 @@ export default function TaxScreen() {
 
       {howOpen ? (
         <Card>
+          {/* The basis first: what is taxed, then the sum that gives the figure. */}
+          <Text style={styles.basis}>{t('tax.basis', { rate: ratePercent })}</Text>
           <Row label={t('tax.turnover')} value={formatKwacha(estimate.turnover)} />
-          <Row label={t('tax.rate')} value={`${(estimate.rate * 100).toFixed(1)}%`} />
+          <Row label={t('tax.rate')} value={ratePercent} />
           {estimate.incomeTax ? (
             <Text style={styles.caption}>{t('tax.incomeTax', { amount: formatKwacha(estimate.threshold) })}</Text>
-          ) : null}
+          ) : (
+            <>
+              <Row
+                label={t('tax.sum', { turnover: formatKwacha(estimate.turnover), rate: ratePercent })}
+                value={formatKwacha(estimate.estimatedTax)}
+                emphasis
+              />
+              <Text style={styles.caption}>{t('tax.threshold', { amount: formatKwacha(estimate.threshold) })}</Text>
+            </>
+          )}
           <Text style={styles.caption}>{t('tax.warning')}</Text>
         </Card>
       ) : null}
@@ -152,4 +165,5 @@ const styles = themed(() => StyleSheet.create({
   },
   howText: { flex: 1, fontSize: typeScale.body, fontWeight: '700', color: colors.primaryInk },
   caption: { fontSize: typeScale.caption, color: colors.textMuted, marginTop: spacing.xs },
+  basis: { fontSize: typeScale.body, color: colors.text, marginBottom: spacing.xs },
 }));

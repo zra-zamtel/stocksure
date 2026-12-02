@@ -30,7 +30,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
-import { colors, currentScheme, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
+import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
 type ScreenProps = {
   title?: string;
@@ -49,6 +49,11 @@ type ScreenProps = {
    * (Sales, Tax), which is reached from Home and needs a way out.
    */
   offBar?: boolean;
+  /**
+   * A short message floating just above the footer (or the tab bar), for a
+   * tap that did nothing, e.g. an item that is out of stock. Pass null to hide.
+   */
+  toast?: string | null;
 };
 
 // A faint paper grain tiled under every screen, so the warm background reads as
@@ -109,6 +114,41 @@ const PaperFade = memo(function PaperFade({
   );
 });
 
+/**
+ * A horizontal row that scrolls (category chips and the like), with a soft fade
+ * on the right edge while more is hidden there, so it is clear there is more.
+ */
+export function FadeRow({ children }: { children: ReactNode }) {
+  const [width, setWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const moreRight = contentWidth - width - offset > spacing.xs;
+  const fade = spacing.xxl;
+  const step = fade / FADE_STEPS;
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.fadeRow}
+        onContentSizeChange={(next) => setContentWidth(next)}
+        onScroll={(event) => setOffset(event.nativeEvent.contentOffset.x)}
+        scrollEventThrottle={32}
+      >
+        {children}
+      </ScrollView>
+      {moreRight ? (
+        <View pointerEvents="none" style={[styles.fadeRight, { width: fade }]}>
+          {Array.from({ length: FADE_STEPS }, (_, index) => {
+            const t = (index + 1) / FADE_STEPS;
+            return <View key={index} style={{ width: step, backgroundColor: colors.bg, opacity: t * t * 0.96 }} />;
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** True while the on-screen keyboard is up. */
 function useKeyboardVisible(): boolean {
   const [visible, setVisible] = useState(false);
@@ -123,7 +163,7 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
-export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false }: ScreenProps) {
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false, toast }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -141,7 +181,9 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // Content runs edge to edge, under the status bar and behind the footer and
   // tab bar; these pads only make sure the first and last items can be read.
   const bottomEdge = keyboardVisible ? 0 : tabBarHeight || insets.bottom;
-  const bottomChrome = footer ? footerHeight : bottomEdge;
+  // With a footer, never less than `footerClear` above the tab bar, even before
+  // the footer has been measured.
+  const bottomChrome = footer ? Math.max(footerHeight, bottomEdge + layout.footerClear) : bottomEdge;
   // Solid behind the status bar and the tab bar (or the phone's own nav bar);
   // a soft fade above the floating footer button so content slides under it.
   const bottomSolid = bottomEdge;
@@ -189,7 +231,8 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <View style={[styles.safe, { paddingLeft: insets.left, paddingRight: insets.right }]}>
           {scroll ? (
             <ScrollView
-              contentContainerStyle={{ paddingBottom: bottomChrome + spacing.xl }}
+              // Past the fade above the chrome, so the last row is never under it.
+              contentContainerStyle={{ paddingBottom: bottomChrome + layout.scrollTail }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
@@ -211,6 +254,15 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
               onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
             >
               {footer}
+            </View>
+          ) : null}
+
+          {toast ? (
+            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + spacing.sm }]}>
+              <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
+                <Icon name="info" size={iconSize.md} color={colors.onInverse} />
+                <Text style={styles.toastText}>{toast}</Text>
+              </View>
             </View>
           ) : null}
         </View>
@@ -486,15 +538,18 @@ export function Row({
   label,
   value,
   emphasis,
+  negative,
 }: {
   label: string;
   value: string;
   emphasis?: boolean;
+  /** A figure below zero (e.g. more money out than in): shown in red. */
+  negative?: boolean;
 }) {
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, emphasis && styles.rowValueStrong]}>{value}</Text>
+      <Text style={[styles.rowValue, emphasis && styles.rowValueStrong, negative && styles.rowValueNegative]}>{value}</Text>
     </View>
   );
 }
@@ -560,15 +615,22 @@ export function Button({
   );
 }
 
-export function Pill({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+/** A small label. `solid` makes a warning pill a filled amber badge that stands out. */
+export function Pill({ label, tone = 'neutral', solid }: { label: string; tone?: Tone; solid?: boolean }) {
+  const look = solid && tone === 'warning' ? solidWarning : toneTones[tone];
   return (
-    <View style={[styles.pill, toneTones[tone].bg]}>
-      <Text style={[styles.pillLabel, toneTones[tone].fg]} numberOfLines={1}>
+    <View style={[styles.pill, look.bg]}>
+      <Text style={[styles.pillLabel, look.fg]} numberOfLines={1}>
         {label}
       </Text>
     </View>
   );
 }
+
+const solidWarning = themed(() => ({
+  bg: { backgroundColor: colors.warningFill },
+  fg: { color: colors.onWarningFill },
+}));
 
 const toneTones = themed(() => ({
   neutral: { bg: { backgroundColor: colors.surfaceAlt }, fg: { color: colors.textMuted } },
@@ -995,7 +1057,22 @@ const styles = themed(() => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
   },
+  toastWrap: { position: 'absolute', left: spacing.lg, right: spacing.lg, alignItems: 'center' },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: touch.minHeight,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.lg,
+    backgroundColor: colors.inverse,
+    ...elevation.raised,
+  },
+  toastText: { flexShrink: 1, fontSize: typeScale.body, fontWeight: '600', color: colors.onInverse },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
+  fadeRow: { flexDirection: 'row', gap: spacing.sm },
+  fadeRight: { position: 'absolute', top: 0, bottom: 0, right: 0, flexDirection: 'row' },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   back: {
@@ -1101,6 +1178,7 @@ const styles = themed(() => StyleSheet.create({
     textAlign: 'right',
   },
   rowValueStrong: { fontWeight: '700' },
+  rowValueNegative: { color: colors.danger },
   amount: { fontFamily: fonts.display, fontSize: typeScale.heading, color: colors.text, fontVariant: ['tabular-nums'] },
   amountLg: { fontSize: typeScale.display },
   amountSm: { fontSize: typeScale.body },

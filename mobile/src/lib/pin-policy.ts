@@ -72,3 +72,13 @@ export function waitLabelParts(ms: number): { unit: 'seconds' | 'minutes'; count
   if (seconds <= 90) return { unit: 'seconds', count: seconds };
   return { unit: 'minutes', count: Math.ceil(seconds / 60) };
 }
+
+/**
+ * The PIN length at which sign-in may check by itself: the longest PIN anyone
+ * on this phone has, so a shorter prefix of someone's longer PIN is never sent
+ * as a wrong try. null when no length is known yet.
+ */
+export function longestPinLength(lengths: Record<string, number>): number | null {
+  const known = Object.values(lengths).filter((value) => Number.isInteger(value) && value > 0);
+  return known.length > 0 ? Math.max(...known) : null;
+}

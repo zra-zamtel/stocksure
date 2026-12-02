@@ -134,7 +134,7 @@ function SellTabButton({ style }: { style?: StyleProp<ViewStyle> }) {
     <View style={[style, styles.sellSlot]}>
       <PressScale onPress={() => router.push('/sale/new')} accessibilityLabel={t('nav.sell')} style={styles.sellPress}>
         <View style={styles.sellButton}>
-          <Icon name="point_of_sale" size={iconSize.lg} color={colors.primaryText} />
+          <Icon name="point_of_sale" size={iconSize.lg} color={colors.blueOnInk} />
         </View>
         <Text style={styles.sellLabel} numberOfLines={1} importantForAccessibility="no">
           {t('nav.sell')}
@@ -174,18 +174,21 @@ function TabIcon({ name, color, focused }: { name: AndroidSymbol; color: ColorVa
 const styles = themed(() => StyleSheet.create({
   sellSlot: { flex: 1 },
   sellPress: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs },
-  // A filled blue pill, wider than the other tab icons, so Sell reads as the
-  // one action in the bar.
+  // A dark pill with a blue icon, wider than the other tab icons, so Sell reads
+  // as the one action in the bar. It is never blue-filled: blue marks only the
+  // tab you are on, and Sell is an action, not a place.
   sellButton: {
     width: touch.big + spacing.lg,
     height: touch.minHeight - spacing.sm,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary,
-    ...elevation.raised,
+    backgroundColor: colors.ink,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.inkLine,
+    ...elevation.card,
   },
-  sellLabel: { fontSize: typeScale.caption, fontWeight: '700', color: colors.primaryInk },
+  sellLabel: { fontSize: typeScale.caption, fontWeight: '700', color: colors.text },
   iconWrap: { width: 56, height: 30, alignItems: 'center', justifyContent: 'center' },
   pill: {
     position: 'absolute',

@@ -7,6 +7,7 @@ import { Logo, SetupStep } from '@/components/onboarding';
 import { Button, TextLink } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { shouldShowOfflineSignInHint } from '@/lib/network';
+import { autoSubmitLength } from '@/lib/pin-length';
 import { waitLabelParts, type GuardStatus } from '@/lib/pin-guard';
 import { useDeviceOffline } from '@/lib/use-device-offline';
 import { spacing } from '@/theme/tokens';
@@ -27,6 +28,9 @@ export default function SignInScreen() {
   const [lockEndsAt, setLockEndsAt] = useState<number | null>(null);
   const [onlineRequired, setOnlineRequired] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // Once the last digit of the PIN lands it is checked straight away; the
+  // button is then only for waiting, or for trying again after an error.
+  const [autoLength] = useState(autoSubmitLength);
 
   const applyLock = useCallback((status: GuardStatus) => {
     setOnlineRequired(status.requiresOnline);
@@ -55,13 +59,13 @@ export default function SignInScreen() {
   const wait = waitLabelParts(waitMs);
   const showOfflineNote = shouldShowOfflineSignInHint(isOffline, onlineRequired);
 
-  async function handleSignIn() {
-    if (submitting || locked || pin.length < 4) return;
+  async function handleSignIn(value = pin) {
+    if (submitting || locked || value.length < 4) return;
     setError(null);
     setPinError(null);
     setSubmitting(true);
     try {
-      const result = await signIn(pin);
+      const result = await signIn(value);
       if (result === 'wrong-pin') {
         setPinError(t('auth.signIn.wrongPin'));
         setShakeKey((key) => key + 1);
@@ -113,13 +117,17 @@ export default function SignInScreen() {
       subtitle={t('auth.signIn.subtitle')}
       hero={name ? <Avatar name={name} /> : <Logo />}
       footer={
-        <Button
-          label={t('auth.signIn.action')}
-          loading={submitting}
-          disabled={pin.length < 4 || submitting || locked}
-          disabledOpacity={0.75}
-          onPress={() => void handleSignIn()}
-        />
+        // With auto-check on, the button shows only while checking, or to try
+        // again after something other than a wrong PIN (which clears the boxes).
+        autoLength === null || submitting || (error && pin.length >= 4) ? (
+          <Button
+            label={t(error && !submitting ? 'common.retry' : 'auth.signIn.action')}
+            loading={submitting}
+            disabled={pin.length < 4 || submitting || locked}
+            disabledOpacity={0.75}
+            onPress={() => void handleSignIn()}
+          />
+        ) : undefined
       }
     >
       <View style={styles.pinBlock}>
@@ -130,6 +138,9 @@ export default function SignInScreen() {
             setPin(value);
             if (error) setError(null);
             if (pinError) setPinError(null);
+            if (autoLength !== null && value.length === autoLength && value.length > pin.length) {
+              void handleSignIn(value);
+            }
           }}
           error={pinError}
           invalid={(Boolean(error) || Boolean(pinError) || locked) && pin.length === 0}

@@ -23,12 +23,18 @@ const light = {
   primaryText: '#FFFFFF',
   charcoal: '#1E1E1C',
   sand: '#D8CBB3',
-  danger: '#B3261E',
-  dangerSoft: '#FBEAE8',
-  warning: '#8A5A00',
+  // Status roles, the same everywhere: emerald = healthy (stock fine, tax put
+  // aside), amber = waiting on you (a day to close, a question), coral red =
+  // a problem (low or out of stock, cash below zero, a sync error).
+  danger: '#B83A2E', // coral red, 5.4:1 on surface
+  dangerSoft: '#FCE9E6',
+  warning: '#8A5A00', // amber ink for text; for a badge use warningFill
   warningSoft: '#FFF4DA',
-  success: '#1E7A3C',
-  successSoft: '#E6F4EA',
+  // A solid amber badge, with charcoal on it (9.0:1).
+  warningFill: '#F2B33D',
+  onWarningFill: '#1E1E1C',
+  success: '#0F7A52', // emerald, 5.0:1 on surface
+  successSoft: '#E2F4EC',
   info: '#0B4A8F',
   infoSoft: '#E7F0FB',
   // The one dark surface: the hero card that answers "how is today going?".
@@ -68,12 +74,14 @@ const dark: Palette = {
   primaryText: '#FFFFFF',
   charcoal: '#F2EDE3', // the brand ink flips to paper so the mark still reads
   sand: '#3B3833',
-  danger: '#FF8F87',
+  danger: '#FF8F7F',
   dangerSoft: '#3A1D1A',
   warning: '#F0C063',
   warningSoft: '#33280F',
-  success: '#71D49B',
-  successSoft: '#14301F',
+  warningFill: '#F0B429',
+  onWarningFill: '#141312',
+  success: '#5FD4A6',
+  successSoft: '#123026',
   info: '#94BCF2',
   infoSoft: '#172536',
   // The hero card stays the darkest-feeling surface by lifting it, not sinking it.
@@ -291,6 +299,17 @@ export const spacing = {
   lg: 16,
   xl: 24,
   xxl: 32,
+} as const;
+
+export const layout = {
+  /**
+   * Empty space under the last item of a scrolling screen, past the floating
+   * footer button and the tab bar, so the last row always clears the fade
+   * above them. With a footer the screen keeps at least `footerClear` of room
+   * above the tab bar.
+   */
+  scrollTail: spacing.xxl + spacing.lg,
+  footerClear: 88,
 } as const;
 
 export const radii = {

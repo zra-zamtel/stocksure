@@ -46,6 +46,7 @@ import {
 import { useI18n } from '@/i18n';
 import { useNotifications } from '@/notifications/provider';
 import { formatKwacha } from '@/lib/format';
+import { useFlash } from '@/lib/use-flash';
 import { colors, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type Method = 'cash' | 'mobile_money' | 'split';
@@ -81,6 +82,8 @@ export default function NewSaleScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shortfalls, setShortfalls] = useState<StockShortfall[] | null>(null);
   const [stockNote, setStockNote] = useState<string | null>(null);
+  // A tap that added nothing (the item is out of stock) says why, then fades.
+  const [toast, setToast] = useFlash();
   const [submitting, setSubmitting] = useState(false);
   const [paid, setPaid] = useState<PaidRequest | null>(null);
   const [payOpen, setPayOpen] = useState(false);
@@ -186,6 +189,11 @@ export default function NewSaleScreen() {
   const setQuantity = (variantId: string, next: number) => {
     setShortfalls(null);
     const entry = index.get(variantId);
+    // Nothing on hand: nobody sells it until it is restocked in Products.
+    if (entry && entry.onHand <= 0 && next > (quantityByVariant[variantId] ?? 0)) {
+      setToast(t('sale.new.outOfStock'));
+      return;
+    }
     // Staff (and an owner who has staff) cannot sell past what is on hand, so
     // the basket stops there and says why. Someone who can approve an override
     // may go over; they are warned and asked to confirm at the end.
@@ -208,6 +216,10 @@ export default function NewSaleScreen() {
       const entry = index.get(match.variantId);
       if (!entry) {
         setScanMessage(t('sale.new.scanNotFound', { code }));
+        return;
+      }
+      if (entry.onHand <= 0) {
+        setToast(t('sale.new.outOfStock'));
         return;
       }
       setShortfalls(null);
@@ -419,9 +431,16 @@ export default function NewSaleScreen() {
     <Screen
       back
       title={t('nav.sell')}
+      toast={toast}
       footer={
         <Button
-          label={lines.length === 0 ? t('sale.new.addFirst') : `${t('sale.pay')} · ${formatKwacha(priced.total)}`}
+          // An empty basket points up at the products; "add a product" is only
+          // for a shop with none yet.
+          label={
+            lines.length > 0
+              ? `${t('sale.pay')} · ${formatKwacha(priced.total)}`
+              : t(products.length > 0 ? 'sale.new.tapFirst' : 'sale.new.addFirst')
+          }
           icon="payments"
           disabled={lines.length === 0}
           loading={submitting}

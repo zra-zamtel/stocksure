@@ -3,6 +3,7 @@ import {
   CLEAN_STATE,
   ONLINE_AFTER_FAILURES,
   cooldownMsAfter,
+  longestPinLength,
   evaluate,
   registerFailure,
   waitLabelParts,
@@ -68,5 +69,23 @@ describe('UT-PIN-GUARD wrong-PIN lockout', () => {
     expect(waitLabelParts(MINUTE)).toEqual({ unit: 'seconds', count: 60 });
     expect(waitLabelParts(5 * MINUTE)).toEqual({ unit: 'minutes', count: 5 });
     expect(waitLabelParts(14 * MINUTE + 10 * SECOND)).toEqual({ unit: 'minutes', count: 15 });
+  });
+});
+
+describe('longestPinLength', () => {
+  it('is unknown until someone has signed in or set a PIN', () => {
+    expect(longestPinLength({})).toBeNull();
+  });
+
+  it('checks a 4-digit PIN on the fourth digit', () => {
+    expect(longestPinLength({ owner: 4 })).toBe(4);
+  });
+
+  it('waits for the longest PIN on the phone, so a short prefix is never a wrong try', () => {
+    expect(longestPinLength({ owner: 4, staff: 6 })).toBe(6);
+  });
+
+  it('ignores junk values', () => {
+    expect(longestPinLength({ owner: Number.NaN, staff: 0 })).toBeNull();
   });
 });

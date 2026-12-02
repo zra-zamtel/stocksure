@@ -52,7 +52,7 @@ export function PickTile({
     <PressScale
       onPress={onAdd}
       accessibilityLabel={a11yLabel}
-      accessibilityHint={t('sale.pick.addHint')}
+      accessibilityHint={out ? t('sale.new.outOfStock') : t('sale.pick.addHint')}
       // The minus button is merged into the tile for TalkBack, so offer it as an action.
       accessibilityActions={
         inBasket
@@ -66,7 +66,7 @@ export function PickTile({
         if (event.nativeEvent.actionName === 'decrement') onRemove();
         if (event.nativeEvent.actionName === 'increment') onAdd();
       }}
-      style={[styles.tile, inBasket && styles.tileSelected, quantity >= max && styles.tileFull]}
+      style={[styles.tile, inBasket && styles.tileSelected, out ? styles.tileOut : quantity >= max && styles.tileFull]}
     >
       <View style={styles.top}>
         <ProductTile id={productId} name={productName} category={category} photoUri={photoUri} size={touch.big + spacing.lg} />
@@ -130,6 +130,8 @@ const styles = themed(() =>
     },
     // Dimmed, not disabled: the parent explains why a tap added nothing.
     tileFull: { opacity: 0.6 },
+    // Out of stock: clearly greyed; a tap explains instead of adding.
+    tileOut: { opacity: 0.45, backgroundColor: colors.surfaceAlt },
     top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
     badge: {
       minWidth: touch.minHeight - spacing.sm,

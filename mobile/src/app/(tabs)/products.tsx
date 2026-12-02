@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { RestockSheet } from '@/components/stock/restock-sheet';
 import { StockCard } from '@/components/stock/stock-card';
@@ -9,6 +9,7 @@ import {
   Choice,
   EmptyState,
   ErrorState,
+  FadeRow,
   IconButton,
   LoadingList,
   Screen,
@@ -80,6 +81,15 @@ export default function ProductsScreen() {
     out: products.filter((product) => states.get(product.id) === 'out').length,
     expiring: expiring.size,
   };
+  // The low-stock level is set per item; say the number when they all share one.
+  const lowLevels = [
+    ...new Set(
+      products
+        .filter((product) => states.get(product.id) === 'low')
+        .flatMap((product) => product.variants.filter((variant) => variant.state === 'low'))
+        .map((variant) => variant.lowStockLevel)
+    ),
+  ];
   const categories = [...new Set(products.map((product) => product.category?.trim()).filter((name): name is string => !!name))].sort(
     (a, b) => a.localeCompare(b)
   );
@@ -167,7 +177,7 @@ export default function ProductsScreen() {
           label={t('products.filter.low')}
           value={counts.low}
           icon="trending_down"
-          tone={counts.low > 0 ? 'warning' : 'neutral'}
+          tone={counts.low > 0 ? 'danger' : 'neutral'}
           selected={filter === 'low'}
           onPress={() => setFilter('low')}
         />
@@ -194,7 +204,7 @@ export default function ProductsScreen() {
       {managesProducts ? <Text style={styles.ask}>{t('stock.ask')}</Text> : null}
 
       {categories.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>
+        <FadeRow>
           <Choice fit label={t('products.category.all')} selected={category === null} onPress={() => setCategory(null)} />
           {categories.map((name) => (
             <Choice
@@ -205,7 +215,15 @@ export default function ProductsScreen() {
               onPress={() => setCategory((current) => (current === name ? null : name))}
             />
           ))}
-        </ScrollView>
+        </FadeRow>
+      ) : null}
+
+      {filter === 'low' ? (
+        <Text style={styles.note}>
+          {lowLevels.length === 1
+            ? t('products.lowNote.level', { count: lowLevels[0] })
+            : t('products.lowNote.each')}
+        </Text>
       ) : null}
 
       <SearchField
@@ -265,7 +283,7 @@ export default function ProductsScreen() {
 
 const styles = themed(() => StyleSheet.create({
   counts: { flexDirection: 'row', gap: spacing.sm },
-  categories: { flexDirection: 'row', gap: spacing.sm },
+  note: { fontSize: typeScale.label, color: colors.textMuted },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   ask: { fontFamily: fonts.display, fontSize: typeScale.heading, color: colors.text },
 }));

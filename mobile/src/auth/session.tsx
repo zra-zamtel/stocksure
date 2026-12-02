@@ -61,6 +61,7 @@ import {
   type PinResetRequestResult,
 } from '@/lib/api';
 import { hashPin, verifyPin } from '@/lib/pin';
+import { forgetPinLengths, rememberPinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
 
 export type SessionUser = {
@@ -437,6 +438,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       await storeDeviceToken(session.deviceToken, session.refresh);
       setDeviceToken(session.deviceToken);
+      rememberPinLength(owner.id, input.pin.length);
       pendingRegistration.current = null;
       clearPendingRegistration();
       // Older servers do not say; they always attempted the email.
@@ -501,6 +503,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       clearPinGuard();
+      rememberPinLength(matched.id, pin.length);
       setUser({ id: matched.id, name: matched.name, phone: matched.phone, role: matched.role });
       await refresh();
       return 'ok';
@@ -557,6 +560,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!expectedOwner && server.owner.id) await rememberShopOwnerId(db, server.owner.id);
       setStaffPinChange(null);
       clearPinGuard();
+      rememberPinLength(staff.id, finalPin.length);
       setUser({ id: staff.id, name: staff.name, phone: staff.phone, role: 'staff' });
       setStatus('ready');
       setError(null);
@@ -688,6 +692,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDeviceToken(pendingOwner.deviceToken);
       // Signing in online proves it is the owner, so the PIN opens again.
       clearPinGuard();
+      rememberPinLength(owner.id, input.pin.length);
 
       const state = await getOnboardingState(db);
       const restorePending = existingOwner === null && !state.hasShop;
@@ -747,6 +752,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await updateOwnerPinHash(db, owner.id, pinHash);
       // The reset code proved it is the owner, so the PIN opens again.
       clearPinGuard();
+      rememberPinLength(owner.id, input.pin.length);
 
       setOwnerPreview({ name: owner.name, phone: owner.phone, email: owner.email });
       setUser({ id: owner.id, name: owner.name, phone: owner.phone, role: 'owner' });
@@ -826,6 +832,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await wipeLocalShop(db);
       await forgetShopOutsideDatabase();
       clearPinGuard();
+      forgetPinLengths();
       pendingRegistration.current = null;
       setPendingOwner(null);
       setStaffPinChange(null);

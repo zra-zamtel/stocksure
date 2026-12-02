@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { BackupStatusButton } from '@/components/backup-status';
-import { BigTile, PressScale, ProductTile } from '@/components/big-ui';
+import { PressScale, ProductTile } from '@/components/big-ui';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
@@ -29,9 +29,10 @@ type Tile = { key: string; icon: AndroidSymbol; label: string; onPress: () => vo
 
 /**
  * Home answers one question: how is today going? The money sits on the one
- * dark card; under it, big picture tiles for what is not already in the bar
- * (Sell, Stock, Money and Tax are); then the single most urgent thing to do. Backup
- * and connect notices live behind the cloud in the header.
+ * dark card; under it the single most urgent thing to do, then what is
+ * waiting, then one slim strip of shortcuts for what is not already in the bar
+ * (Sell, Stock, Money and Tax are). Backup and connect notices live behind the
+ * cloud in the header.
  */
 export default function HomeScreen() {
   const { t } = useI18n();
@@ -81,12 +82,6 @@ export default function HomeScreen() {
       : null,
   ].filter((line): line is string => line !== null);
 
-  // Four across would be too narrow to read, so they make two rows of two. Real
-  // rows, with one unchanging style for every tile: the count goes from three
-  // to four once products load, and tiles that swapped styles then kept a zero
-  // width, which squeezed three of them into slivers.
-  const tileRows = tiles.length > 3 ? [tiles.slice(0, 2), tiles.slice(2)] : [tiles];
-
   // The one thing to act on now: something expired or expiring beats running low.
   const urgentExpiry = profile.modules.includes('expiry') ? expiring[0] : undefined;
   const urgentStock = alerts[0];
@@ -132,6 +127,12 @@ export default function HomeScreen() {
             <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
               {formatKwacha(totals.salesTotal)}
             </Text>
+            {totals.saleCount === 0 && can('sales.record') ? (
+              <View style={styles.heroStat}>
+                <Icon name="south" size={iconSize.md} color={colors.blueOnInk} />
+                <Text style={styles.heroPrompt}>{t('home.today.firstSale')}</Text>
+              </View>
+            ) : null}
             <View style={styles.heroFoot}>
               <View style={styles.heroStat}>
                 <Icon name="receipt_long" size={iconSize.md} color={colors.onInkMuted} />
@@ -159,35 +160,6 @@ export default function HomeScreen() {
       </PressScale>
 
       <NotificationPrompt />
-
-      {waitingLines.length > 0 ? (
-        <PressScale
-          // With only staff claims waiting, go straight to them.
-          onPress={() => router.push(openCount > 0 ? '/reconcile' : '/expense/review')}
-          accessibilityLabel={waitingLines.join('. ')}
-          style={[styles.card, styles.cardRow, styles.pressCard]}
-        >
-          <IconBadge name={openCount > 0 ? 'help' : 'pending_actions'} tone="warning" size={touch.big} />
-          <View style={styles.cardBody}>
-            {waitingLines.map((line) => (
-              <Text key={line} style={styles.waitingText}>
-                {line}
-              </Text>
-            ))}
-          </View>
-          <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
-        </PressScale>
-      ) : null}
-
-      <View style={styles.tileRows}>
-        {tileRows.map((row, index) => (
-          <View key={index} style={styles.tiles}>
-            {row.map((tile) => (
-              <BigTile key={tile.key} icon={tile.icon} label={tile.label} onPress={tile.onPress} />
-            ))}
-          </View>
-        ))}
-      </View>
 
       {alertsLoading || productsLoading ? (
         <Skeleton height={touch.big * 2} radius={radii.xl} />
@@ -249,7 +221,7 @@ export default function HomeScreen() {
               {urgentStock.quantity <= 0 ? (
                 <StatusLine icon="remove_shopping_cart" tone="danger" label={t('home.alerts.out')} />
               ) : (
-                <StatusLine icon="trending_down" tone="warning" label={t('home.alerts.left', { count: urgentStock.quantity })} />
+                <StatusLine icon="trending_down" tone="danger" label={t('home.alerts.left', { count: urgentStock.quantity })} />
               )}
             </View>
           </View>
@@ -274,6 +246,37 @@ export default function HomeScreen() {
           <Text style={[styles.cardText, styles.allGood]}>{t('home.alert.allGood')}</Text>
         </View>
       )}
+
+      {waitingLines.length > 0 ? (
+        <PressScale
+          // With only staff claims waiting, go straight to them.
+          onPress={() => router.push(openCount > 0 ? '/reconcile' : '/expense/review')}
+          accessibilityLabel={waitingLines.join('. ')}
+          style={[styles.card, styles.cardRow, styles.pressCard]}
+        >
+          <IconBadge name={openCount > 0 ? 'help' : 'pending_actions'} tone="warning" size={touch.big} />
+          <View style={styles.cardBody}>
+            {waitingLines.map((line) => (
+              <Text key={line} style={styles.waitingText}>
+                {line}
+              </Text>
+            ))}
+          </View>
+          <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
+        </PressScale>
+      ) : null}
+
+      {/* Shortcuts, one slim row: secondary to the numbers and the alert above. */}
+      <View style={styles.strip}>
+        {tiles.map((tile) => (
+          <PressScale key={tile.key} onPress={tile.onPress} accessibilityLabel={tile.label} style={styles.stripItem}>
+            <Icon name={tile.icon} size={iconSize.lg} color={colors.primaryInk} />
+            <Text style={styles.stripLabel} numberOfLines={2} adjustsFontSizeToFit>
+              {tile.label}
+            </Text>
+          </PressScale>
+        ))}
+      </View>
 
       <RestockSheet
         product={restocking?.product ?? null}
@@ -333,11 +336,12 @@ function MoreLink({ count, filter }: { count: number; filter: StockFilter }) {
 }
 
 const styles = themed(() => StyleSheet.create({
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // Wide apart, so a thumb aiming at the cloud never opens the profile menu.
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xl },
   hero: {
     backgroundColor: colors.ink,
     borderRadius: radii.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     gap: spacing.sm,
     // The edge keeps the card distinct from the page in dark mode; overflow
     // keeps the press ripple inside the rounded corners.
@@ -371,11 +375,26 @@ const styles = themed(() => StyleSheet.create({
   heroSkeletonSmall: { width: '35%', height: typeScale.body },
   pressCard: { overflow: 'hidden' },
   waitingText: { fontSize: typeScale.body, color: colors.text, fontWeight: '700' },
-  tileRows: { gap: spacing.sm },
-  tiles: { flexDirection: 'row', gap: spacing.sm },
+  heroPrompt: { flex: 1, fontSize: typeScale.body, color: colors.onInk, fontWeight: '600' },
+  strip: { flexDirection: 'row', gap: spacing.sm },
+  stripItem: {
+    flex: 1,
+    minHeight: touch.big + spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  stripLabel: { fontSize: typeScale.caption, fontWeight: '700', color: colors.text, textAlign: 'center' },
   card: {
-    gap: spacing.md,
-    padding: spacing.lg,
+    gap: spacing.sm,
+    padding: spacing.md,
     borderRadius: radii.xl,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
