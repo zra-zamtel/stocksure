@@ -1467,5 +1467,12 @@
   "handOver.unsaved.text": "Clearing this phone loses its {count} sales for good. Save the shop first to keep them.",
   "handOver.unsaved.textOne": "Clearing this phone loses its 1 sale for good. Save the shop first to keep it.",
   "handOver.unsaved.action": "Clear and lose sales",
-  "onboarding.items.error.stock": "Tap how many you have now."
+  "onboarding.items.error.stock": "Tap how many you have now.",
+  "saveShop.google.action": "Continue with Google",
+  "saveShop.google.or": "or use email",
+  "saveShop.google.error.taken": "That Google account already has a shop. Use another Google account, or email.",
+  "saveShop.google.error.failed": "Google sign-in did not work. Try again, or use email.",
+  "saveShop.google.error.server": "Google could not be checked just now. Try again, or use email.",
+  "saveShop.google.error.unavailable": "Google sign-in is not available on this phone. Use email.",
+  "saveShop.google.error.playServices": "Google Play services is missing or out of date. Update it, or use email."
 }

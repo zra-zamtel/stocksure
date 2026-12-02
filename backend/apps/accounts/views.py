@@ -19,12 +19,14 @@ from apps.shops.models import Membership, Shop
 from apps.sync.models import Shop as SyncShop
 
 from .emails import send_branded
+from .google import GoogleTokenError, GoogleUnavailable, verify_google_id_token
 from .models import EmailCode, PinResetCode, StaffProfile, User
 from .serializers import (
     DevicePinSerializer,
     EmailChangeSerializer,
     EmailCodeRequestSerializer,
     EmailCodeVerifySerializer,
+    GoogleSignInSerializer,
     LoginSerializer,
     MeSerializer,
     OwnerRegistrationSerializer,
@@ -235,6 +237,148 @@ def owner_shop(user: User, shop_id=None) -> Membership | None:
     return memberships.first()
 
 
+def create_mobile_owner(
+    *,
+    phone: str,
+    password: str | None,
+    name: str,
+    email: str,
+    client_id: str | None,
+    shop_name: str = "",
+    town: str = "",
+    mode: str = Shop.Mode.LITE,
+    email_verified: bool = False,
+) -> User:
+    """Create an owner with the shop rows every owner needs. Call inside a
+    transaction. ``password=None`` leaves the account without a usable
+    password (Google sign-in owners)."""
+    user = User.objects.create_user(
+        phone=phone,
+        password=password,
+        full_name=name,
+        email=email,
+        client_id=client_id,
+    )
+    if email_verified:
+        user.email_verified_at = timezone.now()
+        user.save(update_fields=["email_verified_at"])
+    # Every owner gets an owner Membership, which the domain API and staff
+    # registration both require. The mobile app creates its local shop during
+    # onboarding; if it did not send a name yet, the placeholder is replaced
+    # when the shop syncs.
+    shop = Shop.objects.create(
+        owner=user,
+        name=shop_name or f"{name}'s shop",
+        town=town,
+        mode=mode,
+    )
+    Membership.objects.create(user=user, shop=shop, role=Membership.Role.OWNER)
+    # The phone's real shop arrives through the sync endpoint and replaces
+    # this empty placeholder. It exists so staff and USSD have a shop before
+    # the first sync.
+    now = timezone.now()
+    SyncShop.objects.create(
+        id=f"shop_{uuid.uuid4().hex}",
+        owner=user,
+        name=shop.name,
+        type="other",
+        town=shop.town,
+        currency="ZMW",
+        language=user.language,
+        onboarding_completed=False,
+        created_at=now,
+        updated_at=now,
+    )
+    return user
+
+
+class GoogleSignInView(APIView):
+    """POST /api/v1/auth/google
+
+    "Save your shop" with Google. The phone sends a Google ID token plus the
+    owner it already holds (its id, name, phone and PIN hash). Google has
+    proved the address, so the account is created with the email verified and
+    no password, and the response carries a device key like registration.
+
+    Conflicts mirror registration: a phone number that already has an account
+    is ``phone_taken``; a Google address that already belongs to another
+    shop is ``google_taken``. Two shops are never merged.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "register"
+
+    def post(self, request):
+        serializer = GoogleSignInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            identity = verify_google_id_token(data["idToken"])
+        except GoogleUnavailable:
+            return error(
+                "google_unavailable",
+                "Google could not check the sign-in. Try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except GoogleTokenError as exc:
+            return error("google_invalid", str(exc), status.HTTP_400_BAD_REQUEST)
+
+        phone = data["phone"]
+        email = identity.email
+        client_id = data.get("id") or None
+
+        email_owner = User.objects.filter(email=email).first()
+        # A retry after a lost response: the same phone-made owner, the same
+        # Google address. Hand back the account it already created.
+        if email_owner and client_id and email_owner.client_id == client_id and email_owner.phone == phone:
+            return Response(auth_payload(email_owner), status=status.HTTP_200_OK)
+        if email_owner and email_owner.email_verified_at is not None:
+            return error(
+                "google_taken",
+                "That Google account already has a shop.",
+                status.HTTP_409_CONFLICT,
+            )
+
+        same_client = User.objects.filter(client_id=client_id).first() if client_id else None
+        if same_client:
+            return error(
+                "id_conflict",
+                "That account ID is already used by another account.",
+                status.HTTP_409_CONFLICT,
+            )
+        if User.objects.filter(phone=phone).exists():
+            return error(
+                "phone_taken",
+                "That phone number is already registered.",
+                status.HTTP_409_CONFLICT,
+            )
+
+        try:
+            with transaction.atomic():
+                if email_owner:
+                    # An unverified claim on this address is provisional; Google
+                    # has now proved who owns it.
+                    email_owner.email = ""
+                    email_owner.save(update_fields=["email"])
+                user = create_mobile_owner(
+                    phone=phone,
+                    password=None,
+                    name=data["name"],
+                    email=email,
+                    client_id=client_id,
+                    email_verified=True,
+                )
+        except IntegrityError:
+            return error(
+                "phone_taken",
+                "That phone number or email is already registered.",
+                status.HTTP_409_CONFLICT,
+            )
+        return Response(auth_payload(user), status=status.HTTP_201_CREATED)
+
+
 class RegisterOwnerView(APIView):
     """POST /api/auth/register
 
@@ -324,41 +468,15 @@ class RegisterOwnerView(APIView):
                     # removes the old row's email.
                     email_owner.email = ""
                     email_owner.save(update_fields=["email"])
-                user = User.objects.create_user(
+                user = create_mobile_owner(
                     phone=phone,
                     password=data["password"],
-                    full_name=data["name"],
+                    name=data["name"],
                     email=email,
                     client_id=client_id,
-                )
-                # Every owner gets an owner Membership, which the domain API
-                # and staff registration both require. The mobile app creates
-                # its local shop during onboarding; if it did not send a name
-                # yet, the placeholder is replaced when the shop syncs.
-                shop = Shop.objects.create(
-                    owner=user,
-                    name=data.get("shop_name") or f"{data['name']}'s shop",
+                    shop_name=data.get("shop_name") or "",
                     town=data.get("town", ""),
                     mode=data.get("mode", Shop.Mode.LITE),
-                )
-                Membership.objects.create(
-                    user=user, shop=shop, role=Membership.Role.OWNER
-                )
-                # The phone's real shop arrives through the sync endpoint and
-                # replaces this empty placeholder. It exists so staff and USSD
-                # have a shop before the first sync.
-                now = timezone.now()
-                SyncShop.objects.create(
-                    id=f"shop_{uuid.uuid4().hex}",
-                    owner=user,
-                    name=shop.name,
-                    type="other",
-                    town=shop.town,
-                    currency="ZMW",
-                    language=user.language,
-                    onboarding_completed=False,
-                    created_at=now,
-                    updated_at=now,
                 )
         except IntegrityError:
             return error(

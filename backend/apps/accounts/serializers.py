@@ -101,6 +101,28 @@ class OwnerRegistrationSerializer(serializers.Serializer):
         return validate_pin_hash_value(value) if value else ""
 
 
+class GoogleSignInSerializer(serializers.Serializer):
+    """"Save your shop" with Google: the owner already on the phone."""
+
+    idToken = serializers.CharField(max_length=4096)
+    id = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    name = serializers.CharField(max_length=150)
+    phone = serializers.CharField(max_length=32)
+    pinHash = serializers.CharField(max_length=255, required=False, allow_blank=True, write_only=True)
+
+    def validate_name(self, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Enter the owner's name.")
+        return name
+
+    def validate_phone(self, value: str) -> str:
+        return validate_phone_value(value)
+
+    def validate_pinHash(self, value: str) -> str:
+        return validate_pin_hash_value(value) if value else ""
+
+
 class LoginSerializer(serializers.Serializer):
     """Email + password for the app, or phone + password for the domain API."""
 

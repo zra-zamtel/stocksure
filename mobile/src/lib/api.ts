@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 const REGISTER_PATH = '/api/v1/auth/register';
+const GOOGLE_PATH = '/api/v1/auth/google';
 const LOGIN_PATH = '/api/v1/auth/login';
 const EMAIL_CODE_REQUEST_PATH = '/api/v1/auth/email-code/request';
 const EMAIL_CODE_VERIFY_PATH = '/api/v1/auth/email-code/verify';
@@ -67,6 +68,12 @@ export type ApiErrorCode =
   | 'expired-code'
   | 'too-many-attempts'
   | 'validation'
+  /** The Google account already belongs to another shop. */
+  | 'google-taken'
+  /** Google did not accept the sign-in, or it was meant for another app. */
+  | 'google-invalid'
+  /** Google could not be reached, or sign-in with Google is off on the server. */
+  | 'google-unavailable'
   | 'server';
 
 export class ApiError extends Error {
@@ -193,6 +200,43 @@ export async function registerOwnerOnServer(
     'server',
     payload?.detail ?? 'The account service could not register this owner.'
   );
+}
+
+/**
+ * "Save your shop" with Google: the owner already on the phone, proved by a
+ * Google ID token. The account is created with the email already confirmed.
+ */
+export async function signInWithGoogleOnServer(input: {
+  idToken: string;
+  id: string;
+  name: string;
+  phone: string;
+  pinHash: string;
+}): Promise<OwnerSession> {
+  const response = await postJson(GOOGLE_PATH, input);
+  if (response.ok) return (await response.json()) as OwnerSession;
+
+  const payload = await readErrorPayload(response);
+  const detail = payload?.detail;
+  if (response.status === 409 && payload?.code === 'phone_taken') {
+    throw new ApiError('duplicate-phone', detail ?? 'That phone number is already registered.');
+  }
+  if (response.status === 409 && payload?.code === 'google_taken') {
+    throw new ApiError('google-taken', detail ?? 'That Google account already has a shop.');
+  }
+  if (response.status === 409) {
+    throw new ApiError('account-conflict', detail ?? 'This account already exists. Sign in instead.');
+  }
+  if (response.status === 400 && payload?.code === 'google_invalid') {
+    throw new ApiError('google-invalid', detail ?? 'Google did not accept this sign-in.');
+  }
+  if (response.status === 400) {
+    throw new ApiError('validation', detail ?? 'Check the account details and try again.');
+  }
+  if (response.status === 503) {
+    throw new ApiError('google-unavailable', detail ?? 'Google could not check the sign-in.');
+  }
+  throw new ApiError('server', detail ?? 'The account service could not save this shop.');
 }
 
 /** Email + password sign-in on a new phone or after a forgotten PIN. */

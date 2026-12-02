@@ -1450,5 +1450,12 @@
   "handOver.unsaved.text": "Kufufuta foni iyi kutaya malonda ake {count} kosatha. Sungani shopu choyamba kuti muwasunge.",
   "handOver.unsaved.textOne": "Kufufuta foni iyi kutaya malonda ake amodzi kosatha. Sungani shopu choyamba kuti muwasunge.",
   "handOver.unsaved.action": "Fufutani, tayani malonda",
-  "onboarding.items.error.stock": "Dinani kuchuluka komwe muli nako pano."
+  "onboarding.items.error.stock": "Dinani kuchuluka komwe muli nako pano.",
+  "saveShop.google.action": "Pitirizani ndi Google",
+  "saveShop.google.or": "kapena gwiritsani ntchito imelo",
+  "saveShop.google.error.taken": "Akaunti ya Google imeneyo ili kale ndi shopu. Gwiritsani ntchito akaunti ina ya Google, kapena imelo.",
+  "saveShop.google.error.failed": "Kulowa ndi Google sikunatheke. Yesaninso, kapena gwiritsani ntchito imelo.",
+  "saveShop.google.error.server": "Google sinathe kufufuza pakali pano. Yesaninso, kapena gwiritsani ntchito imelo.",
+  "saveShop.google.error.unavailable": "Kulowa ndi Google sikupezeka pa foni iyi. Gwiritsani ntchito imelo.",
+  "saveShop.google.error.playServices": "Google Play services palibe kapena ndi yakale. Isinthireni, kapena gwiritsani ntchito imelo."
 }

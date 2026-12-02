@@ -180,6 +180,11 @@ if MEDIA_BUCKET:
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# --- Google sign-in ------------------------------------------------------
+# OAuth client IDs whose Google ID tokens the app may send (the Web client ID
+# the app passes as webClientId). Comma-separated. Empty turns Google off.
+GOOGLE_CLIENT_IDS = env_list("GOOGLE_CLIENT_IDS")
+
 # --- CORS -------------------------------------------------------------------
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")

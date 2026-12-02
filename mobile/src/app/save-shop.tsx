@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useRef, useState, type ComponentRef } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
@@ -11,7 +11,18 @@ import { formatPhone, isValidEmail, isValidPassword, isValidPhone } from '@/core
 import { countSales } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
-import { spacing } from '@/theme/tokens';
+import { GoogleSignInFailure, type GoogleSignInProblem } from '@/lib/google-signin';
+import { colors, spacing, themed, typeScale } from '@/theme/tokens';
+
+// Google sign-in runs on Android builds only (not Expo Go or the browser).
+const GOOGLE_AVAILABLE = Platform.OS === 'android';
+
+const GOOGLE_PROBLEM_KEYS: Record<GoogleSignInProblem, string> = {
+  unavailable: 'saveShop.google.error.unavailable',
+  'no-play-services': 'saveShop.google.error.playServices',
+  misconfigured: 'saveShop.google.error.failed',
+  failed: 'saveShop.google.error.failed',
+};
 
 type FieldName = 'email' | 'password' | 'phone';
 
@@ -23,6 +34,9 @@ const API_ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
   offline: 'saveShop.error.offline',
   'duplicate-email': 'onboarding.account.error.duplicateEmail',
   'account-conflict': 'onboarding.account.error.accountConflict',
+  'google-taken': 'saveShop.google.error.taken',
+  'google-invalid': 'saveShop.google.error.failed',
+  'google-unavailable': 'saveShop.google.error.server',
   validation: 'onboarding.account.error.validation',
   server: 'onboarding.account.error.server',
 };
@@ -36,7 +50,7 @@ export default function SaveShopScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const db = useSQLiteContext();
-  const { saveShopOnline, changeUnsavedPhone, discardUnsavedShop, ownerPreview } = useAuth();
+  const { saveShopOnline, saveShopWithGoogle, changeUnsavedPhone, discardUnsavedShop, ownerPreview } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,27 +86,57 @@ export default function SaveShopScreen() {
       // The gate shows the emailed-code screen next.
       router.replace('/');
     } catch (cause) {
-      if (cause instanceof ApiError && cause.code === 'duplicate-phone') {
-        if (phoneTaken === null) {
-          setPhoneTaken(ownerPreview?.phone ?? '');
-        } else {
-          // The other number has a shop too.
-          setErrors({ phone: t('saveShop.taken.alsoTaken') });
-          phoneRef.current?.focus();
-        }
-      } else if (cause instanceof ApiError) {
-        const message = t(API_ERROR_KEYS[cause.code] ?? 'onboarding.account.error.server');
-        const field = API_ERROR_FIELDS[cause.code];
-        if (field) setErrors({ [field]: message });
-        else setError(message);
-      } else {
-        setError(cause instanceof Error ? cause.message : t('onboarding.account.error.generic'));
-      }
+      explain(cause);
       setSaving(false);
     }
   }
 
   const reveal = { show: t('common.showTyped'), hide: t('common.hideTyped') };
+
+  /** Shared by both ways of saving: a taken number, or any other refusal. */
+  function explain(cause: unknown) {
+    if (cause instanceof GoogleSignInFailure) {
+      setError(t(GOOGLE_PROBLEM_KEYS[cause.problem]));
+    } else if (cause instanceof ApiError && cause.code === 'duplicate-phone') {
+      if (phoneTaken === null) {
+        setPhoneTaken(ownerPreview?.phone ?? '');
+      } else {
+        // The other number has a shop too.
+        setErrors({ phone: t('saveShop.taken.alsoTaken') });
+        phoneRef.current?.focus();
+      }
+    } else if (cause instanceof ApiError) {
+      const message = t(API_ERROR_KEYS[cause.code] ?? 'onboarding.account.error.server');
+      const field = API_ERROR_FIELDS[cause.code];
+      if (field) setErrors({ [field]: message });
+      else setError(message);
+    } else {
+      setError(cause instanceof Error ? cause.message : t('onboarding.account.error.generic'));
+    }
+  }
+
+  async function saveWithGoogle() {
+    if (saving) return;
+    setError(null);
+    if (phoneTaken !== null && !isValidPhone(newPhone)) {
+      setErrors({ phone: t('onboarding.account.error.phoneInvalid') });
+      phoneRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      if (phoneTaken !== null) await changeUnsavedPhone(newPhone);
+      if ((await saveShopWithGoogle()) === 'cancelled') {
+        setSaving(false);
+        return;
+      }
+      // Google proved the address, so there is no code to type: back to Home.
+      router.replace('/');
+    } catch (cause) {
+      explain(cause);
+      setSaving(false);
+    }
+  }
 
   async function askOpenOtherShop() {
     const sales = await countSales(db).catch(() => 0);
@@ -152,6 +196,22 @@ export default function SaveShopScreen() {
             required
           />
         ) : null}
+        {GOOGLE_AVAILABLE ? (
+          <>
+            <Button
+              label={t('saveShop.google.action')}
+              icon="account_circle"
+              variant="secondary"
+              disabled={saving}
+              onPress={() => void saveWithGoogle()}
+            />
+            <View style={styles.or} accessibilityRole="text">
+              <View style={styles.rule} />
+              <Text style={styles.orText}>{t('saveShop.google.or')}</Text>
+              <View style={styles.rule} />
+            </View>
+          </>
+        ) : null}
         <Field
           label={t('onboarding.account.email')}
           value={email}
@@ -208,7 +268,12 @@ export default function SaveShopScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  fields: { gap: spacing.md },
-  links: { alignItems: 'center' },
-});
+const styles = themed(() =>
+  StyleSheet.create({
+    fields: { gap: spacing.md },
+    links: { alignItems: 'center' },
+    or: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    orText: { fontSize: typeScale.label, color: colors.textMuted },
+  })
+);

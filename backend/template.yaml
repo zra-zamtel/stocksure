@@ -124,6 +124,8 @@ Globals:
         EXPOSE_EMAIL_TOKEN: "0"
         EXPOSE_RESET_CODE: "0"
         PAYMENT_MATCH_WINDOW_MINUTES: "30"
+        # "Save your shop" with Google: the StockSure Web client ID (not secret).
+        GOOGLE_CLIENT_IDS: "710665168517-gs513tk7g35370l41pk9giu3ct27gcfa.apps.googleusercontent.com"
 
 Resources:
   HttpApi:

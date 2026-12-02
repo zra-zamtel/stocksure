@@ -45,6 +45,7 @@ import {
   upsertOwnerFromServer,
   upsertStaffFromServer,
   type OnboardingState,
+  type OwnerRecord,
 } from '@/db/repos';
 import {
   ApiError,
@@ -58,6 +59,7 @@ import {
   requestPasswordResetOnServer,
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
+  signInWithGoogleOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
   type EmailChangeResult,
@@ -65,6 +67,7 @@ import {
   type OwnerSession,
   type PinResetRequestResult,
 } from '@/lib/api';
+import { pickGoogleAccount } from '@/lib/google-signin';
 import { hashPin, verifyPin } from '@/lib/pin';
 import { forgetPinLengths, rememberPinLength, renamePinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
@@ -164,6 +167,8 @@ type AuthValue = {
    * code confirms the address afterwards.
    */
   saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
+  /** "Save your shop" with Google. 'cancelled' when the owner closed the account picker. */
+  saveShopWithGoogle: () => Promise<'saved' | 'cancelled'>;
   /** Before the shop is saved: gives the owner another phone number. */
   changeUnsavedPhone: (phone: string) => Promise<void>;
   /**
@@ -426,6 +431,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [db, refresh]
   );
 
+  /**
+   * The phone's owner now has an online account. The server numbers its
+   * owners itself, so take its id everywhere before the first upload: then
+   * reconnecting, staff sign-in and email sign-in on this phone all recognise
+   * the same owner. Returns the email the account uses.
+   */
+  const adoptOnlineAccount = useCallback(
+    async (owner: OwnerRecord, session: OwnerSession, email: string) => {
+      const serverId = String(session.owner.id);
+      await rekeyOwner(db, owner.id, serverId);
+      const saved = session.owner.email ?? email;
+      await upsertOwnerFromServer(db, {
+        id: serverId,
+        name: owner.name,
+        phone: owner.phone,
+        email: saved,
+        pinHash: owner.pinHash,
+      });
+      renamePinLength(owner.id, serverId);
+      await storeDeviceToken(session.deviceToken, session.refresh);
+      setDeviceToken(session.deviceToken);
+      setUser((current) => (current && current.id === owner.id ? { ...current, id: serverId } : current));
+      setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
+      return saved;
+    },
+    [db]
+  );
+
   const saveShopOnline = useCallback(
     async (input: { email: string; password: string }) => {
       const owner = await getOwner(db);
@@ -442,31 +475,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password: input.password,
         pinHash: owner.pinHash,
       });
-
-      // The server numbers its owners itself. Take its id everywhere before
-      // the first upload, so reconnecting, staff sign-in and email sign-in on
-      // this phone all recognise the same owner.
-      const serverId = String(session.owner.id);
-      await rekeyOwner(db, owner.id, serverId);
-      await upsertOwnerFromServer(db, {
-        id: serverId,
-        name: owner.name,
-        phone: owner.phone,
-        email: session.owner.email ?? email,
-        pinHash: owner.pinHash,
-      });
-      renamePinLength(owner.id, serverId);
-      await storeDeviceToken(session.deviceToken, session.refresh);
-      setDeviceToken(session.deviceToken);
-      setUser((current) => (current && current.id === owner.id ? { ...current, id: serverId } : current));
-      const saved = session.owner.email ?? email;
+      const saved = await adoptOnlineAccount(owner, session, email);
       // Older servers do not say; they always attempted the email.
       markEmailPending(saved, session.verificationSent !== false);
       setEmailPending({ email: saved, sent: session.verificationSent !== false });
-      setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
     },
-    [db]
+    [adoptOnlineAccount, db]
   );
+
+  const saveShopWithGoogle = useCallback(async (): Promise<'saved' | 'cancelled'> => {
+    const owner = await getOwner(db);
+    if (!owner) throw new Error('No owner account is stored on this phone');
+    const idToken = await pickGoogleAccount();
+    if (!idToken) return 'cancelled';
+    const session = await signInWithGoogleOnServer({
+      idToken,
+      id: owner.id,
+      name: owner.name,
+      phone: owner.phone,
+      pinHash: owner.pinHash,
+    });
+    // Google has already proved the address: no emailed code to type.
+    await adoptOnlineAccount(owner, session, session.owner.email ?? '');
+    return 'saved';
+  }, [adoptOnlineAccount, db]);
 
   const changeUnsavedPhone = useCallback(
     async (input: string) => {
@@ -920,6 +952,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       can: (permission) => roleCan(user?.role, permission, { hasStaff }),
       createShopOnPhone,
       saveShopOnline,
+      saveShopWithGoogle,
       changeUnsavedPhone,
       discardUnsavedShop,
       signIn,
@@ -966,6 +999,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh,
     createShopOnPhone,
     saveShopOnline,
+    saveShopWithGoogle,
     changeUnsavedPhone,
     discardUnsavedShop,
     requestOwnerEmailCode,
