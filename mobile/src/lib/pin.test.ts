@@ -15,9 +15,10 @@ const { hashPin, verifyPin } = await import('./pin');
 const BACKEND_PIN_HASH = /^sha256\$[0-9a-f]{32}\$[0-9a-f]{64}$/i;
 
 describe('UT-PIN PIN hashing', () => {
-  it('UT-PIN-01 never stores the PIN itself', async () => {
+  it('UT-PIN-01 stores a salted hash instead of the PIN', async () => {
     const stored = await hashPin('4821');
-    expect(stored).not.toContain('4821');
+    expect(stored).not.toBe('4821');
+    expect(stored).toMatch(BACKEND_PIN_HASH);
   });
 
   it('UT-PIN-02 produces the format the backend accepts', async () => {

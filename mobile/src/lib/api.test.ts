@@ -13,9 +13,11 @@ vi.mock('expo-crypto', () => ({
 
 const {
   API_BASE_URL,
+  ApiError: ApiErrorClass,
   askTaxMateOnServer,
   confirmPinResetOnServer,
   confirmStaffSignInOnServer,
+  getUssdPinsOnServer,
   loginOwnerOnServer,
   paymentRequestStatusOnServer,
   requestToPayOnServer,
@@ -29,6 +31,7 @@ const {
   setOwnerDevicePinOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
+  withDeviceTokenRetry,
 } = await import('./api');
 
 const request = {
@@ -125,6 +128,16 @@ describe('UT-API owner registration client', () => {
   });
 });
 
+describe('API timeout errors', () => {
+  it('classifies an aborted GET request as a timeout', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new DOMException('The request was aborted.', 'AbortError');
+    }));
+
+    await expect(getUssdPinsOnServer('device-token')).rejects.toMatchObject({ code: 'timeout' });
+  });
+});
+
 describe('TaxMate API client', () => {
   beforeEach(() => vi.unstubAllGlobals());
   afterEach(() => vi.unstubAllGlobals());
@@ -151,6 +164,38 @@ describe('TaxMate API client', () => {
     expect(url).toBe('http://192.168.1.20:8000/api/taxmate/ask/');
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer owner-token');
     expect(JSON.parse(init.body as string).history).toEqual(history.slice(-8));
+  });
+});
+
+describe('authenticated request token renewal', () => {
+  it('renews once after an unauthorized response and retries with the new token', async () => {
+    const renew = vi.fn(async () => 'new-token');
+    const request = vi.fn()
+      .mockRejectedValueOnce(new ApiErrorClass('unauthorized', 'expired'))
+      .mockResolvedValueOnce('ok');
+
+    await expect(withDeviceTokenRetry('old-token', renew, request)).resolves.toBe('ok');
+    expect(renew).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenNthCalledWith(1, 'old-token');
+    expect(request).toHaveBeenNthCalledWith(2, 'new-token');
+  });
+
+  it('gets an initial token from refresh storage when the access token is missing', async () => {
+    const renew = vi.fn(async () => 'new-token');
+    const request = vi.fn(async (token: string) => token);
+
+    await expect(withDeviceTokenRetry(null, renew, request)).resolves.toBe('new-token');
+    expect(renew).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith('new-token');
+  });
+
+  it('does not retry an unrelated API error', async () => {
+    const renew = vi.fn(async () => 'new-token');
+    const request = vi.fn(async () => { throw new ApiErrorClass('forbidden', 'owner only'); });
+
+    await expect(withDeviceTokenRetry('token', renew, request)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(renew).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledOnce();
   });
 });
 

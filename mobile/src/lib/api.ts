@@ -87,6 +87,25 @@ export class ApiError extends Error {
   }
 }
 
+/** Run an authenticated request, renewing an expired access token once. */
+export async function withDeviceTokenRetry<T>(
+  deviceToken: string | null,
+  renewDeviceToken: () => Promise<string | null>,
+  request: (token: string) => Promise<T>
+): Promise<T> {
+  const activeToken = deviceToken ?? await renewDeviceToken();
+  if (!activeToken) throw new ApiError('unauthorized', 'Your sign-in session has expired.');
+
+  try {
+    return await request(activeToken);
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
+    const renewedToken = await renewDeviceToken();
+    if (!renewedToken) throw cause;
+    return request(renewedToken);
+  }
+}
+
 export type TaxMateMessage = { role: 'user' | 'assistant'; content: string };
 export type TaxMateReply = {
   answered: boolean;
@@ -131,7 +150,16 @@ export async function askTaxMateOnServer(input: {
 
 function configuredBaseUrl(): string | null {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return configured ? configured.replace(/\/+$/, '') : null;
+  if (!configured) return null;
+
+  const normalized = configured.replace(/\/+$/, '');
+  const localHost = /^http:\/\/(localhost|127\.0\.0\.1)(?::(\d+))?$/i.exec(normalized);
+  if (Platform.OS !== 'web' && localHost) {
+    const expoHost = Constants.expoConfig?.hostUri?.split(':')[0];
+    const host = expoHost ?? (Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1');
+    return `http://${host}:${localHost[2] ?? '8000'}`;
+  }
+  return normalized;
 }
 
 /**
@@ -155,50 +183,47 @@ function developmentBaseUrl(): string {
 
 export const API_BASE_URL = configuredBaseUrl() ?? developmentBaseUrl();
 
+async function requestJson(path: string, init: RequestInit, timeoutMs = TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, { ...init, signal: controller.signal });
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') {
+      throw new ApiError('timeout', 'The service took too long to respond');
+    }
+    throw new ApiError('offline', 'Could not reach the service');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postJson(
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
   timeoutMs = TIMEOUT_MS
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    return await fetch(`${API_BASE_URL}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } catch (cause) {
-    if (cause instanceof Error && cause.name === 'AbortError') {
-      throw new ApiError('timeout', 'The service took too long to respond');
-    }
-    throw new ApiError('offline', 'Could not reach the account service');
-  } finally {
-    clearTimeout(timer);
-  }
+  return requestJson(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  }, timeoutMs);
 }
 
 async function getJson(
   path: string,
   headers: Record<string, string> = {}
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  return requestJson(path, { method: 'GET', headers });
+}
 
-  try {
-    return await fetch(`${API_BASE_URL}${path}`, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError('offline', 'Could not reach the sync service');
-  } finally {
-    clearTimeout(timer);
-  }
+async function deleteJson(
+  path: string,
+  headers: Record<string, string> = {}
+): Promise<Response> {
+  return requestJson(path, { method: 'DELETE', headers });
 }
 
 type ErrorPayload = { code?: string; detail?: string; verificationSent?: boolean; demoCode?: string };
@@ -922,20 +947,10 @@ export async function removeUssdPinOnServer(input: {
   deviceToken: string;
   userId: string;
 }): Promise<UssdPinStatus> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}/api/v1/ussd/pin?userId=${encodeURIComponent(input.userId)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${input.deviceToken}` },
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError('offline', 'Could not reach the account service');
-  } finally {
-    clearTimeout(timer);
-  }
+  const response = await deleteJson(
+    `/api/v1/ussd/pin?userId=${encodeURIComponent(input.userId)}`,
+    { Authorization: `Bearer ${input.deviceToken}` }
+  );
   return readUssdPin<UssdPinStatus>(response);
 }
 

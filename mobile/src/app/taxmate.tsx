@@ -4,7 +4,7 @@ import { useAuth } from '@/auth/session';
 import { ConnectNotice } from '@/components/connect-device';
 import { NavigationMenu } from '@/components/navigation-menu';
 import { Card, Icon, Screen } from '@/components/ui';
-import { ApiError, askTaxMateOnServer, type TaxMateMessage, type TaxMateReply } from '@/lib/api';
+import { askTaxMateOnServer, withDeviceTokenRetry, type TaxMateMessage, type TaxMateReply } from '@/lib/api';
 import { taxMatePreviewReply } from '@/lib/taxmate-preview';
 import { useI18n } from '@/i18n';
 import { formatKwacha } from '@/lib/format';
@@ -72,21 +72,11 @@ export default function TaxMateScreen() {
         return;
       }
 
-      const activeToken = deviceToken ?? await renewDeviceToken();
-      if (!activeToken) {
-        throw new Error('Your sign-in session expired. Reconnect to use TaxMate.');
-      }
-      let reply: TaxMateReply;
-      try {
-        reply = await askTaxMateOnServer({ question: prompt, language, history, deviceToken: activeToken });
-      } catch (error) {
-        if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
-        const renewedToken = await renewDeviceToken();
-        if (!renewedToken) {
-          throw new Error('Your sign-in session expired. Reconnect to use TaxMate.');
-        }
-        reply = await askTaxMateOnServer({ question: prompt, language, history, deviceToken: renewedToken });
-      }
+      const reply: TaxMateReply = await withDeviceTokenRetry(
+        deviceToken,
+        renewDeviceToken,
+        (token) => askTaxMateOnServer({ question: prompt, language, history, deviceToken: token })
+      );
       setInfo({
         disclaimer: reply.disclaimer,
         official_channel: reply.official_channel,

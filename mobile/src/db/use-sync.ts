@@ -3,7 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '@/auth/session';
-import { ApiError } from '@/lib/api';
+import { ApiError, withDeviceTokenRetry } from '@/lib/api';
 import { syncNow, syncStatus, type SyncRunResult, type SyncStatus } from './sync';
 
 /**
@@ -54,17 +54,10 @@ function classify(cause: unknown): SyncProblem {
  */
 async function syncRenewing(
   db: SQLiteDatabase,
-  token: string,
+  token: string | null,
   renew: () => Promise<string | null>
 ): Promise<SyncRunResult> {
-  try {
-    return await syncNow(db, token);
-  } catch (cause) {
-    if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
-    const renewed = await renew();
-    if (!renewed) throw cause;
-    return syncNow(db, renewed);
-  }
+  return withDeviceTokenRetry(token, renew, (activeToken) => syncNow(db, activeToken));
 }
 
 /** Status and a manual trigger for the Settings screen. */
@@ -90,10 +83,6 @@ export function useSync() {
   );
 
   const run = useCallback(async () => {
-    if (!deviceToken) {
-      setProblem('expired');
-      return;
-    }
     setBusy(true);
     try {
       await syncRenewing(db, deviceToken, renewDeviceToken);
