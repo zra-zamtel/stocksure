@@ -4,9 +4,8 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
-import { BackupStatusButton, useBackupState } from '@/components/backup-status';
+import { BackupStatusButton } from '@/components/backup-status';
 import { BigTile, PressScale, ProductTile } from '@/components/big-ui';
-import { SyncProblemBanner } from '@/components/connect-device';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
@@ -45,7 +44,6 @@ export default function HomeScreen() {
   const [restocking, setRestocking] = useState<{ product: ProductWithStock; variantId: string } | null>(null);
   const { data: shopRecord } = useShop();
   const { data: expiring } = useExpiring();
-  const { expired: backupExpired } = useBackupState();
   const profile = profileForShop(shopRecord);
   const today = todayLocal();
   const seesProfit = can('money.insights');
@@ -159,9 +157,6 @@ export default function HomeScreen() {
           </>
         )}
       </PressScale>
-
-      {/* Losing changes is the one backup problem too important to keep behind the cloud. */}
-      {backupExpired ? <SyncProblemBanner /> : null}
 
       <NotificationPrompt />
 
