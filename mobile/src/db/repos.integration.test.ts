@@ -282,10 +282,14 @@ describe('IT-ONB onboarding and account', () => {
     expect((await getShop(db))?.profileId).toBe('general');
   });
 
-  it('IT-ONB-02 trims and requires the shop name and town', async () => {
+  it('IT-ONB-02 requires the shop name; the town is optional', async () => {
     await expect(saveShopDetails(db, { name: '  ', profileId: 'general', town: 'Lusaka', language: 'en', usesBarcodes: false })).rejects.toThrow('Shop name');
-    await expect(saveShopDetails(db, { name: 'A', profileId: 'general', town: ' ', language: 'en', usesBarcodes: false })).rejects.toThrow('Town');
     expect(await count(db, 'shop')).toBe(0);
+    await saveShopDetails(db, { name: ' A ', profileId: 'general', town: ' ', language: 'en', usesBarcodes: false });
+    const shop = await db.getFirstAsync<{ name: string; town: string; providers: string }>(
+      'SELECT name, town, providers_json AS providers FROM shop'
+    );
+    expect(shop).toEqual({ name: 'A', town: '', providers: '["MTN","Airtel","Zamtel"]' });
   });
 
   it('IT-ONB-03 needs the shop before money settings', async () => {

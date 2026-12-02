@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
@@ -9,6 +9,7 @@ import { PressScale, ProductTile } from '@/components/big-ui';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
+import { SaveShopCard, useSaveShopCard } from '@/components/save-shop-card';
 import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
 import { profileForShop, todayLocal } from '@/core';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
+import { takeOpenSellOnce } from '@/lib/first-sale';
 import { formatDay, formatKwacha } from '@/lib/format';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
@@ -53,6 +55,12 @@ export default function HomeScreen() {
   const claimCount = claims?.length ?? 0;
   const { data: openCount } = useOpenItemCount(can('reconcile.resolve'));
   const managesProducts = can('products.manage');
+  const saveCard = useSaveShopCard();
+
+  // Right after setup, go straight to the first sale.
+  useEffect(() => {
+    if (takeOpenSellOnce()) router.push('/sale/new');
+  }, [router]);
 
   const hour = new Date().getHours();
   const greeting = t(
@@ -161,7 +169,10 @@ export default function HomeScreen() {
 
       <NotificationPrompt />
 
-      {alertsLoading || productsLoading ? (
+      {/* One thing to act on: saving the shop comes first while it is not saved. */}
+      {saveCard.visible ? (
+        <SaveShopCard onHide={saveCard.hide} />
+      ) : alertsLoading || productsLoading ? (
         <Skeleton height={touch.big * 2} radius={radii.xl} />
       ) : products.length === 0 ? (
         <View style={styles.card}>

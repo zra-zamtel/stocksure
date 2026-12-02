@@ -215,7 +215,7 @@ export default function NewProductScreen() {
       if (onboarding) {
         // Return to the setup screen that opened this form, dismissing any
         // intermediate scan/form screens and refreshing its product count.
-        router.dismissTo('/onboarding/first-products');
+        router.dismissTo('/onboarding/starter-items');
       } else {
         router.replace(`/product/${created.productId}`);
       }

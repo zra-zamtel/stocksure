@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -70,6 +70,22 @@ export default function NewSaleScreen() {
   const { data: shop } = useShop();
   const seesMoney = can('money.insights');
   const canApproveOverride = can('stock.override');
+
+  // The shop's very first sale gets a hint and, once made, the "Your shop is open" screen.
+  const [firstSale, setFirstSale] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM sale')
+      .then((row) => {
+        if (!cancelled) setFirstSale((row?.n ?? 0) === 0);
+      })
+      .catch(() => {
+        // Without the count the sale works as usual, just without the hint.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db]);
 
   const [quantityByVariant, setQuantityByVariant] = useState<Record<string, number>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -379,6 +395,11 @@ export default function NewSaleScreen() {
       // After any reconcile above, so the alert and reminders see the saved sale.
       afterSale();
       setSheetOpen(false);
+      if (firstSale) {
+        setFirstSale(false);
+        router.replace({ pathname: '/first-sale', params: { total: String(priced.total) } });
+        return;
+      }
       setDone({ saleId: result.saleId, total: priced.total, method: via.method });
       setQuantityByVariant({});
       setPaid(null);
@@ -448,7 +469,11 @@ export default function NewSaleScreen() {
         />
       }
     >
-      <Text style={styles.ask}>{t('sale.ask')}</Text>
+      {firstSale && products.length > 0 ? (
+        <Notice icon="touch_app" text={t('sale.firstHint')} />
+      ) : (
+        <Text style={styles.ask}>{t('sale.ask')}</Text>
+      )}
 
       {loadError ? (
         <ErrorState
@@ -649,7 +674,7 @@ function Notice({
   text,
   tone = 'neutral',
 }: {
-  icon: 'barcode_scanner' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
+  icon: 'barcode_scanner' | 'touch_app' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
   text: string;
   tone?: 'neutral' | 'warning' | 'danger' | 'success';
 }) {

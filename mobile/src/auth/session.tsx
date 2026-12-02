@@ -26,6 +26,7 @@ import {
   newId,
   normalisePhone,
   type Permission,
+  type ProfileId,
   type Role,
 } from '@/core';
 import {
@@ -36,6 +37,7 @@ import {
   listIdentities,
   listStaff,
   markStaffFirstSignIn,
+  saveShopDetails,
   updateOwnerPinHash,
   upsertOwnerFromServer,
   upsertStaffFromServer,
@@ -71,10 +73,7 @@ export type SessionUser = {
   role: Role;
 };
 
-export type OnboardingRoute =
-  | '/onboarding/shop'
-  | '/onboarding/money'
-  | '/onboarding/first-products';
+export type OnboardingRoute = '/onboarding/shop' | '/onboarding/starter-items';
 
 /**
  * `onVerified` runs once the PIN or code is known to be right and before the
@@ -141,13 +140,27 @@ type AuthValue = {
   nextOnboardingRoute: OnboardingRoute;
   /** The one permission check used by controls, actions and route guards. */
   can: (permission: Permission) => boolean;
-  registerOwner: (input: {
+  /**
+   * Setup's "Your shop" step: creates the shop and its owner on this phone,
+   * with no server call, and signs the owner in. The shop works at once;
+   * saving it online comes later (saveShopOnline).
+   */
+  createShopOnPhone: (input: {
+    shopName: string;
+    town: string;
+    profileId: ProfileId;
+    language: 'en' | 'ny';
+    usesBarcodes: boolean;
     name: string;
     phone: string;
-    email: string;
-    password: string;
     pin: string;
   }) => Promise<void>;
+  /**
+   * "Save your shop": registers the owner already on this phone online, with
+   * the same owner ID, so everything recorded so far can upload. The emailed
+   * code confirms the address afterwards.
+   */
+  saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
   signIn: (pin: string, options?: Verified) => Promise<SignInResult>;
   /** How long the PIN stays locked after wrong tries, and whether email sign-in is now required. */
   pinLock: () => Promise<GuardStatus>;
@@ -220,39 +233,6 @@ const emptyOnboarding: OnboardingState = {
   hasProducts: false,
 };
 
-type PendingRegistration = { phone: string; id: string };
-const PENDING_KEY = 'stocksure.pendingRegistration';
-
-function readPendingRegistration(): PendingRegistration | null {
-  try {
-    const raw = Storage.getItemSync(PENDING_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingRegistration>;
-    return typeof parsed.phone === 'string' && typeof parsed.id === 'string'
-      ? { phone: parsed.phone, id: parsed.id }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function storePendingRegistration(pending: PendingRegistration): void {
-  try {
-    Storage.setItemSync(PENDING_KEY, JSON.stringify(pending));
-  } catch {
-    // The retry still works while the app stays open; a storage failure only
-    // loses the cross-restart idempotency.
-  }
-}
-
-function clearPendingRegistration(): void {
-  try {
-    Storage.removeItemSync(PENDING_KEY);
-  } catch {
-    // Nothing depends on the key being gone.
-  }
-}
-
 const RESTORE_KEY = 'stocksure.shopRestorePending';
 
 function readRestorePending(): boolean {
@@ -290,13 +270,15 @@ async function storeDeviceToken(token: string, refresh?: string): Promise<void> 
  * Language and theme stay: they describe the phone, not the shop.
  */
 const SHOP_STORAGE_KEYS = [
-  PENDING_KEY,
   RESTORE_KEY,
   'stocksure.emailPending',
   'stocksure.pinGuard',
   'stocksure.start.reconcile',
   'stocksure.start.tax',
   'stocksure.start.hidden',
+  'stocksure.setup.profile',
+  'stocksure.setup.openSell',
+  'stocksure.saveShop.hiddenOn',
   // Alert switches, the one-time Home card and which low items were announced.
   ...NOTIFICATION_STORAGE_KEYS,
 ];
@@ -337,9 +319,10 @@ async function readDeviceToken(): Promise<string | null> {
 const AuthContext = createContext<AuthValue | null>(null);
 
 /**
- * Registration is the one online moment: the server accepts the owner first,
- * then the phone caches that owner so a cold start can be unlocked with the PIN
- * in airplane mode. Staff work the same way; their first sign-in on a phone is
+ * A new shop and its owner are made on the phone, with no internet; saving the
+ * shop online comes after the first sale and registers that same owner, so
+ * everything recorded before uploads under it. The PIN unlocks the phone in
+ * airplane mode. Staff work the same way; their first sign-in on a phone is
  * checked online before the local row is trusted.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -358,15 +341,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pendingOwner, setPendingOwner] = useState<PendingOwner | null>(null);
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingState>(emptyOnboarding);
-  // Reusing the id for retries makes a lost response safe: the server returns
-  // the owner it already created instead of a duplicate-phone error. The ID is
-  // persisted so that still holds if the app is killed between the two steps.
-  const pendingRegistration = useRef<PendingRegistration | null>(null);
-
-  useEffect(() => {
-    pendingRegistration.current = readPendingRegistration();
-  }, []);
-
   const refresh = useCallback(async () => {
     try {
       const [owner, identities, state, staff] = await Promise.all([
@@ -405,58 +379,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const registerOwner = useCallback(
+  const createShopOnPhone = useCallback(
     async (input: {
+      shopName: string;
+      town: string;
+      profileId: ProfileId;
+      language: 'en' | 'ny';
+      usesBarcodes: boolean;
       name: string;
       phone: string;
-      email: string;
-      password: string;
       pin: string;
     }) => {
       const phone = normalisePhone(input.phone);
-      const email = input.email.trim().toLowerCase();
-      let pending = pendingRegistration.current;
-      if (!pending || pending.phone !== phone) {
-        pending = { phone, id: newId('owner') };
-        pendingRegistration.current = pending;
-        storePendingRegistration(pending);
-      }
-      const id = pending.id;
       const pinHash = await hashPin(input.pin);
-      const name = input.name.trim();
-
-      // No local account exists until the server accepts this. If the request
-      // fails, the screen keeps the details and the same ID is retried.
-      const session = await registerOwnerOnServer({
-        id,
-        name,
+      // The shop first: saving it again updates the same row, so if the app
+      // dies before the owner exists, setup simply runs this step again.
+      await saveShopDetails(db, {
+        name: input.shopName,
+        town: input.town,
+        profileId: input.profileId,
+        language: input.language,
+        usesBarcodes: input.usesBarcodes,
+      });
+      const owner = await createOwner(db, {
+        id: newId('owner'),
+        name: input.name.trim(),
         phone,
-        email,
-        password: input.password,
         pinHash,
       });
+      rememberPinLength(owner.id, input.pin.length);
+      setOwnerPreview({ name: owner.name, phone: owner.phone, email: owner.email });
+      setUser({ id: owner.id, name: owner.name, phone: owner.phone, role: 'owner' });
+      await refresh();
+    },
+    [db, refresh]
+  );
 
-      const owner = await createOwner(db, {
-        id: session.owner.id,
-        name: session.owner.name,
-        phone: session.owner.phone,
+  const saveShopOnline = useCallback(
+    async (input: { email: string; password: string }) => {
+      const owner = await getOwner(db);
+      if (!owner) throw new Error('No owner account is stored on this phone');
+      const email = input.email.trim().toLowerCase();
+
+      // The phone's own owner ID goes up, so a retry after a lost response gets
+      // the same account back and every queued row belongs to it.
+      const session = await registerOwnerOnServer({
+        id: owner.id,
+        name: owner.name,
+        phone: owner.phone,
+        email,
+        password: input.password,
+        pinHash: owner.pinHash,
+      });
+
+      await upsertOwnerFromServer(db, {
+        id: owner.id,
+        name: owner.name,
+        phone: owner.phone,
         email: session.owner.email ?? email,
-        pinHash,
+        pinHash: owner.pinHash,
       });
       await storeDeviceToken(session.deviceToken, session.refresh);
       setDeviceToken(session.deviceToken);
-      rememberPinLength(owner.id, input.pin.length);
-      pendingRegistration.current = null;
-      clearPendingRegistration();
+      const saved = session.owner.email ?? email;
       // Older servers do not say; they always attempted the email.
-      markEmailPending(owner.email ?? email, session.verificationSent !== false);
-      setEmailPending({ email: owner.email ?? email, sent: session.verificationSent !== false });
-      setOwnerPreview({ name: owner.name, phone: owner.phone, email: owner.email });
-      setHasAccount(true);
-      setUser({ id: owner.id, name: owner.name, phone: owner.phone, role: 'owner' });
-      setOnboarding(await getOnboardingState(db));
-      setStatus('ready');
-      setError(null);
+      markEmailPending(saved, session.verificationSent !== false);
+      setEmailPending({ email: saved, sent: session.verificationSent !== false });
+      setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
     },
     [db]
   );
@@ -845,7 +834,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await forgetShopOutsideDatabase();
       clearPinGuard();
       forgetPinLengths();
-      pendingRegistration.current = null;
       setPendingOwner(null);
       setStaffPinChange(null);
       setEmailPending(null);
@@ -858,11 +846,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthValue>(() => {
-    const nextOnboardingRoute: OnboardingRoute = !onboarding.hasShop
-      ? '/onboarding/shop'
-      : onboarding.hasProducts
-        ? '/onboarding/first-products'
-        : '/onboarding/money';
+    const nextOnboardingRoute: OnboardingRoute = onboarding.hasShop
+      ? '/onboarding/starter-items'
+      : '/onboarding/shop';
 
     return {
       status,
@@ -880,7 +866,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onboardingComplete: onboarding.onboardingComplete,
       nextOnboardingRoute,
       can: (permission) => roleCan(user?.role, permission, { hasStaff }),
-      registerOwner,
+      createShopOnPhone,
+      saveShopOnline,
       signIn,
       pinLock,
       signInStaff,
@@ -923,7 +910,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ownerPreview,
     pendingOwner,
     refresh,
-    registerOwner,
+    createShopOnPhone,
+    saveShopOnline,
     requestOwnerEmailCode,
     requestOwnerPasswordReset,
     requestPinResetCode,

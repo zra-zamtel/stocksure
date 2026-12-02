@@ -1047,6 +1047,8 @@ export async function getOnboardingState(db: SQLiteDatabase): Promise<Onboarding
   };
 }
 
+const PROVIDERS = ['MTN', 'Airtel', 'Zamtel'] as const;
+
 export interface ShopDetailsInput {
   name: string;
   /** Required so no caller silently resets the profile. The legacy `type` is derived from it. */
@@ -1067,7 +1069,6 @@ export async function saveShopDetails(
   const name = input.name.trim();
   const town = input.town.trim();
   if (!name) throw new Error('Shop name is required');
-  if (!town) throw new Error('Town is required');
 
   const current = await db.getFirstAsync<{ id: string; lowStockDefault: number }>(
     'SELECT id, low_stock_default AS lowStockDefault FROM shop LIMIT 1'
@@ -1097,7 +1098,7 @@ export async function saveShopDetails(
       await db.runAsync(
         `INSERT INTO shop (id, name, type, profile_id, town, currency, language, uses_barcodes, low_stock_default,
            turnover_tax_registered, tpin, providers_json, onboarding_completed, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'ZMW', ?, ?, 3, 0, NULL, '[]', 0, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, 'ZMW', ?, ?, 3, 0, NULL, ?, 0, ?, ?)`,
         shopId,
         name,
         legacyType,
@@ -1105,6 +1106,8 @@ export async function saveShopDetails(
         town,
         input.language,
         usesBarcodes ? 1 : 0,
+        // Every network until the owner says which ones their customers use.
+        JSON.stringify(PROVIDERS),
         stamp,
         stamp
       );
@@ -1122,7 +1125,7 @@ export async function saveShopDetails(
       lowStockDefault: current?.lowStockDefault ?? 3,
       ...(current
         ? {}
-        : { providers: [], turnoverTaxRegistered: false, tpin: null, createdAt: stamp }),
+        : { providers: [...PROVIDERS], turnoverTaxRegistered: false, tpin: null, createdAt: stamp }),
       updatedAt: stamp,
     });
   });
@@ -1136,7 +1139,6 @@ export interface MoneySettingsInput {
   tpin?: string;
 }
 
-const PROVIDERS = ['MTN', 'Airtel', 'Zamtel'] as const;
 
 /** Step 2 of onboarding: which payments the shop receives, and its tax status. */
 export async function saveMoneySettings(

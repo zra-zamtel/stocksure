@@ -12,5 +12,6 @@ export * from './permissions';
 export * from './insights';
 export * from './momo-message';
 export * from './profiles';
+export * from './starter-items';
 export * from './product-fields';
 export * from './notifications';

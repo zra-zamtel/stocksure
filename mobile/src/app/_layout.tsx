@@ -108,7 +108,8 @@ function AppShell() {
 }
 
 /**
- * A first run sees language and account only. Once an account exists the app is
+ * A first run sees the three setup screens: what you sell, your shop, and tap
+ * what you sell. No account or internet is needed for any of them. Once an account exists the app is
  * always locked on a cold start, and the setup screens stay open until the shop
  * is finished. Owner-only screens are protected here, so a staff member cannot
  * reach one by deep link, while the same permission matrix hides their controls.
@@ -128,6 +129,8 @@ function RootNavigator() {
     onboardingComplete,
     refresh,
     can,
+    deviceToken,
+    ownerPreview,
   } = useAuth();
   // Where a screen goes when its guard turns off, e.g. straight to sign-in on
   // sign-out, instead of the navigator's anchor "/" (see auth/gate.ts).
@@ -162,8 +165,8 @@ function RootNavigator() {
       {/* Open in every state: a signed-in owner taps the link to confirm their email. */}
 
       <Stack.Protected redirectTo={gate} guard={!hasAccount && pendingOwner === null}>
-        <Stack.Screen name="onboarding/language" />
-        <Stack.Screen name="onboarding/account" />
+        <Stack.Screen name="onboarding/start" />
+        <Stack.Screen name="onboarding/your-shop" />
       </Stack.Protected>
 
       <Stack.Protected redirectTo={gate} guard={!signedIn}>
@@ -192,8 +195,7 @@ function RootNavigator() {
         guard={signedIn && isOwner && !onboardingComplete && !shopRestorePending}
       >
         <Stack.Screen name="onboarding/shop" />
-        <Stack.Screen name="onboarding/money" />
-        <Stack.Screen name="onboarding/first-products" />
+        <Stack.Screen name="onboarding/starter-items" />
       </Stack.Protected>
 
       <Stack.Protected
@@ -242,6 +244,15 @@ function RootNavigator() {
         <Stack.Screen name="sale/[id]" />
         {/* Owner and staff both count cash. */}
         <Stack.Screen name="cash-count" />
+        <Stack.Screen name="first-sale" />
+      </Stack.Protected>
+
+      {/* Only while the shop has never been saved online (no email on the phone). */}
+      <Stack.Protected
+        redirectTo={gate}
+        guard={ownerOnly && isOwner && !deviceToken && !ownerPreview?.email && emailPending === null}
+      >
+        <Stack.Screen name="save-shop" />
       </Stack.Protected>
 
       <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'settings')}>
