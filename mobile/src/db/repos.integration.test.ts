@@ -23,6 +23,7 @@ import {
   completeOnboarding,
   createOwner,
   updateOwnerPhone,
+  rekeyOwner,
   createProduct,
   createProductWithVariants,
   expiringVariants,
@@ -361,11 +362,27 @@ describe('IT-ONB onboarding and account', () => {
     await expect(updateOwnerPinHash(db, 'missing', 'new')).rejects.toThrow();
   });
 
-  it('IT-ONB-10 gives an unsaved owner another phone number', async () => {
+  it('IT-ONB-20 gives an unsaved owner another phone number', async () => {
     await createOwner(db, { id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: 'h' });
     await updateOwnerPhone(db, 'owner_1', '0961234567');
     expect((await getOwner(db))?.phone).toBe('0961234567');
     await expect(updateOwnerPhone(db, 'missing', '0961234567')).rejects.toThrow();
+  });
+
+  it('IT-ONB-21 moves an owner saved online to the server id everywhere, queue included', async () => {
+    await saveShopDetails(db, { name: 'Shop', profileId: 'general', town: '', language: 'en', usesBarcodes: false });
+    await createOwner(db, { id: 'owner_phone', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    const product = await createProductWithVariants(db, {
+      name: 'Bread',
+      variants: [{ attributes: [], buyPrice: 0, sellPrice: 1000, openingQuantity: 5 }],
+    });
+    await recordSale(db, { ...cashSale(product.variantIds[0]), recordedBy: 'owner_phone' });
+    await rekeyOwner(db, 'owner_phone', '42');
+    expect((await getOwner(db))?.id).toBe('42');
+    expect(await count(db, 'sale', 'recorded_by = ?', '42')).toBe(1);
+    expect(await count(db, 'sync_queue', "payload LIKE '%owner_phone%'")).toBe(0);
+    expect(await count(db, 'sync_queue', `payload LIKE '%"42"%'`)).toBeGreaterThan(0);
+    await expect(rekeyOwner(db, 'missing', '43')).rejects.toThrow();
   });
 
   it('IT-ONB-10 caches the owner email with the local account', async () => {

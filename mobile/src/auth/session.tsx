@@ -38,6 +38,7 @@ import {
   listIdentities,
   listStaff,
   markStaffFirstSignIn,
+  rekeyOwner,
   saveShopDetails,
   updateOwnerPhone,
   updateOwnerPinHash,
@@ -65,7 +66,7 @@ import {
   type PinResetRequestResult,
 } from '@/lib/api';
 import { hashPin, verifyPin } from '@/lib/pin';
-import { forgetPinLengths, rememberPinLength } from '@/lib/pin-length';
+import { forgetPinLengths, rememberPinLength, renamePinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
 
 export type SessionUser = {
@@ -442,15 +443,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pinHash: owner.pinHash,
       });
 
+      // The server numbers its owners itself. Take its id everywhere before
+      // the first upload, so reconnecting, staff sign-in and email sign-in on
+      // this phone all recognise the same owner.
+      const serverId = String(session.owner.id);
+      await rekeyOwner(db, owner.id, serverId);
       await upsertOwnerFromServer(db, {
-        id: owner.id,
+        id: serverId,
         name: owner.name,
         phone: owner.phone,
         email: session.owner.email ?? email,
         pinHash: owner.pinHash,
       });
+      renamePinLength(owner.id, serverId);
       await storeDeviceToken(session.deviceToken, session.refresh);
       setDeviceToken(session.deviceToken);
+      setUser((current) => (current && current.id === owner.id ? { ...current, id: serverId } : current));
       const saved = session.owner.email ?? email;
       // Older servers do not say; they always attempted the email.
       markEmailPending(saved, session.verificationSent !== false);

@@ -844,6 +844,40 @@ export async function updateOwnerPhone(db: SQLiteDatabase, ownerId: string, phon
   if (result.changes === 0) throw new Error('Could not change the phone number on this phone');
 }
 
+/** Every column that records who did something, by person id. */
+const ACTOR_COLUMNS: readonly [table: string, column: string][] = [
+  ['sale', 'recorded_by'],
+  ['expense', 'created_by'],
+  ['expense', 'reviewed_by'],
+  ['money_movement', 'created_by'],
+  ['reconciliation', 'closed_by'],
+  ['reconciliation', 'counted_by'],
+  ['reconciliation_item', 'resolved_by'],
+];
+
+/**
+ * Gives the owner the id the server assigned when the shop was saved online,
+ * everywhere on this phone: the owner row, every "who did it" column and every
+ * change still waiting to upload. Runs before the first upload, so the server
+ * only ever sees one id for this owner.
+ */
+export async function rekeyOwner(db: SQLiteDatabase, fromId: string, toId: string): Promise<void> {
+  if (fromId === toId) return;
+  await db.withTransactionAsync(async () => {
+    const result = await db.runAsync('UPDATE owner SET id = ?, updated_at = ? WHERE id = ?', toId, nowIso(), fromId);
+    if (result.changes === 0) throw new Error('No owner with that id on this phone');
+    for (const [table, column] of ACTOR_COLUMNS) {
+      await db.runAsync(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, toId, fromId);
+    }
+    // Ids are unique random strings, so the quoted id only ever matches itself.
+    await db.runAsync(
+      'UPDATE sync_queue SET payload = REPLACE(payload, ?, ?)',
+      JSON.stringify(fromId),
+      JSON.stringify(toId)
+    );
+  });
+}
+
 /** Every sale ever recorded on this phone, voided ones included. */
 export async function countSales(db: SQLiteDatabase): Promise<number> {
   const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM sale');
