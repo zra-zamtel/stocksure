@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -528,7 +529,8 @@ class SyncTestCase(SyncBase):
         self.push_schema()
         self.push([self.change("q_sale", "sale", "sale_1", sale_payload())])
 
-        answer = handle("0971234567", "4821*4")
+        with patch("apps.ussd.services.local_today", return_value=date(2026, 11, 18)):
+            answer = handle("0971234567", "4821*4")
 
         self.assertIn("Estimated tax this month: K22.50", answer)
 

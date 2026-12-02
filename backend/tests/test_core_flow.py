@@ -303,6 +303,7 @@ class TaxMateAndUssdTests(TestCase):
         request = urlopen_mock.call_args.args[0]
         body = json.loads(request.data)
         self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(request.get_header("User-agent"), "StockSure-TaxMate/1.0")
         self.assertEqual(body["model"], "openai/gpt-oss-120b")
         self.assertEqual(body["response_format"]["type"], "json_schema")
         self.assertTrue(body["response_format"]["json_schema"]["strict"])

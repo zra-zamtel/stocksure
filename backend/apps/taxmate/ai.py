@@ -56,7 +56,11 @@ class GroqTaxMateWriter:
         request = Request(
             "https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps(body).encode("utf-8"),
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "StockSure-TaxMate/1.0",
+            },
             method="POST",
         )
         try:
@@ -67,11 +71,13 @@ class GroqTaxMateWriter:
             # user questions, business context, or an untrusted response body.
             content_type = exc.headers.get("Content-Type", "unknown") if exc.headers else "unknown"
             request_id = exc.headers.get("x-request-id", "unavailable") if exc.headers else "unavailable"
+            detail = " Check the server's access to Groq." if exc.code == 403 else ""
             logger.warning(
-                "TaxMate Groq request was rejected (HTTP %s, content type %s, request id %s).",
+                "TaxMate Groq request was rejected (HTTP %s, content type %s, request id %s).%s",
                 exc.code,
                 content_type,
                 request_id,
+                detail,
             )
             return None
         except (URLError, TimeoutError, OSError) as exc:
