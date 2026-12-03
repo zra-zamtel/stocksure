@@ -6,9 +6,10 @@ import {
   registerFailure,
   type GuardState,
   type GuardStatus,
+  type LockMode,
 } from './pin-policy';
 
-export { waitLabelParts, ONLINE_AFTER_FAILURES, type GuardStatus } from './pin-policy';
+export { waitLabelParts, ONLINE_AFTER_FAILURES, type GuardStatus, type LockMode } from './pin-policy';
 
 /** Brute-force protection for the offline PIN: the rules are in `pin-policy.ts`; this keeps them on the phone. */
 
@@ -48,16 +49,16 @@ async function uptimeNow(): Promise<number> {
 }
 
 /** Where the phone stands now, and remembers a restarted wait. */
-export async function pinGuardStatus(): Promise<GuardStatus> {
-  const { status, next } = evaluate(readGuardState(), await uptimeNow());
+export async function pinGuardStatus(mode: LockMode = 'online'): Promise<GuardStatus> {
+  const { status, next } = evaluate(readGuardState(), await uptimeNow(), mode);
   writeGuardState(next);
   return status;
 }
 
-export async function recordWrongPin(): Promise<GuardStatus> {
-  const state = registerFailure(readGuardState(), await uptimeNow());
+export async function recordWrongPin(mode: LockMode = 'online'): Promise<GuardStatus> {
+  const state = registerFailure(readGuardState(), await uptimeNow(), mode);
   writeGuardState(state);
-  return evaluate(state, await uptimeNow()).status;
+  return evaluate(state, await uptimeNow(), mode).status;
 }
 
 /** A right PIN, or any successful online sign-in, clears the count. */

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -46,6 +47,7 @@ import {
 import { useI18n } from '@/i18n';
 import { useNotifications } from '@/notifications/provider';
 import { formatKwacha } from '@/lib/format';
+import { useFlash } from '@/lib/use-flash';
 import { colors, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type Method = 'cash' | 'mobile_money' | 'split';
@@ -70,6 +72,22 @@ export default function NewSaleScreen() {
   const seesMoney = can('money.insights');
   const canApproveOverride = can('stock.override');
 
+  // The shop's very first sale gets a hint and, once made, the "Your shop is open" screen.
+  const [firstSale, setFirstSale] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM sale')
+      .then((row) => {
+        if (!cancelled) setFirstSale((row?.n ?? 0) === 0);
+      })
+      .catch(() => {
+        // Without the count the sale works as usual, just without the hint.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db]);
+
   const [quantityByVariant, setQuantityByVariant] = useState<Record<string, number>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -81,6 +99,8 @@ export default function NewSaleScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shortfalls, setShortfalls] = useState<StockShortfall[] | null>(null);
   const [stockNote, setStockNote] = useState<string | null>(null);
+  // A tap that added nothing (the item is out of stock) says why, then fades.
+  const [toast, setToast] = useFlash();
   const [submitting, setSubmitting] = useState(false);
   const [paid, setPaid] = useState<PaidRequest | null>(null);
   const [payOpen, setPayOpen] = useState(false);
@@ -186,6 +206,13 @@ export default function NewSaleScreen() {
   const setQuantity = (variantId: string, next: number) => {
     setShortfalls(null);
     const entry = index.get(variantId);
+    // Nothing on hand: only someone who can approve an override may still sell
+    // it (the count may simply be wrong); they confirm at payment. Others wait
+    // for a restock.
+    if (entry && entry.onHand <= 0 && !canApproveOverride && next > (quantityByVariant[variantId] ?? 0)) {
+      setToast(t('sale.new.outOfStock'));
+      return;
+    }
     // Staff (and an owner who has staff) cannot sell past what is on hand, so
     // the basket stops there and says why. Someone who can approve an override
     // may go over; they are warned and asked to confirm at the end.
@@ -208,6 +235,10 @@ export default function NewSaleScreen() {
       const entry = index.get(match.variantId);
       if (!entry) {
         setScanMessage(t('sale.new.scanNotFound', { code }));
+        return;
+      }
+      if (entry.onHand <= 0 && !canApproveOverride) {
+        setToast(t('sale.new.outOfStock'));
         return;
       }
       setShortfalls(null);
@@ -367,6 +398,11 @@ export default function NewSaleScreen() {
       // After any reconcile above, so the alert and reminders see the saved sale.
       afterSale();
       setSheetOpen(false);
+      if (firstSale) {
+        setFirstSale(false);
+        router.replace({ pathname: '/first-sale', params: { total: String(priced.total) } });
+        return;
+      }
       setDone({ saleId: result.saleId, total: priced.total, method: via.method });
       setQuantityByVariant({});
       setPaid(null);
@@ -395,7 +431,7 @@ export default function NewSaleScreen() {
           icon="lock"
           title={t('permission.denied')}
           message={t('sale.noAccess')}
-          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => router.back() }}
+          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => goBack(router) }}
         />
       </Screen>
     );
@@ -407,7 +443,7 @@ export default function NewSaleScreen() {
         total={done.total}
         method={done.method}
         onNewSale={() => setDone(null)}
-        onDone={() => router.back()}
+        onDone={() => goBack(router)}
         onReceipt={() => router.replace(`/sale/${done.saleId}`)}
       />
     );
@@ -419,9 +455,16 @@ export default function NewSaleScreen() {
     <Screen
       back
       title={t('nav.sell')}
+      toast={toast}
       footer={
         <Button
-          label={lines.length === 0 ? t('sale.new.addFirst') : `${t('sale.pay')} · ${formatKwacha(priced.total)}`}
+          // An empty basket points up at the products; "add a product" is only
+          // for a shop with none yet.
+          label={
+            lines.length > 0
+              ? `${t('sale.pay')} · ${formatKwacha(priced.total)}`
+              : t(products.length > 0 ? 'sale.new.tapFirst' : 'sale.new.addFirst')
+          }
           icon="payments"
           disabled={lines.length === 0}
           loading={submitting}
@@ -429,7 +472,11 @@ export default function NewSaleScreen() {
         />
       }
     >
-      <Text style={styles.ask}>{t('sale.ask')}</Text>
+      {firstSale && products.length > 0 ? (
+        <Notice icon="touch_app" text={t('sale.firstHint')} />
+      ) : (
+        <Text style={styles.ask}>{t('sale.ask')}</Text>
+      )}
 
       {loadError ? (
         <ErrorState
@@ -630,7 +677,7 @@ function Notice({
   text,
   tone = 'neutral',
 }: {
-  icon: 'barcode_scanner' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
+  icon: 'barcode_scanner' | 'touch_app' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
   text: string;
   tone?: 'neutral' | 'warning' | 'danger' | 'success';
 }) {

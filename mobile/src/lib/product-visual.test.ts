@@ -3,11 +3,14 @@ import glyphs from '../theme/material-symbols.json';
 import { FALLBACK_PRODUCT_ICON, PRODUCT_ICONS, productIcon, tintSlot } from './product-visual';
 
 describe('productIcon', () => {
-  it('picks an icon from the category first, then the name', () => {
+  it('picks a specific item by name first, then the category, then the name', () => {
+    expect(productIcon('Food', 'Bread')).toBe('bakery_dining');
+    expect(productIcon('Food', 'Mazira')).toBe('egg');
     expect(productIcon('Shoes', 'Black school shoes')).toBe('steps');
     expect(productIcon('Beer', 'Castle Lager')).toBe('sports_bar');
     expect(productIcon('Pain relief', 'Panadol')).toBe('medication');
-    expect(productIcon(undefined, 'Blue cotton shirt')).toBe('checkroom');
+    expect(productIcon(undefined, 'Blue cotton shirt')).toBe('apparel');
+    expect(productIcon(undefined, 'Black trousers')).toBe('checkroom');
     expect(productIcon('Accessories', 'Ladies handbag')).toBe('diamond');
     expect(productIcon(null, 'Ladies handbag')).toBe('shopping_bag');
   });

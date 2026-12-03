@@ -2,8 +2,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/auth/session';
-import { Hint, Notice } from '@/components/auth';
-import { SETUP_STEPS, SetupStep } from '@/components/onboarding';
+import { CODE_LENGTH, CodeBoxes, Hint, Notice, successBeat } from '@/components/auth';
+import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
 import { isValidEmail } from '@/core';
 import { useI18n } from '@/i18n';
@@ -43,21 +43,36 @@ export default function VerifyEmailScreen() {
   // 'none' means the first email could not be sent, so the owner must ask again.
   const [mail, setMail] = useState<'first' | 'again' | 'none'>(emailPending?.sent === false ? 'none' : 'first');
   const [error, setError] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
   // Set while the owner is typing a corrected address.
   const [newEmail, setNewEmail] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
 
-  async function confirm() {
-    if (busy || code.length !== 6) return;
+  async function confirm(value = code) {
+    if (busy || value.length !== CODE_LENGTH) return;
     setBusy('confirm');
     setError(null);
     try {
-      await confirmOwnerEmail({ email, code });
+      await confirmOwnerEmail(
+        { email, code: value },
+        {
+          onVerified: async () => {
+            setVerified(true);
+            await successBeat();
+          },
+        }
+      );
       // The index gate sends the owner on to shop setup.
       router.replace('/');
     } catch (cause) {
       const key = cause instanceof ApiError ? ERROR_KEYS[cause.code] : undefined;
+      setVerified(false);
       setError(t(key ?? 'verify.failed'));
+      if (cause instanceof ApiError && (cause.code === 'invalid-code' || cause.code === 'expired-code')) {
+        setShakeKey((value) => value + 1);
+        setCode('');
+      }
       setBusy(null);
     }
   }
@@ -120,7 +135,6 @@ export default function VerifyEmailScreen() {
   if (newEmail !== null) {
     return (
       <SetupStep
-        step={SETUP_STEPS.verify}
         eyebrow={t('verify.eyebrow')}
         title={t('verify.title')}
         subtitle={t('verify.subtitle')}
@@ -162,37 +176,36 @@ export default function VerifyEmailScreen() {
 
   return (
     <SetupStep
-      step={SETUP_STEPS.verify}
       eyebrow={t('verify.eyebrow')}
       title={t('verify.title')}
       subtitle={t('verify.subtitle')}
       footer={
-        <Button
-          label={busy === 'confirm' ? t('auth.code.checking') : t('verify.confirm')}
-          loading={busy === 'confirm'}
-          disabled={busy !== null || code.length !== 6}
-          onPress={() => void confirm()}
-        />
+        // The sixth digit sends the code; the button only shows while it is
+        // checked, or to try again after a network error.
+        busy === 'confirm' || (error && code.length === CODE_LENGTH) ? (
+          <Button
+            label={busy === 'confirm' ? t('auth.code.checking') : t('common.retry')}
+            loading={busy === 'confirm'}
+            disabled={busy !== null || verified}
+            onPress={() => void confirm()}
+          />
+        ) : null
       }
     >
       <Notice tone={mail === 'none' ? 'warning' : 'info'}>{message}</Notice>
 
       <View style={styles.fields}>
-        <Field
+        <CodeBoxes
           label={t('auth.code.label')}
           value={code}
-          onChangeText={(value) => {
-            setCode(value.replace(/\D/g, ''));
+          onChange={(value) => {
+            setCode(value);
             if (error) setError(null);
           }}
-          placeholder="123456"
-          keyboardType="numeric"
-          autoComplete="one-time-code"
-          textContentType="oneTimeCode"
-          icon="mail"
-          maxLength={6}
-          autoFocus
-          required
+          onComplete={(value) => void confirm(value)}
+          shakeKey={shakeKey}
+          success={verified}
+          disabled={busy !== null}
         />
       </View>
 

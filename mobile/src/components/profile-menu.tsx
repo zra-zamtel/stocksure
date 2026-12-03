@@ -24,7 +24,9 @@ export function ProfileMenu() {
   const { t } = useI18n();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, can, signOut, deviceToken } = useAuth();
+  const { user, can, signOut, deviceToken, ownerPreview } = useAuth();
+  // Never saved online: "Save your shop" instead of reconnecting.
+  const unsaved = !deviceToken && !ownerPreview?.email;
   const [open, setOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const isOwner = user?.role === 'owner';
@@ -79,7 +81,7 @@ export function ProfileMenu() {
                   accessibilityRole="button"
                   accessibilityLabel={connected ? t('connect.on') : `${t('connect.off')}. ${t('connect.title')}`}
                   disabled={connected}
-                  onPress={() => go(() => setConnectOpen(true))}
+                  onPress={() => go(() => (unsaved ? router.push('/save-shop') : setConnectOpen(true)))}
                   style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
                 >
                   <Icon
@@ -89,7 +91,7 @@ export function ProfileMenu() {
                   />
                   <View style={styles.statusText}>
                     <Text style={[styles.itemLabel, { color: colors.text }]}>
-                      {connected ? t('connect.on') : t('connect.title')}
+                      {connected ? t('connect.on') : t(unsaved ? 'saveShop.title' : 'connect.title')}
                     </Text>
                     {connected ? null : <Text style={styles.meta}>{t('connect.off')}</Text>}
                   </View>

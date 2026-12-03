@@ -1,15 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
-import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider } from '@/components/auth';
+import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider, successBeat } from '@/components/auth';
 import { Logo, SetupStep } from '@/components/onboarding';
 import { Button, TextLink } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { shouldShowOfflineSignInHint } from '@/lib/network';
+import { autoSubmitLength } from '@/lib/pin-length';
 import { waitLabelParts, type GuardStatus } from '@/lib/pin-guard';
 import { useDeviceOffline } from '@/lib/use-device-offline';
-import { spacing } from '@/theme/tokens';
+import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
 export default function SignInScreen() {
   const { t } = useI18n();
@@ -21,12 +22,17 @@ export default function SignInScreen() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  // Right PIN: the boxes go green for a moment before the shop opens.
+  const [verified, setVerified] = useState(false);
   // Too many wrong PINs lock the PIN for a while, and finally until the owner
   // signs in with email. The countdown below is for display only; every
   // attempt is checked again against the phone's own clock.
   const [lockEndsAt, setLockEndsAt] = useState<number | null>(null);
   const [onlineRequired, setOnlineRequired] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // Once the last digit of the PIN lands it is checked straight away; the
+  // button is then only for waiting, or for trying again after an error.
+  const [autoLength] = useState(autoSubmitLength);
 
   const applyLock = useCallback((status: GuardStatus) => {
     setOnlineRequired(status.requiresOnline);
@@ -55,13 +61,18 @@ export default function SignInScreen() {
   const wait = waitLabelParts(waitMs);
   const showOfflineNote = shouldShowOfflineSignInHint(isOffline, onlineRequired);
 
-  async function handleSignIn() {
-    if (submitting || locked || pin.length < 4) return;
+  async function handleSignIn(value = pin) {
+    if (submitting || locked || value.length < 4) return;
     setError(null);
     setPinError(null);
     setSubmitting(true);
     try {
-      const result = await signIn(pin);
+      const result = await signIn(value, {
+        onVerified: async () => {
+          setVerified(true);
+          await successBeat();
+        },
+      });
       if (result === 'wrong-pin') {
         setPinError(t('auth.signIn.wrongPin'));
         setShakeKey((key) => key + 1);
@@ -98,6 +109,7 @@ export default function SignInScreen() {
       // back to the setup screen it stopped on.
       router.replace('/');
     } catch (cause) {
+      setVerified(false);
       setError(cause instanceof Error ? cause.message : t('auth.signIn.failed'));
     } finally {
       setSubmitting(false);
@@ -113,13 +125,17 @@ export default function SignInScreen() {
       subtitle={t('auth.signIn.subtitle')}
       hero={name ? <Avatar name={name} /> : <Logo />}
       footer={
-        <Button
-          label={t('auth.signIn.action')}
-          loading={submitting}
-          disabled={pin.length < 4 || submitting || locked}
-          disabledOpacity={0.75}
-          onPress={() => void handleSignIn()}
-        />
+        // With auto-check on, the button shows only while checking, or to try
+        // again after something other than a wrong PIN (which clears the boxes).
+        !verified && (autoLength === null || submitting || (error && pin.length >= 4)) ? (
+          <Button
+            label={t(error && !submitting ? 'common.retry' : 'auth.signIn.action')}
+            loading={submitting}
+            disabled={pin.length < 4 || submitting || locked}
+            disabledOpacity={0.75}
+            onPress={() => void handleSignIn()}
+          />
+        ) : undefined
       }
     >
       <View style={styles.pinBlock}>
@@ -130,16 +146,25 @@ export default function SignInScreen() {
             setPin(value);
             if (error) setError(null);
             if (pinError) setPinError(null);
+            if (autoLength !== null && value.length === autoLength && value.length > pin.length) {
+              void handleSignIn(value);
+            }
           }}
           error={pinError}
           invalid={(Boolean(error) || Boolean(pinError) || locked) && pin.length === 0}
           shakeKey={shakeKey}
+          success={verified}
           onSubmit={() => void handleSignIn()}
           disabled={locked}
         />
         {hasOwner ? (
           <View style={styles.forgot}>
-            <TextLink accent label={t('auth.signIn.forgotPin')} onPress={() => router.push('/pin-reset')} />
+            {ownerPreview?.email ? (
+              <TextLink accent label={t('auth.signIn.forgotPin')} onPress={() => router.push('/pin-reset')} />
+            ) : (
+              // Not saved online yet: no code can be sent, and wrong tries only make you wait.
+              <Text style={styles.unsavedNote}>{t('auth.signIn.unsavedPin')}</Text>
+            )}
             {name ? (
               // On a phone the staff share, the next person needs a way in
               // that is not under someone else's name.
@@ -177,7 +202,7 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   pinBlock: { gap: spacing.xs },
   forgot: {
     flexDirection: 'row',
@@ -187,4 +212,11 @@ const styles = StyleSheet.create({
     marginLeft: -spacing.sm,
   },
   options: { gap: spacing.sm },
-});
+  unsavedNote: {
+    flex: 1,
+    fontSize: typeScale.label,
+    color: colors.textMuted,
+    lineHeight: 18,
+    marginLeft: spacing.sm,
+  },
+}));

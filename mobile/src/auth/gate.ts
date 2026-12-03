@@ -24,7 +24,7 @@ export function useGateRoute(): Href {
   } = useAuth();
 
   if (pendingOwner) return '/set-phone-pin';
-  if (!hasAccount) return '/onboarding/language';
+  if (!hasAccount) return '/onboarding/start';
   if (!user) return '/sign-in';
   // A new owner finishes creating the account by confirming the emailed code.
   if (user.role === 'owner' && emailPending) return '/onboarding/verify-email';

@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
@@ -29,7 +30,7 @@ export default function ScanScreen() {
 
   return (
     <>
-      <BarcodeScanner onScanned={handleScanned} onClose={() => router.back()} />
+      <BarcodeScanner onScanned={handleScanned} onClose={() => goBack(router)} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </>
   );

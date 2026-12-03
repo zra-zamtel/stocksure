@@ -26,6 +26,7 @@ const {
   resetStaffPinOnServer,
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
+  signInWithGoogleOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
 } = await import('./api');
@@ -528,5 +529,29 @@ describe('request to pay', () => {
     await expect(
       requestToPayOnServer({ id: 'rtp_x1234567', provider: 'MTN', phone: '1', amount: 1, deviceToken: 'tok' })
     ).rejects.toMatchObject({ code: 'validation' });
+  });
+});
+
+describe('signInWithGoogleOnServer', () => {
+  const google = { idToken: 'google-token', id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: request.pinHash };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('posts the token and the phone owner to /api/v1/auth/google', async () => {
+    const fetchMock = respond(201, { deviceToken: 'jwt', owner: { id: '7', name: 'Elton', phone: '0971234567', email: 'e@gmail.com' } });
+    await expect(signInWithGoogleOnServer(google)).resolves.toMatchObject({ deviceToken: 'jwt' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${API_BASE_URL}/api/v1/auth/google`);
+    expect(JSON.parse(String(init.body))).toEqual(google);
+  });
+
+  it.each([
+    [409, 'phone_taken', 'duplicate-phone'],
+    [409, 'google_taken', 'google-taken'],
+    [400, 'google_invalid', 'google-invalid'],
+    [503, 'google_unavailable', 'google-unavailable'],
+  ])('maps %i %s to %s', async (status, code, expected) => {
+    respond(status, { code, detail: 'x' });
+    await expect(signInWithGoogleOnServer(google)).rejects.toMatchObject({ code: expected });
   });
 });

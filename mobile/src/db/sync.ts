@@ -504,9 +504,12 @@ export async function pushOutbox(
   accessToken: string,
   limit = 100
 ): Promise<{ pushed: number; rejected: number; pending: number }> {
+  // Oldest first, and in the order they were written within the same
+  // millisecond (rowid), never by the random queue id: a product must reach the
+  // server before its variants, and a variant before the sales that use it.
   const rows = await db.getAllAsync<QueueRow>(
     `SELECT id, entity, entity_id, operation, payload, attempts, created_at
-       FROM sync_queue ORDER BY created_at, id LIMIT ?`,
+       FROM sync_queue ORDER BY created_at, rowid LIMIT ?`,
     limit
   );
   if (rows.length === 0) {

@@ -84,6 +84,8 @@ export const SCREEN_PERMISSIONS = {
   staff: 'staff.manage',
   tax: 'tax.view',
   taxPot: 'tax.view',
+  // TaxMate answers from the owner's records and tax guidance; the server is owner-only too.
+  taxmate: 'tax.view',
   insights: 'money.insights',
   tradingRecord: 'money.insights',
   paymentMessage: 'reconcile.resolve',

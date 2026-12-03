@@ -19,7 +19,9 @@ export function StockCard({
   onPress?: () => void;
 }) {
   const { t } = useI18n();
-  const stateColor = state === 'ok' ? colors.success : state === 'low' ? colors.warning : colors.danger;
+  // Low and out are both a problem to act on, so both are red; the icon and
+  // the word tell them apart.
+  const stateColor = state === 'ok' ? colors.success : colors.danger;
   const stateIcon = state === 'ok' ? 'check_circle' : state === 'low' ? 'trending_down' : 'remove_shopping_cart';
   const stateWord = t(state === 'ok' ? 'stock.state.ok' : state === 'low' ? 'stock.state.low' : 'stock.state.out');
 

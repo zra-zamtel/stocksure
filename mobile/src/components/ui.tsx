@@ -1,5 +1,6 @@
-import { memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
+import { goBack } from '../lib/go-back';
 import { BottomTabBarHeightContext } from 'expo-router/tabs';
 import { useI18n } from '../i18n';
 import {
@@ -29,8 +30,10 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useTourTarget } from '../tour/registry';
+import { showsFloatingAction } from '../lib/floating-action';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
-import { colors, currentScheme, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
+import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
 type ScreenProps = {
   title?: string;
@@ -49,6 +52,11 @@ type ScreenProps = {
    * (Sales, Tax), which is reached from Home and needs a way out.
    */
   offBar?: boolean;
+  /**
+   * A short message floating just above the footer (or the tab bar), for a
+   * tap that did nothing, e.g. an item that is out of stock. Pass null to hide.
+   */
+  toast?: string | null;
 };
 
 // A faint paper grain tiled under every screen, so the warm background reads as
@@ -109,6 +117,41 @@ const PaperFade = memo(function PaperFade({
   );
 });
 
+/**
+ * A horizontal row that scrolls (category chips and the like), with a soft fade
+ * on the right edge while more is hidden there, so it is clear there is more.
+ */
+export function FadeRow({ children }: { children: ReactNode }) {
+  const [width, setWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const moreRight = contentWidth - width - offset > spacing.xs;
+  const fade = spacing.xxl;
+  const step = fade / FADE_STEPS;
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.fadeRow}
+        onContentSizeChange={(next) => setContentWidth(next)}
+        onScroll={(event) => setOffset(event.nativeEvent.contentOffset.x)}
+        scrollEventThrottle={32}
+      >
+        {children}
+      </ScrollView>
+      {moreRight ? (
+        <View pointerEvents="none" style={[styles.fadeRight, { width: fade }]}>
+          {Array.from({ length: FADE_STEPS }, (_, index) => {
+            const t = (index + 1) / FADE_STEPS;
+            return <View key={index} style={{ width: step, backgroundColor: colors.bg, opacity: t * t * 0.96 }} />;
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** True while the on-screen keyboard is up. */
 function useKeyboardVisible(): boolean {
   const [visible, setVisible] = useState(false);
@@ -123,7 +166,17 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
-export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false }: ScreenProps) {
+/**
+ * One round button floating at the bottom right of every tab screen, above
+ * whatever sits at the bottom (the tab bar, or a screen's footer button). The
+ * tabs layout provides it (TaxMate, for owners); Screen draws it so it never
+ * covers a footer, hides it while the keyboard is up, and leaves room for it
+ * at the end of the page.
+ */
+export type FloatingAction = { icon: AndroidSymbol; label: string; onPress: () => void };
+export const FloatingActionContext = createContext<FloatingAction | null>(null);
+
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false, toast }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -134,18 +187,26 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // Pushed screens (Add product, Record sale…) get a visible way back, not
   // only Android's back gesture. Tabs in the bar are top level, so they never
   // show it; tab routes kept off the bar (offBar) do.
-  const showBack = (offBar || (back && tabBarHeight === 0)) && router.canGoBack();
+  // With no history (a reload or a link) it still shows, and goes Home.
+  const showBack = offBar || (back && tabBarHeight === 0);
   // The keyboard covers the tab bar and the phone's nav bar, so while it is up
   // the footer drops that space and sits straight on top of the keyboard.
   const keyboardVisible = useKeyboardVisible();
   // Content runs edge to edge, under the status bar and behind the footer and
   // tab bar; these pads only make sure the first and last items can be read.
   const bottomEdge = keyboardVisible ? 0 : tabBarHeight || insets.bottom;
-  const bottomChrome = footer ? footerHeight : bottomEdge;
+  // With a footer, never less than `footerClear` above the tab bar, even before
+  // the footer has been measured.
+  const bottomChrome = footer ? Math.max(footerHeight, bottomEdge + layout.footerClear) : bottomEdge;
   // Solid behind the status bar and the tab bar (or the phone's own nav bar);
   // a soft fade above the floating footer button so content slides under it.
   const bottomSolid = bottomEdge;
   const bottomSoft = Math.max(bottomChrome - bottomSolid, 0) + spacing.xxl;
+  // The floating action shows only on tab screens in the bar, never over the keyboard.
+  const floating = useContext(FloatingActionContext);
+  const showFloating = showsFloatingAction({ hasAction: floating !== null, tabBarHeight, offBar, keyboardVisible });
+  const floatingSpace = showFloating ? touch.big + spacing.md : 0;
+  const floatingTarget = useTourTarget('taxmate');
 
   const body = (
     <View style={[styles.body, { paddingTop: insets.top + spacing.lg }]}>
@@ -153,7 +214,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.iconButtonPressed]}
         >
@@ -189,14 +250,15 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <View style={[styles.safe, { paddingLeft: insets.left, paddingRight: insets.right }]}>
           {scroll ? (
             <ScrollView
-              contentContainerStyle={{ paddingBottom: bottomChrome + spacing.xl }}
+              // Past the fade above the chrome, so the last row is never under it.
+              contentContainerStyle={{ paddingBottom: bottomChrome + floatingSpace + layout.scrollTail }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {body}
             </ScrollView>
           ) : (
-            <View style={[styles.safe, { paddingBottom: bottomChrome }]}>{body}</View>
+            <View style={[styles.safe, { paddingBottom: bottomChrome + floatingSpace }]}>{body}</View>
           )}
 
           {/* Soft fades instead of hard edges, so content slides under the chrome. */}
@@ -211,6 +273,32 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
               onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
             >
               {footer}
+            </View>
+          ) : null}
+
+          {showFloating && floating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={floating.label}
+              onPress={floating.onPress}
+              hitSlop={8}
+              // eslint-disable-next-line react-hooks/refs -- tour target callbacks, not ref reads
+              ref={floatingTarget.attach}
+              // eslint-disable-next-line react-hooks/refs
+              onLayout={floatingTarget.onLayout}
+              collapsable={false}
+              style={({ pressed }) => [styles.floating, { bottom: bottomChrome + spacing.md }, pressed && styles.floatingPressed]}
+            >
+              <Icon name={floating.icon} size={iconSize.lg} color={colors.primaryText} />
+            </Pressable>
+          ) : null}
+
+          {toast ? (
+            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + floatingSpace + spacing.sm }]}>
+              <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
+                <Icon name="info" size={iconSize.md} color={colors.onInverse} />
+                <Text style={styles.toastText}>{toast}</Text>
+              </View>
             </View>
           ) : null}
         </View>
@@ -486,15 +574,18 @@ export function Row({
   label,
   value,
   emphasis,
+  negative,
 }: {
   label: string;
   value: string;
   emphasis?: boolean;
+  /** A figure below zero (e.g. more money out than in): shown in red. */
+  negative?: boolean;
 }) {
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, emphasis && styles.rowValueStrong]}>{value}</Text>
+      <Text style={[styles.rowValue, emphasis && styles.rowValueStrong, negative && styles.rowValueNegative]}>{value}</Text>
     </View>
   );
 }
@@ -514,6 +605,8 @@ type ButtonProps = {
   loading?: boolean;
   /** A symbol before the label. */
   icon?: AndroidSymbol;
+  /** A picture before the label instead of a symbol, such as a brand mark. */
+  leading?: ReactNode;
 };
 
 export function Button({
@@ -524,6 +617,7 @@ export function Button({
   disabledOpacity,
   loading,
   icon,
+  leading,
 }: ButtonProps) {
   const ink = variant === 'secondary' ? colors.text : colors.primaryText;
   return (
@@ -544,6 +638,8 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator size="small" color={ink} />
+      ) : leading ? (
+        leading
       ) : icon ? (
         <Icon name={icon} size={iconSize.md} color={ink} />
       ) : null}
@@ -560,15 +656,22 @@ export function Button({
   );
 }
 
-export function Pill({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+/** A small label. `solid` makes a warning pill a filled amber badge that stands out. */
+export function Pill({ label, tone = 'neutral', solid }: { label: string; tone?: Tone; solid?: boolean }) {
+  const look = solid && tone === 'warning' ? solidWarning : toneTones[tone];
   return (
-    <View style={[styles.pill, toneTones[tone].bg]}>
-      <Text style={[styles.pillLabel, toneTones[tone].fg]} numberOfLines={1}>
+    <View style={[styles.pill, look.bg]}>
+      <Text style={[styles.pillLabel, look.fg]} numberOfLines={1}>
         {label}
       </Text>
     </View>
   );
 }
+
+const solidWarning = themed(() => ({
+  bg: { backgroundColor: colors.warningFill },
+  fg: { color: colors.onWarningFill },
+}));
 
 const toneTones = themed(() => ({
   neutral: { bg: { backgroundColor: colors.surfaceAlt }, fg: { color: colors.textMuted } },
@@ -995,7 +1098,34 @@ const styles = themed(() => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
   },
+  toastWrap: { position: 'absolute', left: spacing.lg, right: spacing.lg, alignItems: 'center' },
+  floating: {
+    position: 'absolute',
+    right: spacing.lg,
+    width: touch.big,
+    height: touch.big,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    ...elevation.raised,
+  },
+  floatingPressed: { opacity: 0.85, transform: [{ scale: 0.96 }] },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: touch.minHeight,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.lg,
+    backgroundColor: colors.inverse,
+    ...elevation.raised,
+  },
+  toastText: { flexShrink: 1, fontSize: typeScale.body, fontWeight: '600', color: colors.onInverse },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
+  fadeRow: { flexDirection: 'row', gap: spacing.sm },
+  fadeRight: { position: 'absolute', top: 0, bottom: 0, right: 0, flexDirection: 'row' },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   back: {
@@ -1101,6 +1231,7 @@ const styles = themed(() => StyleSheet.create({
     textAlign: 'right',
   },
   rowValueStrong: { fontWeight: '700' },
+  rowValueNegative: { color: colors.danger },
   amount: { fontFamily: fonts.display, fontSize: typeScale.heading, color: colors.text, fontVariant: ['tabular-nums'] },
   amountLg: { fontSize: typeScale.display },
   amountSm: { fontSize: typeScale.body },

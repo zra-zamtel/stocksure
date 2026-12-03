@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { SmartInvoicePanel } from '@/components/smart-invoice-panel';
 import { IconButton, Screen } from '@/components/ui';
 import { useI18n } from '@/i18n';
@@ -11,7 +12,7 @@ export default function SmartInvoiceScreen() {
     <Screen
       title={t('si.title')}
       subtitle={t('si.subtitle')}
-      action={<IconButton name="close" label={t('common.back')} onPress={() => router.back()} />}
+      action={<IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />}
     >
       <SmartInvoicePanel />
     </Screen>

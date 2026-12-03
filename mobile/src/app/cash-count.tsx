@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -37,7 +38,7 @@ export default function CashCountScreen() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ counted: Ngwee; expected: Ngwee } | null>(null);
 
-  const done = <Button label={t('money.cash.done')} icon="check" onPress={() => router.back()} />;
+  const done = <Button label={t('money.cash.done')} icon="check" onPress={() => goBack(router)} />;
 
   if (!data) {
     return (

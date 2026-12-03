@@ -70,7 +70,7 @@ async function syncRenewing(
 /** Status and a manual trigger for the Settings screen. */
 export function useSync() {
   const db = useSQLiteContext();
-  const { deviceToken, renewDeviceToken } = useAuth();
+  const { deviceToken, renewDeviceToken, ownerPreview } = useAuth();
   const [status, setStatus] = useState<SyncStatus>({
     pending: 0,
     lastSyncAt: null,
@@ -91,7 +91,8 @@ export function useSync() {
 
   const run = useCallback(async () => {
     if (!deviceToken) {
-      setProblem('expired');
+      // A shop never saved online has nothing to renew; "Save your shop" covers it.
+      if (ownerPreview?.email) setProblem('expired');
       return;
     }
     setBusy(true);
@@ -104,7 +105,7 @@ export function useSync() {
       setBusy(false);
       await refresh();
     }
-  }, [db, deviceToken, renewDeviceToken, refresh]);
+  }, [db, deviceToken, renewDeviceToken, refresh, ownerPreview?.email]);
 
   return { ...status, busy, problem: current, syncNow: run, refresh };
 }

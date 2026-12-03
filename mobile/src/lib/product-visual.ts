@@ -2,6 +2,47 @@
 // for what it is. Pure so it can be tested without rendering.
 import type { AndroidSymbol } from 'expo-symbols';
 
+/**
+ * Specific items, matched on the product name before anything else, so a
+ * shop's starter items do not all share their category's icon. Nyanja names
+ * from the starter lists are included.
+ */
+const NAME_RULES: readonly [RegExp, AndroidSymbol][] = [
+  [/\begg|mazira/i, 'egg'],
+  [/bread|buledi|\bbuns?\b|scone|cake/i, 'bakery_dining'],
+  [/\brice\b|mpunga/i, 'rice_bowl'],
+  [/mealie|\bufa\b|maize|flour/i, 'grain'],
+  [/cooking oil|ophikira/i, 'water_drop'],
+  [/kapenta|\bfish|nsomba/i, 'set_meal'],
+  [/\bsoya/i, 'nutrition'],
+  [/crisp|\bchips\b|makiripsi/i, 'fastfood'],
+  [/energy drink|mphamvu/i, 'bolt'],
+  [/^water$|^madzi$/i, 'water_full'],
+  [/\bwine|vinyo/i, 'wine_bar'],
+  [/vodka|whisk|wisiki|\bgin\b|brandy/i, 'liquor'],
+  [/washing powder|wochapira/i, 'local_laundry_service'],
+  [/\bsoap|\bsopo\b/i, 'soap'],
+  [/candle|kandulo/i, 'candle'],
+  [/\bmatches\b|machesi/i, 'local_fire_department'],
+  [/\btorch|tochi/i, 'flashlight_on'],
+  [/power bank|pawa banki/i, 'battery_charging_full'],
+  [/batteries|battery|mabatire/i, 'battery_full'],
+  [/airtime|\bma unit\b/i, 'sim_card'],
+  [/memory card|memori/i, 'sd_card'],
+  [/\bcable|chingwe/i, 'cable'],
+  [/flash drive|^flash$/i, 'usb'],
+  [/headphone|mahedifoni/i, 'headphones'],
+  [/earphone|maeyafoni/i, 'earbuds'],
+  [/charger|chaja/i, 'power'],
+  [/blanket|bulangeti/i, 'bed'],
+  [/curtain|makatani/i, 'curtains'],
+  [/lipstick|lipstiki/i, 'brush'],
+  [/shirt|blouse|\btop\b|malaya|bulauzi|t-shati|jersey|\bjesi\b/i, 'apparel'],
+  [/painkiller|ululu/i, 'medication'],
+  [/vitamin/i, 'pill'],
+  [/plaster|pulasitala/i, 'healing'],
+];
+
 /** First match wins; categories are checked before the product name. */
 const RULES: readonly [RegExp, AndroidSymbol][] = [
   [/shoe|sneaker|sandal|boot|slipper|heel/i, 'steps'],
@@ -22,6 +63,7 @@ const RULES: readonly [RegExp, AndroidSymbol][] = [
 export const FALLBACK_PRODUCT_ICON: AndroidSymbol = 'inventory_2';
 
 export function productIcon(category?: string | null, name?: string | null): AndroidSymbol {
+  if (name) for (const [pattern, icon] of NAME_RULES) if (pattern.test(name)) return icon;
   for (const text of [category, name]) {
     if (!text) continue;
     for (const [pattern, icon] of RULES) if (pattern.test(text)) return icon;
@@ -30,7 +72,11 @@ export function productIcon(category?: string | null, name?: string | null): And
 }
 
 /** Every icon this module can return, for the glyph test. */
-export const PRODUCT_ICONS: readonly AndroidSymbol[] = [...RULES.map(([, icon]) => icon), FALLBACK_PRODUCT_ICON];
+export const PRODUCT_ICONS: readonly AndroidSymbol[] = [
+  ...NAME_RULES.map(([, icon]) => icon),
+  ...RULES.map(([, icon]) => icon),
+  FALLBACK_PRODUCT_ICON,
+];
 
 /**
  * A stable tint slot for a product, so the same product keeps its colour on

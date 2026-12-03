@@ -2,9 +2,9 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/auth/session';
-import { Hint, Notice, PinBoxes } from '@/components/auth';
+import { CODE_LENGTH, CodeBoxes, Hint, Notice, PinBoxes } from '@/components/auth';
 import { SetupStep } from '@/components/onboarding';
-import { Button, Field, TextLink } from '@/components/ui';
+import { Button, TextLink } from '@/components/ui';
 import {
   formatPhone,
   validatePinReset,
@@ -120,7 +120,7 @@ export default function PinResetScreen() {
           <Button
             label={submitting ? t('auth.reset.submitting') : t('auth.reset.submit')}
             loading={submitting}
-            disabled={submitting || requesting || code.length < 6 || pin.length < 4 || confirmPin.length < 4}
+            disabled={submitting || requesting || code.length < CODE_LENGTH || pin.length < 4 || confirmPin.length < 4}
             onPress={handleReset}
           />
         ) : (
@@ -149,22 +149,15 @@ export default function PinResetScreen() {
           ) : null}
 
           <View style={styles.fields}>
-            <Field
+            {/* The same boxes as every code; it waits for the new PIN, so no auto-send. */}
+            <CodeBoxes
               label={t('auth.reset.code')}
               value={code}
-              onChangeText={(value) => {
-                setCode(value.replace(/\D/g, ''));
+              onChange={(value) => {
+                setCode(value);
                 if (codeError) setCodeError(null);
               }}
               error={codeError}
-              autoComplete="one-time-code"
-              textContentType="oneTimeCode"
-              placeholder="123456"
-              keyboardType="numeric"
-              icon="sms"
-              maxLength={6}
-              autoFocus
-              required
             />
             <PinBoxes
               label={t('auth.reset.newPin')}

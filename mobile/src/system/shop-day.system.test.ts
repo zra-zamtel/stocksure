@@ -193,6 +193,7 @@ describe('ST-02 a full trading day', () => {
       discounts: 1000,
       cost: 10000 + 2000 + 5000 + 5000,
       grossProfit: 35000 - 22000,
+      unknownCostLines: 0,
     });
 
     // The Sales list shows every sale, newest first, with the void kept.

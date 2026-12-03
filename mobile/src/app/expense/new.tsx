@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -110,7 +111,7 @@ export default function NewExpenseScreen() {
     return (
       <Screen
         title={t('expense.list.title')}
-        footer={<Button label={t('money.cash.done')} icon="check" onPress={() => router.back()} />}
+        footer={<Button label={t('money.cash.done')} icon="check" onPress={() => goBack(router)} />}
       >
         <View style={styles.row} accessibilityLiveRegion="polite">
           <Icon name="check_circle" size={iconSize.xl} color={colors.success} />

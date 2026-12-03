@@ -3,6 +3,7 @@ import {
   CLEAN_STATE,
   ONLINE_AFTER_FAILURES,
   cooldownMsAfter,
+  longestPinLength,
   evaluate,
   registerFailure,
   waitLabelParts,
@@ -19,6 +20,18 @@ function failTimes(count: number, uptime = 0): GuardState {
 }
 
 describe('UT-PIN-GUARD wrong-PIN lockout', () => {
+  it('UT-PIN-GUARD-OFFLINE never needs an online sign-in before the shop is saved', () => {
+    let state = CLEAN_STATE;
+    for (let i = 0; i < ONLINE_AFTER_FAILURES + 2; i += 1) state = registerFailure(state, 0, 'offline');
+    const now = evaluate(state, 0, 'offline').status;
+    expect(now.requiresOnline).toBe(false);
+    expect(now.remainingMs).toBe(60 * MINUTE);
+    // After the hour the PIN can be tried again.
+    expect(evaluate(state, 60 * MINUTE, 'offline').status.remainingMs).toBe(0);
+    // The same count on a saved shop needs the email sign-in.
+    expect(evaluate(state, 0, 'online').status.requiresOnline).toBe(true);
+  });
+
   it('UT-PIN-GUARD-01 lets the first two wrong PINs through without a wait', () => {
     expect(cooldownMsAfter(1)).toBe(0);
     expect(cooldownMsAfter(2)).toBe(0);
@@ -26,7 +39,7 @@ describe('UT-PIN-GUARD wrong-PIN lockout', () => {
   });
 
   it('UT-PIN-GUARD-02 makes the waits longer as wrong PINs pile up', () => {
-    expect([3, 4, 5, 6, 7, 8, 9].map(cooldownMsAfter)).toEqual([
+    expect([3, 4, 5, 6, 7, 8, 9].map((failures) => cooldownMsAfter(failures))).toEqual([
       30 * SECOND, 30 * SECOND, MINUTE, MINUTE, 5 * MINUTE, 5 * MINUTE, 15 * MINUTE,
     ]);
   });
@@ -68,5 +81,23 @@ describe('UT-PIN-GUARD wrong-PIN lockout', () => {
     expect(waitLabelParts(MINUTE)).toEqual({ unit: 'seconds', count: 60 });
     expect(waitLabelParts(5 * MINUTE)).toEqual({ unit: 'minutes', count: 5 });
     expect(waitLabelParts(14 * MINUTE + 10 * SECOND)).toEqual({ unit: 'minutes', count: 15 });
+  });
+});
+
+describe('longestPinLength', () => {
+  it('is unknown until someone has signed in or set a PIN', () => {
+    expect(longestPinLength({})).toBeNull();
+  });
+
+  it('checks a 4-digit PIN on the fourth digit', () => {
+    expect(longestPinLength({ owner: 4 })).toBe(4);
+  });
+
+  it('waits for the longest PIN on the phone, so a short prefix is never a wrong try', () => {
+    expect(longestPinLength({ owner: 4, staff: 6 })).toBe(6);
+  });
+
+  it('ignores junk values', () => {
+    expect(longestPinLength({ owner: Number.NaN, staff: 0 })).toBeNull();
   });
 });

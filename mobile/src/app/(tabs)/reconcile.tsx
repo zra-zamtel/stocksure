@@ -401,7 +401,7 @@ export default function ReconcileScreen() {
           <View style={styles.stripRows}>
             <Row label={t('money.today.in')} value={formatKwacha(today.moneyIn)} />
             <Row label={t('money.today.out')} value={formatKwacha(moneyOut)} />
-            <Row label={t('money.today.left')} value={formatKwacha(left)} emphasis />
+            <Row label={t('money.today.left')} value={formatKwacha(left)} emphasis negative={left < 0} />
           </View>
           <Icon name="chevron_right" size={iconSize.md} color={colors.textMuted} />
         </PressScale>
@@ -565,9 +565,14 @@ export default function ReconcileScreen() {
       {seesMoney && history.length > 0 ? (
         <>
           <ListRow
-            icon="history"
+            icon={notClosed > 0 ? 'pending_actions' : 'history'}
+            iconTone={notClosed > 0 ? 'warning' : undefined}
             title={t('money.history.title')}
-            meta={notClosed > 0 ? t('money.history.summary', { count: notClosed }) : null}
+            // Days left open are waiting on the owner: an amber count and what to do.
+            meta={notClosed > 0 ? t('money.history.prompt') : null}
+            below={
+              notClosed > 0 ? <Pill solid tone="warning" label={t('money.history.summary', { count: notClosed })} /> : null
+            }
             onPress={() => setShowDays((value) => !value)}
           />
           {showDays ? (
