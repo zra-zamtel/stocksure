@@ -1,23 +1,30 @@
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.core.shop_scope import ShopScopedMixin
 from apps.tax.models import TaxEstimate
 
 from . import services
+from .ai import get_taxmate_reader
 from .models import ReviewedAnswer, TaxMateQuery
 from .serializers import AskSerializer
 
 
 class AskView(ShopScopedMixin, APIView):
     owner_only = True
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "taxmate"
 
     def post(self, request):
         s = AskSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
-        match, score, payload = services.ask(d["question"], d["language"])
+        match, score, payload = services.answer_question(
+            d["question"], d["language"], d["history"],
+            services.current_shop_context(self.shop), reader=get_taxmate_reader(),
+        )
         TaxMateQuery.objects.create(
             shop=self.shop, user=request.user, question=d["question"], language=d["language"],
             matched=match, score=score, answered=payload["answered"],

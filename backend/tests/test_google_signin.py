@@ -123,3 +123,64 @@ class GoogleSignInTests(TestCase):
     def test_off_when_not_configured(self):
         response = self.post()
         self.assertEqual(response.status_code, 503)
+
+
+@override_settings(GOOGLE_CLIENT_IDS=[WEB_CLIENT])
+class GoogleLoginTests(TestCase):
+    """POST /api/v1/auth/google/login: an owner who already has an account."""
+
+    endpoint = "/api/v1/auth/google/login"
+
+    def setUp(self):
+        cache.clear()
+
+    def login(self, response=None):
+        with patch("apps.accounts.google.httpx.get", return_value=response or tokeninfo()):
+            return self.client.post(self.endpoint, data=json.dumps({"idToken": "token"}), content_type="application/json")
+
+    def save_shop_with_google(self):
+        body = {"idToken": "token", "id": "owner_phone", "name": "Elton", "phone": "0971234567", "pinHash": PIN_HASH}
+        with patch("apps.accounts.google.httpx.get", return_value=tokeninfo()):
+            self.client.post("/api/v1/auth/google", data=json.dumps(body), content_type="application/json")
+        return User.objects.get(email="owner@gmail.com")
+
+    def test_signs_in_an_owner_saved_with_google(self):
+        user = self.save_shop_with_google()
+        response = self.login()
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(data["owner"]["email"], user.email)
+        self.assertTrue(data["deviceToken"])
+
+    def test_signs_in_an_owner_who_confirmed_the_email_by_code(self):
+        user = self.save_shop_with_google()
+        user.email = "Owner@Gmail.com"
+        user.save(update_fields=["email"])
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_an_unknown_google_account_has_no_shop(self):
+        response = self.login()
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["code"], "google_no_account")
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_an_unconfirmed_email_is_not_signed_in(self):
+        user = self.save_shop_with_google()
+        user.email_verified_at = None
+        user.save(update_fields=["email_verified_at"])
+        self.assertEqual(self.login().status_code, 404)
+
+    def test_a_staff_member_is_not_signed_in_as_an_owner(self):
+        user = self.save_shop_with_google()
+        Membership.objects.filter(user=user).update(role=Membership.Role.ASSISTANT)
+        self.assertEqual(self.login().status_code, 404)
+
+    def test_a_bad_token_is_refused(self):
+        self.save_shop_with_google()
+        response = self.login(tokeninfo(aud="someone-else"))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "google_invalid")
+
+    @override_settings(GOOGLE_CLIENT_IDS=[])
+    def test_off_when_not_configured(self):
+        self.assertEqual(self.login().status_code, 503)

@@ -40,6 +40,7 @@ describe('role permission matrix', () => {
     expect(canAccessScreen('owner', 'staff')).toBe(true);
     expect(canAccessScreen('owner', 'tax')).toBe(true);
     expect(canAccessScreen('owner', 'taxPot')).toBe(true);
+    expect(canAccessScreen('owner', 'taxmate')).toBe(true);
     expect(canAccessScreen('owner', 'insights')).toBe(true);
     expect(canAccessScreen('owner', 'productNew')).toBe(true);
     expect(canAccessScreen('owner', 'productDetail')).toBe(true);
@@ -58,6 +59,7 @@ describe('role permission matrix', () => {
   it('blocks every owner-only screen for staff, including by deep link', () => {
     expect(canAccessScreen('staff', 'settings')).toBe(false);
     expect(canAccessScreen('staff', 'staff')).toBe(false);
+    expect(canAccessScreen('staff', 'taxmate')).toBe(false);
     expect(canAccessScreen('staff', 'tax')).toBe(false);
     expect(canAccessScreen('staff', 'taxPot')).toBe(false);
     expect(canAccessScreen('staff', 'insights')).toBe(false);

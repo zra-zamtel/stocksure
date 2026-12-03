@@ -1,14 +1,22 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { GoogleMark } from '@/components/google-mark';
 import { CODE_LENGTH, CodeBoxes, Notice, successBeat } from '@/components/auth';
 import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
 import { isValidEmail } from '@/core';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
-import { spacing } from '@/theme/tokens';
+import {
+  GOOGLE_SIGN_IN_AVAILABLE,
+  GoogleSignInFailure,
+  googleErrorFromParam,
+  type GoogleSignInProblem,
+} from '@/lib/google-signin';
+import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
 const API_ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
   offline: 'auth.email.error.offline',
@@ -18,6 +26,16 @@ const API_ERROR_KEYS: Partial<Record<ApiErrorCode, string>> = {
   'too-many-attempts': 'auth.code.error.tooMany',
   validation: 'auth.email.error.validation',
   server: 'auth.email.error.server',
+  'google-no-account': 'auth.google.error.noAccount',
+  'google-invalid': 'auth.google.error.failed',
+  'google-unavailable': 'auth.google.error.server',
+};
+
+const GOOGLE_PROBLEM_KEYS: Record<GoogleSignInProblem, string> = {
+  unavailable: 'auth.google.error.unavailable',
+  'no-play-services': 'saveShop.google.error.playServices',
+  misconfigured: 'auth.google.error.misconfigured',
+  failed: 'auth.google.error.failed',
 };
 
 /**
@@ -35,18 +53,26 @@ export default function EmailSignInScreen() {
   const router = useRouter();
   const {
     beginOwnerLogin,
+    beginOwnerGoogleLogin,
     beginOwnerEmailCode,
+    hasOwner,
     beginOwnerPasswordReset,
     ownerPreview,
     requestOwnerPasswordReset,
   } = useAuth();
 
+  // In the browser, a Google sign-in that failed after the page came back
+  // from Google lands here with the reason.
+  const { googleError } = useLocalSearchParams<{ googleError?: string }>();
+  const [returnedGoogleError] = useState(() => (googleError ? googleErrorFromParam(googleError) : null));
   const [step, setStep] = useState<Step>('password');
   const [email, setEmail] = useState(ownerPreview?.email ?? '');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    returnedGoogleError ? describe(returnedGoogleError) : null
+  );
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [newPasswordError, setNewPasswordError] = useState<string | null>(null);
@@ -55,6 +81,10 @@ export default function EmailSignInScreen() {
   const [demoCode, setDemoCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState(false);
+  // Google found no saved shop for the account: offer to start one.
+  const [googleNoShop, setGoogleNoShop] = useState(
+    () => returnedGoogleError instanceof ApiError && returnedGoogleError.code === 'google-no-account'
+  );
   // Bumped on a wrong code, which shakes the boxes.
   const [shakeKey, setShakeKey] = useState(0);
 
@@ -74,6 +104,7 @@ export default function EmailSignInScreen() {
   }
 
   function describe(cause: unknown): string {
+    if (cause instanceof GoogleSignInFailure) return t(GOOGLE_PROBLEM_KEYS[cause.problem]);
     if (cause instanceof ApiError) {
       return t(API_ERROR_KEYS[cause.code] ?? 'auth.email.error.server');
     }
@@ -107,6 +138,27 @@ export default function EmailSignInScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // Show it once, then take it out of the address.
+  useEffect(() => {
+    if (googleError) router.setParams({ googleError: undefined });
+  }, [googleError, router]);
+
+  function handleGoogleSignIn() {
+    setGoogleNoShop(false);
+    void run(async () => {
+      try {
+        const result = await beginOwnerGoogleLogin();
+        if (result === 'cancelled') return;
+        // The page is leaving for Google: keep the button busy until it goes.
+        if (result === 'redirecting') return new Promise<void>(() => undefined);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === 'google-no-account') setGoogleNoShop(true);
+        throw cause;
+      }
+      router.replace('/set-phone-pin');
+    });
   }
 
   function handlePasswordSignIn() {
@@ -234,7 +286,7 @@ export default function EmailSignInScreen() {
       eyebrow={t('auth.email.eyebrow')}
       title={resetting ? t('auth.code.resetTitle') : t('auth.email.title')}
       subtitle={resetting ? t('auth.code.resetSubtitle') : t('auth.email.subtitle')}
-      onBack={() => (step === 'password' ? router.back() : goTo('password'))}
+      onBack={() => (step === 'password' ? goBack(router) : goTo('password'))}
       backLabel={t('common.back')}
       footer={footer}
     >
@@ -244,6 +296,23 @@ export default function EmailSignInScreen() {
         <Notice tone="warning">
           {`${t('auth.reset.demoCode', { code: demoCode })}\n${t('auth.code.demoNote')}`}
         </Notice>
+      ) : null}
+
+      {step === 'password' && GOOGLE_SIGN_IN_AVAILABLE ? (
+        <>
+          <Button
+            label={t('saveShop.google.action')}
+            leading={<GoogleMark />}
+            variant="secondary"
+            disabled={busy}
+            onPress={handleGoogleSignIn}
+          />
+          <View style={styles.or} accessibilityRole="text">
+            <View style={styles.rule} />
+            <Text style={styles.orText}>{t('saveShop.google.or')}</Text>
+            <View style={styles.rule} />
+          </View>
+        </>
       ) : null}
 
       <View style={styles.fields}>
@@ -324,12 +393,23 @@ export default function EmailSignInScreen() {
       ) : null}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {googleNoShop && !hasOwner ? (
+        // A new owner sets up the shop first, then saves it with Google.
+        <View style={styles.center}>
+          <TextLink accent label={t('auth.google.startShop')} onPress={() => router.replace('/onboarding/start')} />
+        </View>
+      ) : null}
     </SetupStep>
   );
 }
 
-const styles = StyleSheet.create({
-  fields: { gap: spacing.md },
-  end: { alignItems: 'flex-end', marginTop: -spacing.sm },
-  center: { alignItems: 'center' },
-});
+const styles = themed(() =>
+  StyleSheet.create({
+    fields: { gap: spacing.md },
+    end: { alignItems: 'flex-end', marginTop: -spacing.sm },
+    center: { alignItems: 'center' },
+    or: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    orText: { fontSize: typeScale.label, color: colors.textMuted },
+  })
+);

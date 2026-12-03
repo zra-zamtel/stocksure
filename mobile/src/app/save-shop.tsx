@@ -1,8 +1,9 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { GoogleMark } from '@/components/google-mark';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { SetupStep } from '@/components/onboarding';
@@ -11,14 +12,19 @@ import { formatPhone, isValidEmail, isValidPassword, isValidPhone } from '@/core
 import { countSales } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
-import { GOOGLE_SIGN_IN_AVAILABLE, GoogleSignInFailure, type GoogleSignInProblem } from '@/lib/google-signin';
+import {
+  GOOGLE_SIGN_IN_AVAILABLE,
+  GoogleSignInFailure,
+  googleErrorFromParam,
+  type GoogleSignInProblem,
+} from '@/lib/google-signin';
 import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
 
 const GOOGLE_PROBLEM_KEYS: Record<GoogleSignInProblem, string> = {
   unavailable: 'saveShop.google.error.unavailable',
   'no-play-services': 'saveShop.google.error.playServices',
-  misconfigured: 'saveShop.google.error.failed',
+  misconfigured: 'auth.google.error.misconfigured',
   failed: 'saveShop.google.error.failed',
 };
 
@@ -59,6 +65,16 @@ export default function SaveShopScreen() {
   const [phoneTaken, setPhoneTaken] = useState<string | null>(null);
   const [newPhone, setNewPhone] = useState('');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  // In the browser, saving with Google that failed after the page came back
+  // from Google lands here with the reason.
+  const { googleError } = useLocalSearchParams<{ googleError?: string }>();
+  useEffect(() => {
+    if (!googleError) return;
+    explain(googleErrorFromParam(googleError));
+    router.setParams({ googleError: undefined });
+    // explain only sets this screen's state; run once per returned error.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleError]);
   const phoneRef = useRef<ComponentRef<typeof TextInput>>(null);
   const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -124,10 +140,13 @@ export default function SaveShopScreen() {
     setSaving(true);
     try {
       if (phoneTaken !== null) await changeUnsavedPhone(newPhone);
-      if ((await saveShopWithGoogle()) === 'cancelled') {
+      const result = await saveShopWithGoogle();
+      if (result === 'cancelled') {
         setSaving(false);
         return;
       }
+      // The page is leaving for Google; the root layout finishes when it comes back.
+      if (result === 'redirecting') return;
       // Google proved the address, so there is no code to type: back to Home.
       router.replace('/');
     } catch (cause) {
@@ -198,7 +217,7 @@ export default function SaveShopScreen() {
           <>
             <Button
               label={t('saveShop.google.action')}
-              icon="account_circle"
+              leading={<GoogleMark />}
               variant="secondary"
               disabled={saving}
               onPress={() => void saveWithGoogle()}

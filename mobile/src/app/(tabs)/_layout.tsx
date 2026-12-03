@@ -1,6 +1,6 @@
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Tabs, usePathname, useRouter, type Href } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Easing, StyleSheet, Text, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -10,13 +10,19 @@ import Animated, {
   Easing as ReEasing,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PlatformPressable } from 'expo-router/build/react-navigation/elements/index';
+import type { BottomTabBarButtonProps } from 'expo-router/build/react-navigation/bottom-tabs/index';
 import { useAuth } from '@/auth/session';
+import { canAccessScreen } from '@/core';
 import { PressScale } from '@/components/big-ui';
-import { Icon } from '@/components/ui';
+import { FloatingActionContext, Icon, type FloatingAction } from '@/components/ui';
 import { useOpenQuestions } from '@/db/hooks';
 import { useAutoSync } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
 import { useMoneyVersion } from '@/lib/money-changed';
+import { buildSteps } from '@/tour/steps';
+import { TourProvider } from '@/tour/tour';
+import { useTourTarget, type TargetId } from '@/tour/registry';
 import { colors, elevation, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 export default function TabsLayout() {
@@ -32,8 +38,26 @@ export default function TabsLayout() {
   // breathing room even on phones that report no bottom inset.
   const bottomPad = Math.max(insets.bottom, 0) + 10;
   const reduceMotion = useReducedMotion();
+  const router = useRouter();
+  // TaxMate floats over every tab screen for owners (the server answers owners only).
+  const askTaxMate = useMemo<FloatingAction | null>(
+    () =>
+      canAccessScreen(user?.role, 'taxmate')
+        ? { icon: 'forum', label: t('taxmate.ask'), onPress: () => router.push('/taxmate' as Href) }
+        : null,
+    [router, t, user?.role]
+  );
+
+  const canSell = can('sales.record');
+  const canTax = can('tax.view');
+  const tourSteps = useMemo(
+    () => buildSteps({ canSell, canTax, canTaxMate: askTaxMate !== null }),
+    [askTaxMate, canSell, canTax]
+  );
 
   return (
+    <FloatingActionContext.Provider value={askTaxMate}>
+    <TourProvider steps={tourSteps}>
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -83,6 +107,7 @@ export default function TabsLayout() {
           name="products"
           options={{
             title: t('nav.stock'),
+            tabBarButton: (props) => <TourTabButton target="stock" {...props} />,
             tabBarIcon: ({ color, focused }) => <TabIcon name="inventory_2" color={color} focused={focused} />,
           }}
         />
@@ -100,6 +125,7 @@ export default function TabsLayout() {
           name="reconcile"
           options={{
             title: t('nav.money'),
+            tabBarButton: (props) => <TourTabButton target="money" {...props} />,
             tabBarIcon: ({ color, focused }) => <TabIcon name="payments" color={color} focused={focused} />,
             tabBarBadge: waiting > 0 ? waiting : undefined,
           }}
@@ -114,12 +140,22 @@ export default function TabsLayout() {
           name="tax"
           options={{
             title: t('nav.tax'),
+            tabBarButton: (props) => <TourTabButton target="tax" {...props} />,
             tabBarIcon: ({ color, focused }) => <TabIcon name="account_balance" color={color} focused={focused} />,
           }}
         />
       </Tabs.Protected>
     </Tabs>
+    </TourProvider>
+    </FloatingActionContext.Provider>
   );
+}
+
+/** The default tab button, marked so the tour can point at it. */
+function TourTabButton({ target: targetId, ...props }: BottomTabBarButtonProps & { target: TargetId }) {
+  const target = useTourTarget(targetId);
+  // eslint-disable-next-line react-hooks/refs -- callback ref, not a ref read
+  return <PlatformPressable {...props} ref={target.attach} onLayout={target.onLayout} />;
 }
 
 /**
@@ -130,8 +166,10 @@ export default function TabsLayout() {
 function SellTabButton({ style }: { style?: StyleProp<ViewStyle> }) {
   const { t } = useI18n();
   const router = useRouter();
+  const target = useTourTarget('sell');
   return (
-    <View style={[style, styles.sellSlot]}>
+    // eslint-disable-next-line react-hooks/refs -- callback ref, not a ref read
+    <View style={[style, styles.sellSlot]} ref={target.attach} onLayout={target.onLayout} collapsable={false}>
       <PressScale onPress={() => router.push('/sale/new')} accessibilityLabel={t('nav.sell')} style={styles.sellPress}>
         <View style={styles.sellButton}>
           <Icon name="point_of_sale" size={iconSize.lg} color={colors.blueOnInk} />

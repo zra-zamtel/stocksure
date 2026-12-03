@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -430,7 +431,7 @@ export default function NewSaleScreen() {
           icon="lock"
           title={t('permission.denied')}
           message={t('sale.noAccess')}
-          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => router.back() }}
+          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => goBack(router) }}
         />
       </Screen>
     );
@@ -442,7 +443,7 @@ export default function NewSaleScreen() {
         total={done.total}
         method={done.method}
         onNewSale={() => setDone(null)}
-        onDone={() => router.back()}
+        onDone={() => goBack(router)}
         onReceipt={() => router.replace(`/sale/${done.saleId}`)}
       />
     );

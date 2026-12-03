@@ -1,5 +1,6 @@
 import * as Print from 'expo-print';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
@@ -165,7 +166,7 @@ export default function TradingRecordScreen() {
     <Screen
       title={t('tr.title')}
       subtitle={t('tr.subtitle')}
-      action={<IconButton name="close" label={t('common.back')} onPress={() => router.back()} />}
+      action={<IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />}
     >
       {deviceToken ? null : <ConnectNotice title={t('connect.forRecord')} />}
       {error ? <Notice tone="error">{error}</Notice> : null}

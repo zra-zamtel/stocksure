@@ -1,5 +1,6 @@
-import { memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
+import { goBack } from '../lib/go-back';
 import { BottomTabBarHeightContext } from 'expo-router/tabs';
 import { useI18n } from '../i18n';
 import {
@@ -29,6 +30,8 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useTourTarget } from '../tour/registry';
+import { showsFloatingAction } from '../lib/floating-action';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
 import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
@@ -163,6 +166,16 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
+/**
+ * One round button floating at the bottom right of every tab screen, above
+ * whatever sits at the bottom (the tab bar, or a screen's footer button). The
+ * tabs layout provides it (TaxMate, for owners); Screen draws it so it never
+ * covers a footer, hides it while the keyboard is up, and leaves room for it
+ * at the end of the page.
+ */
+export type FloatingAction = { icon: AndroidSymbol; label: string; onPress: () => void };
+export const FloatingActionContext = createContext<FloatingAction | null>(null);
+
 export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false, toast }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
@@ -174,7 +187,8 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // Pushed screens (Add product, Record sale…) get a visible way back, not
   // only Android's back gesture. Tabs in the bar are top level, so they never
   // show it; tab routes kept off the bar (offBar) do.
-  const showBack = (offBar || (back && tabBarHeight === 0)) && router.canGoBack();
+  // With no history (a reload or a link) it still shows, and goes Home.
+  const showBack = offBar || (back && tabBarHeight === 0);
   // The keyboard covers the tab bar and the phone's nav bar, so while it is up
   // the footer drops that space and sits straight on top of the keyboard.
   const keyboardVisible = useKeyboardVisible();
@@ -188,6 +202,11 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // a soft fade above the floating footer button so content slides under it.
   const bottomSolid = bottomEdge;
   const bottomSoft = Math.max(bottomChrome - bottomSolid, 0) + spacing.xxl;
+  // The floating action shows only on tab screens in the bar, never over the keyboard.
+  const floating = useContext(FloatingActionContext);
+  const showFloating = showsFloatingAction({ hasAction: floating !== null, tabBarHeight, offBar, keyboardVisible });
+  const floatingSpace = showFloating ? touch.big + spacing.md : 0;
+  const floatingTarget = useTourTarget('taxmate');
 
   const body = (
     <View style={[styles.body, { paddingTop: insets.top + spacing.lg }]}>
@@ -195,7 +214,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.iconButtonPressed]}
         >
@@ -232,14 +251,14 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
           {scroll ? (
             <ScrollView
               // Past the fade above the chrome, so the last row is never under it.
-              contentContainerStyle={{ paddingBottom: bottomChrome + layout.scrollTail }}
+              contentContainerStyle={{ paddingBottom: bottomChrome + floatingSpace + layout.scrollTail }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {body}
             </ScrollView>
           ) : (
-            <View style={[styles.safe, { paddingBottom: bottomChrome }]}>{body}</View>
+            <View style={[styles.safe, { paddingBottom: bottomChrome + floatingSpace }]}>{body}</View>
           )}
 
           {/* Soft fades instead of hard edges, so content slides under the chrome. */}
@@ -257,8 +276,25 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
             </View>
           ) : null}
 
+          {showFloating && floating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={floating.label}
+              onPress={floating.onPress}
+              hitSlop={8}
+              // eslint-disable-next-line react-hooks/refs -- tour target callbacks, not ref reads
+              ref={floatingTarget.attach}
+              // eslint-disable-next-line react-hooks/refs
+              onLayout={floatingTarget.onLayout}
+              collapsable={false}
+              style={({ pressed }) => [styles.floating, { bottom: bottomChrome + spacing.md }, pressed && styles.floatingPressed]}
+            >
+              <Icon name={floating.icon} size={iconSize.lg} color={colors.primaryText} />
+            </Pressable>
+          ) : null}
+
           {toast ? (
-            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + spacing.sm }]}>
+            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + floatingSpace + spacing.sm }]}>
               <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
                 <Icon name="info" size={iconSize.md} color={colors.onInverse} />
                 <Text style={styles.toastText}>{toast}</Text>
@@ -569,6 +605,8 @@ type ButtonProps = {
   loading?: boolean;
   /** A symbol before the label. */
   icon?: AndroidSymbol;
+  /** A picture before the label instead of a symbol, such as a brand mark. */
+  leading?: ReactNode;
 };
 
 export function Button({
@@ -579,6 +617,7 @@ export function Button({
   disabledOpacity,
   loading,
   icon,
+  leading,
 }: ButtonProps) {
   const ink = variant === 'secondary' ? colors.text : colors.primaryText;
   return (
@@ -599,6 +638,8 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator size="small" color={ink} />
+      ) : leading ? (
+        leading
       ) : icon ? (
         <Icon name={icon} size={iconSize.md} color={ink} />
       ) : null}
@@ -1058,6 +1099,18 @@ const styles = themed(() => StyleSheet.create({
     paddingTop: spacing.md,
   },
   toastWrap: { position: 'absolute', left: spacing.lg, right: spacing.lg, alignItems: 'center' },
+  floating: {
+    position: 'absolute',
+    right: spacing.lg,
+    width: touch.big,
+    height: touch.big,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    ...elevation.raised,
+  },
+  floatingPressed: { opacity: 0.85, transform: [{ scale: 0.96 }] },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',

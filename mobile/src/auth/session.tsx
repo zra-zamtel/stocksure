@@ -9,7 +9,7 @@ import { pendingCount, rememberShopOwnerId, restoreFromServer, shopOwnerId } fro
 import { wipeLocalShop } from '@/db/wipe';
 import { markHandedOver } from '@/lib/hand-over-store';
 import { NOTIFICATION_STORAGE_KEYS } from '@/notifications/store';
-import * as SecureStore from 'expo-secure-store';
+import { SecretStore as SecureStore } from './secret-store';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   createContext,
@@ -60,6 +60,7 @@ import {
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
   signInWithGoogleOnServer,
+  loginWithGoogleOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
   type EmailChangeResult,
@@ -67,7 +68,7 @@ import {
   type OwnerSession,
   type PinResetRequestResult,
 } from '@/lib/api';
-import { pickGoogleAccount } from '@/lib/google-signin';
+import { GOOGLE_REDIRECTING, pickGoogleAccount } from '@/lib/google-signin';
 import { hashPin, verifyPin } from '@/lib/pin';
 import { forgetPinLengths, rememberPinLength, renamePinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
@@ -168,7 +169,8 @@ type AuthValue = {
    */
   saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
   /** "Save your shop" with Google. 'cancelled' when the owner closed the account picker. */
-  saveShopWithGoogle: () => Promise<'saved' | 'cancelled'>;
+  /** In the browser the page goes to Google ('redirecting'); the root layout finishes with the returned token. */
+  saveShopWithGoogle: (returnedToken?: string) => Promise<'saved' | 'cancelled' | 'redirecting'>;
   /** Before the shop is saved: gives the owner another phone number. */
   changeUnsavedPhone: (phone: string) => Promise<void>;
   /**
@@ -186,6 +188,12 @@ type AuthValue = {
   staffPinChange: StaffPinChange | null;
   cancelStaffPinChange: () => void;
   beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
+  /**
+   * Signs in with Google to a shop already saved online with that address;
+   * this phone then needs a PIN. 'cancelled' when the account picker closed;
+   * 'redirecting' when the browser went to Google (see GoogleReturn).
+   */
+  beginOwnerGoogleLogin: (returnedToken?: string) => Promise<'signed-in' | 'cancelled' | 'redirecting'>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
   beginOwnerEmailCode: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   /** Confirms the email of the owner already signed in on this phone. */
@@ -483,10 +491,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [adoptOnlineAccount, db]
   );
 
-  const saveShopWithGoogle = useCallback(async (): Promise<'saved' | 'cancelled'> => {
+  const saveShopWithGoogle = useCallback(async (returnedToken?: string): Promise<'saved' | 'cancelled' | 'redirecting'> => {
     const owner = await getOwner(db);
     if (!owner) throw new Error('No owner account is stored on this phone');
-    const idToken = await pickGoogleAccount();
+    const idToken = returnedToken ?? (await pickGoogleAccount('save-shop'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
     if (!idToken) return 'cancelled';
     const session = await signInWithGoogleOnServer({
       idToken,
@@ -660,6 +669,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('ready');
     setError(null);
   }, []);
+
+  const beginOwnerGoogleLogin = useCallback(async (returnedToken?: string): Promise<'signed-in' | 'cancelled' | 'redirecting'> => {
+    const idToken = returnedToken ?? (await pickGoogleAccount('login'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
+    if (!idToken) return 'cancelled';
+    startOwnerSession(await loginWithGoogleOnServer(idToken));
+    return 'signed-in';
+  }, [startOwnerSession]);
 
   const requestOwnerEmailCode = useCallback(
     async (email: string, phone?: string) =>
@@ -961,6 +978,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       staffPinChange,
       cancelStaffPinChange: () => setStaffPinChange(null),
       beginOwnerLogin,
+      beginOwnerGoogleLogin,
       beginOwnerEmailCode,
       confirmOwnerEmail,
       connectOwnerDevice,
@@ -981,6 +999,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handOverPhone,
     renewDeviceToken,
     beginOwnerLogin,
+    beginOwnerGoogleLogin,
     beginOwnerEmailCode,
     beginOwnerPasswordReset,
     cancelOwnerLogin,

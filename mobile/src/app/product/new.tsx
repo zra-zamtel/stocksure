@@ -1,6 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -162,9 +163,9 @@ export default function NewProductScreen() {
     setStep(STEPS[Math.min(STEPS.length - 1, stepIndex + 1)]);
   }
 
-  function goBack() {
+  function previousStep() {
     setError(null);
-    if (stepIndex === 0) router.back();
+    if (stepIndex === 0) goBack(router);
     else setStep(STEPS[stepIndex - 1]);
   }
 
@@ -264,7 +265,7 @@ export default function NewProductScreen() {
   const last = step === 'count';
   const footer = (
     <View style={styles.footer}>
-      <PressScale onPress={goBack} accessibilityLabel={t('product.previous')} style={styles.backButton}>
+      <PressScale onPress={previousStep} accessibilityLabel={t('product.previous')} style={styles.backButton}>
         <Icon name="arrow_back" size={iconSize.lg} color={colors.text} />
       </PressScale>
       <View style={styles.footerMain}>
