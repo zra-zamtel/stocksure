@@ -1,0 +1,7 @@
+# Cloudflare Pages headers for the web app.
+# The browser database (expo-sqlite) needs SharedArrayBuffer, which needs the
+# site to be cross-origin isolated. This is why "Continue with Google" uses a
+# full-page redirect, not a popup (see src/lib/google-web.ts).
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless

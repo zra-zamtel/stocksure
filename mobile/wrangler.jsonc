@@ -1,0 +1,13 @@
+// The web app on Cloudflare (Workers static assets).
+// Build:  WEB_OUTPUT=single EXPO_PUBLIC_API_URL=<api> npx expo export -p web --output-dir dist-web
+// Deploy: npx wrangler deploy
+// public/_headers turns on cross-origin isolation for the browser database.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stocksure",
+  "compatibility_date": "2026-11-29",
+  "assets": {
+    "directory": "./dist-web",
+    "not_found_handling": "single-page-application"
+  }
+}
