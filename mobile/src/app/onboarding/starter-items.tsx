@@ -166,8 +166,23 @@ export default function StarterItemsScreen() {
         title={picked ? t(picked.nameKey) : ''}
         closeLabel={t('common.close')}
       >
-        <Text style={styles.ask}>{t('onboarding.items.priceAsk')}</Text>
-        <MoneyKeypad value={price} onChange={setPrice} label={t('onboarding.items.price')} />
+        {/* A problem replaces the question in the same line, so the keypad never
+            moves under a finger that is about to tap. */}
+        <Text
+          style={[styles.ask, sheetError ? styles.askError : null]}
+          accessibilityLiveRegion="polite"
+          numberOfLines={2}
+        >
+          {sheetError ?? t('onboarding.items.priceAsk')}
+        </Text>
+        <MoneyKeypad
+          value={price}
+          onChange={(next) => {
+            setPrice(next);
+            setSheetError(null);
+          }}
+          label={t('onboarding.items.price')}
+        />
 
         <View style={styles.stockRow}>
           <Text style={styles.stockLabel}>{t('onboarding.items.stock')}</Text>
@@ -200,7 +215,6 @@ export default function StarterItemsScreen() {
           ))}
         </View>
 
-        {sheetError ? <FormError message={sheetError} /> : null}
         <Button label={t('onboarding.items.add')} disabled={adding} loading={adding} onPress={add} />
       </BottomSheet>
     </SetupStep>
@@ -224,7 +238,9 @@ const styles = themed(() =>
     },
     name: { fontSize: typeScale.caption, color: colors.text, textAlign: 'center', fontWeight: '600' },
     price: { fontSize: typeScale.caption, color: colors.textMuted, fontVariant: ['tabular-nums'] },
-    ask: { fontSize: typeScale.body, color: colors.textMuted, textAlign: 'center' },
+    // Two lines tall either way, so a longer error never pushes the keypad.
+    ask: { fontSize: typeScale.body, color: colors.textMuted, textAlign: 'center', minHeight: 44 },
+    askError: { color: colors.danger, fontWeight: '600' },
     stockRow: {
       flexDirection: 'row',
       alignItems: 'center',

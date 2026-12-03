@@ -62,7 +62,6 @@ export default function YourShopScreen() {
     const first = ORDER.find((field) => next[field]);
     if (first) {
       ({ shopName: shopNameRef, name: nameRef, phone: phoneRef, pin: pinRef })[first].current?.focus();
-      setError(t('onboarding.account.error.checkFields'));
       return;
     }
 

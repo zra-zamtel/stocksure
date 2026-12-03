@@ -623,7 +623,6 @@
   "onboarding.account.hint.pin": "4 to 6 digits. You type it to open StockSure.",
   "onboarding.shop.hint.name": "The name customers know your shop by.",
   "onboarding.shop.hint.town": "The town or market where the shop is.",
-  "onboarding.account.error.checkFields": "Fix the boxes marked in red.",
   "rtp.phoneHint": "The network is picked from the number.",
   "rtp.send": "Send payment request",
   "rtp.alreadyPaid": "Already paid? Type the code",
