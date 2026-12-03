@@ -1,6 +1,6 @@
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Tabs, usePathname, useRouter, type Href } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Easing, StyleSheet, Text, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -11,8 +11,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/session';
+import { canAccessScreen } from '@/core';
 import { PressScale } from '@/components/big-ui';
-import { Icon } from '@/components/ui';
+import { FloatingActionContext, Icon, type FloatingAction } from '@/components/ui';
 import { useOpenQuestions } from '@/db/hooks';
 import { useAutoSync } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
@@ -32,8 +33,18 @@ export default function TabsLayout() {
   // breathing room even on phones that report no bottom inset.
   const bottomPad = Math.max(insets.bottom, 0) + 10;
   const reduceMotion = useReducedMotion();
+  const router = useRouter();
+  // TaxMate floats over every tab screen for owners (the server answers owners only).
+  const askTaxMate = useMemo<FloatingAction | null>(
+    () =>
+      canAccessScreen(user?.role, 'taxmate')
+        ? { icon: 'forum', label: t('taxmate.ask'), onPress: () => router.push('/taxmate' as Href) }
+        : null,
+    [router, t, user?.role]
+  );
 
   return (
+    <FloatingActionContext.Provider value={askTaxMate}>
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -119,6 +130,7 @@ export default function TabsLayout() {
         />
       </Tabs.Protected>
     </Tabs>
+    </FloatingActionContext.Provider>
   );
 }
 

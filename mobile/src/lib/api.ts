@@ -5,6 +5,7 @@ const REGISTER_PATH = '/api/v1/auth/register';
 const GOOGLE_PATH = '/api/v1/auth/google';
 const GOOGLE_LOGIN_PATH = '/api/v1/auth/google/login';
 const LOGIN_PATH = '/api/v1/auth/login';
+const TAXMATE_ASK_PATH = '/api/taxmate/ask/';
 const EMAIL_CODE_REQUEST_PATH = '/api/v1/auth/email-code/request';
 const EMAIL_CODE_VERIFY_PATH = '/api/v1/auth/email-code/verify';
 const EMAIL_CHANGE_PATH = '/api/v1/auth/email-change';
@@ -91,6 +92,82 @@ export class ApiError extends Error {
   }
 }
 
+/** Run an authenticated request, renewing an expired access token once. */
+export async function withDeviceTokenRetry<T>(
+  deviceToken: string | null,
+  renewDeviceToken: () => Promise<string | null>,
+  request: (token: string) => Promise<T>
+): Promise<T> {
+  const activeToken = deviceToken ?? await renewDeviceToken();
+  if (!activeToken) throw new ApiError('unauthorized', 'Your sign-in session has expired.');
+
+  try {
+    return await request(activeToken);
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
+    const renewedToken = await renewDeviceToken();
+    if (!renewedToken) throw cause;
+    return request(renewedToken);
+  }
+}
+
+export type TaxMateMessage = { role: 'user' | 'assistant'; content: string };
+export type TaxMateReply = {
+  answered: boolean;
+  answer: string;
+  generated?: boolean;
+  /** The AI service read the question; the reply text itself always comes from reviewed content or shop records. */
+  understood_by_ai?: boolean;
+  language_note?: string;
+  disclaimer: string;
+  official_channel: string;
+  data_notice?: string;
+  suggested_topics?: { id: number; question: string }[];
+  related?: { id: number; question: string }[];
+  shop_context?: {
+    available: boolean;
+    requested_stats?: ('sales' | 'stock' | 'cash' | 'payments' | 'tax_paid' | 'tax_estimate')[];
+    sales_period?: string;
+    verified_sales_zmw?: string;
+    unmatched_or_unverified_sales_zmw?: string;
+    sales_counted_for_estimate_zmw?: string;
+    year_to_date_sales_zmw?: string;
+    estimated_tax_zmw?: string;
+    warnings?: string[];
+    stock?: {
+      variant_count: number; units_on_hand: number; low_or_out_of_stock_variants: number;
+      items?: { product: string; variant: string | null; units_on_hand: number; low_stock_level: number }[];
+      items_truncated?: boolean;
+    };
+    sales_by_month?: { month: string; total_zmw: string; sale_count: number }[];
+    sales_by_day?: { day: string; total_zmw: string; sale_count: number }[];
+    cash_sales_this_period_zmw?: string;
+    payments_this_period?: { method: string; provider: string | null; total_zmw: string; payment_count: number }[];
+    payments_by_month?: { month: string; method: string; provider: string | null; total_zmw: string; payment_count: number }[];
+    cash_closes?: { day: string; counted_cash_zmw: string | null; expected_drawer_cash_zmw: string; variance_zmw: string | null; closed: boolean }[];
+    tax_periods?: { period: string; paid?: boolean; estimated_tax_zmw?: string; turnover_zmw?: string }[];
+  };
+};
+
+export async function askTaxMateOnServer(input: {
+  question: string;
+  language: 'en' | 'ny';
+  history: TaxMateMessage[];
+  deviceToken: string;
+}): Promise<TaxMateReply> {
+  const response = await postJson(
+    TAXMATE_ASK_PATH,
+    { question: input.question, language: input.language, history: input.history.slice(-8) },
+    { Authorization: `Bearer ${input.deviceToken}` },
+    20_000
+  );
+  if (response.ok) return (await response.json()) as TaxMateReply;
+  const payload = await readErrorPayload(response);
+  if (response.status === 401) throw new ApiError('unauthorized', 'Sign in again to use TaxMate.');
+  if (response.status === 403) throw new ApiError('forbidden', payload?.detail ?? 'TaxMate is only available to the shop owner.');
+  throw new ApiError('server', payload?.detail ?? 'TaxMate could not answer right now. Please try again.');
+}
+
 function configuredBaseUrl(): string | null {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
   return configured ? configured.replace(/\/+$/, '') : null;
@@ -120,10 +197,11 @@ export const API_BASE_URL = configuredBaseUrl() ?? developmentBaseUrl();
 async function postJson(
   path: string,
   body: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  timeoutMs = TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     return await fetch(`${API_BASE_URL}${path}`, {

@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
 import { BottomTabBarHeightContext } from 'expo-router/tabs';
 import { useI18n } from '../i18n';
@@ -29,6 +29,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { showsFloatingAction } from '../lib/floating-action';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
 import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
@@ -163,6 +164,16 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
+/**
+ * One round button floating at the bottom right of every tab screen, above
+ * whatever sits at the bottom (the tab bar, or a screen's footer button). The
+ * tabs layout provides it (TaxMate, for owners); Screen draws it so it never
+ * covers a footer, hides it while the keyboard is up, and leaves room for it
+ * at the end of the page.
+ */
+export type FloatingAction = { icon: AndroidSymbol; label: string; onPress: () => void };
+export const FloatingActionContext = createContext<FloatingAction | null>(null);
+
 export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false, toast }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
@@ -188,6 +199,10 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // a soft fade above the floating footer button so content slides under it.
   const bottomSolid = bottomEdge;
   const bottomSoft = Math.max(bottomChrome - bottomSolid, 0) + spacing.xxl;
+  // The floating action shows only on tab screens in the bar, never over the keyboard.
+  const floating = useContext(FloatingActionContext);
+  const showFloating = showsFloatingAction({ hasAction: floating !== null, tabBarHeight, offBar, keyboardVisible });
+  const floatingSpace = showFloating ? touch.big + spacing.md : 0;
 
   const body = (
     <View style={[styles.body, { paddingTop: insets.top + spacing.lg }]}>
@@ -232,14 +247,14 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
           {scroll ? (
             <ScrollView
               // Past the fade above the chrome, so the last row is never under it.
-              contentContainerStyle={{ paddingBottom: bottomChrome + layout.scrollTail }}
+              contentContainerStyle={{ paddingBottom: bottomChrome + floatingSpace + layout.scrollTail }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {body}
             </ScrollView>
           ) : (
-            <View style={[styles.safe, { paddingBottom: bottomChrome }]}>{body}</View>
+            <View style={[styles.safe, { paddingBottom: bottomChrome + floatingSpace }]}>{body}</View>
           )}
 
           {/* Soft fades instead of hard edges, so content slides under the chrome. */}
@@ -257,8 +272,20 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
             </View>
           ) : null}
 
+          {showFloating && floating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={floating.label}
+              onPress={floating.onPress}
+              hitSlop={8}
+              style={({ pressed }) => [styles.floating, { bottom: bottomChrome + spacing.md }, pressed && styles.floatingPressed]}
+            >
+              <Icon name={floating.icon} size={iconSize.lg} color={colors.primaryText} />
+            </Pressable>
+          ) : null}
+
           {toast ? (
-            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + spacing.sm }]}>
+            <View pointerEvents="none" style={[styles.toastWrap, { bottom: bottomChrome + floatingSpace + spacing.sm }]}>
               <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
                 <Icon name="info" size={iconSize.md} color={colors.onInverse} />
                 <Text style={styles.toastText}>{toast}</Text>
@@ -1058,6 +1085,18 @@ const styles = themed(() => StyleSheet.create({
     paddingTop: spacing.md,
   },
   toastWrap: { position: 'absolute', left: spacing.lg, right: spacing.lg, alignItems: 'center' },
+  floating: {
+    position: 'absolute',
+    right: spacing.lg,
+    width: touch.big,
+    height: touch.big,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    ...elevation.raised,
+  },
+  floatingPressed: { opacity: 0.85, transform: [{ scale: 0.96 }] },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',

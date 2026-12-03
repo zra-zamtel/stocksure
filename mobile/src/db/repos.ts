@@ -853,6 +853,7 @@ const ACTOR_COLUMNS: readonly [table: string, column: string][] = [
   ['reconciliation', 'closed_by'],
   ['reconciliation', 'counted_by'],
   ['reconciliation_item', 'resolved_by'],
+  ['taxmate_conversation', 'owner_id'],
 ];
 
 /**
@@ -3956,4 +3957,115 @@ export async function saveSmartInvoiceLink(db: SQLiteDatabase, link: SmartInvoic
     SMART_INVOICE_LINK_KEY,
     JSON.stringify(link)
   );
+}
+
+// --- TaxMate chat (this phone only) ------------------------------------------
+
+export interface LocalTaxMateSuggestion {
+  id: number;
+  question: string;
+}
+
+export interface LocalTaxMateMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  suggestions?: LocalTaxMateSuggestion[];
+  createdAt: string;
+}
+
+/** A chat; title is '' until the owner's first question names it. */
+export interface LocalTaxMateConversation {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+export async function listTaxMateConversations(db: SQLiteDatabase, ownerId: string): Promise<LocalTaxMateConversation[]> {
+  return db.getAllAsync<LocalTaxMateConversation>(
+    `SELECT id, title, updated_at AS updatedAt FROM taxmate_conversation
+      WHERE owner_id = ? ORDER BY updated_at DESC, rowid DESC`,
+    ownerId
+  );
+}
+
+export async function createTaxMateConversation(db: SQLiteDatabase, ownerId: string): Promise<string> {
+  const id = newId('chat');
+  const stamp = nowIso();
+  await db.runAsync(
+    "INSERT INTO taxmate_conversation (id, owner_id, title, created_at, updated_at) VALUES (?, ?, '', ?, ?)",
+    id,
+    ownerId,
+    stamp,
+    stamp
+  );
+  return id;
+}
+
+export async function loadTaxMateMessages(
+  db: SQLiteDatabase,
+  ownerId: string,
+  conversationId: string
+): Promise<LocalTaxMateMessage[]> {
+  const rows = await db.getAllAsync<{
+    id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    suggestionsJson: string | null;
+    createdAt: string;
+  }>(
+    `SELECT m.id, m.role, m.content, m.suggestions_json AS suggestionsJson, m.created_at AS createdAt
+       FROM taxmate_message m JOIN taxmate_conversation c ON c.id = m.conversation_id
+      WHERE c.owner_id = ? AND c.id = ?
+      ORDER BY m.created_at, m.rowid`,
+    ownerId,
+    conversationId
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    createdAt: row.createdAt,
+    suggestions: parseSuggestions(row.suggestionsJson),
+  }));
+}
+
+function parseSuggestions(value: string | null): LocalTaxMateSuggestion[] | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as LocalTaxMateSuggestion[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Adds a message; the owner's first question becomes the chat's title. */
+export async function appendTaxMateMessage(
+  db: SQLiteDatabase,
+  ownerId: string,
+  conversationId: string,
+  message: Pick<LocalTaxMateMessage, 'role' | 'content' | 'suggestions'>
+): Promise<void> {
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    const owned = await db.getFirstAsync<{ title: string }>(
+      'SELECT title FROM taxmate_conversation WHERE id = ? AND owner_id = ?',
+      conversationId,
+      ownerId
+    );
+    if (!owned) throw new Error('Chat not found for this account');
+    await db.runAsync(
+      `INSERT INTO taxmate_message (id, conversation_id, role, content, suggestions_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      newId('chatmsg'),
+      conversationId,
+      message.role,
+      message.content,
+      message.suggestions?.length ? JSON.stringify(message.suggestions) : null,
+      stamp
+    );
+    const title = !owned.title && message.role === 'user' ? message.content.trim().slice(0, 48) : owned.title;
+    await db.runAsync('UPDATE taxmate_conversation SET title = ?, updated_at = ? WHERE id = ?', title, stamp, conversationId);
+  });
 }
