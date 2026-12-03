@@ -1491,5 +1491,18 @@
   "taxmate.error.signIn": "Lumikizaninso akaunti yanu pamwambapa, kenako funsaninso.",
   "taxmate.error.server": "TaxMate sinathe kuyankha pakali pano. Yesaninso.",
   "taxmate.progress.reading": "Tikuwerenga funso lanu…",
-  "taxmate.progress.working": "Tikuyang'ana zolemba zanu ndi malangizo…"
+  "taxmate.progress.working": "Tikuyang'ana zolemba zanu ndi malangizo…",
+  "tour.today": "Malonda ndi ndalama za lero, pang'ono",
+  "tour.sell": "Dinani Gulitsani kuti mulembe malonda",
+  "tour.stock": "Dinani Katundu kuti muone zinthu zanu",
+  "tour.stockExplain": "Chinthu chilichonse ndi chotsala chingati",
+  "tour.money": "Dinani Ndalama kuti mutseke tsiku",
+  "tour.moneyExplain": "Werengani ndalama zanu apa kumapeto kwa tsiku lililonse",
+  "tour.tax": "Dinani Msonkho kuti muone zomwe muyenera kulipira",
+  "tour.taxExplain": "Zomwe muyenera kulipira ndi nthawi yake",
+  "tour.taxmate": "Funsani TaxMate funso lililonse la msonkho",
+  "tour.skip": "Dumphani",
+  "tour.next": "Zotsatira",
+  "tour.done": "Tatha",
+  "settings.tour": "Ndiyendetseni"
 }

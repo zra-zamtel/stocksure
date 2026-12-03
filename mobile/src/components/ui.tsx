@@ -29,6 +29,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useTourTarget } from '../tour/registry';
 import { showsFloatingAction } from '../lib/floating-action';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
 import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
@@ -203,6 +204,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   const floating = useContext(FloatingActionContext);
   const showFloating = showsFloatingAction({ hasAction: floating !== null, tabBarHeight, offBar, keyboardVisible });
   const floatingSpace = showFloating ? touch.big + spacing.md : 0;
+  const floatingTarget = useTourTarget('taxmate');
 
   const body = (
     <View style={[styles.body, { paddingTop: insets.top + spacing.lg }]}>
@@ -278,6 +280,11 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
               accessibilityLabel={floating.label}
               onPress={floating.onPress}
               hitSlop={8}
+              // eslint-disable-next-line react-hooks/refs -- tour target callbacks, not ref reads
+              ref={floatingTarget.attach}
+              // eslint-disable-next-line react-hooks/refs
+              onLayout={floatingTarget.onLayout}
+              collapsable={false}
               style={({ pressed }) => [styles.floating, { bottom: bottomChrome + spacing.md }, pressed && styles.floatingPressed]}
             >
               <Icon name={floating.icon} size={iconSize.lg} color={colors.primaryText} />
