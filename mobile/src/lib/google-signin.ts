@@ -1,3 +1,4 @@
+import { isRunningInExpoGo } from 'expo';
 import { Platform } from 'react-native';
 
 /**
@@ -14,6 +15,14 @@ import { Platform } from 'react-native';
 export const GOOGLE_WEB_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ||
   '710665168517-gs513tk7g35370l41pk9giu3ct27gcfa.apps.googleusercontent.com';
+
+/**
+ * Whether this build can show Google's account picker: Android development or
+ * release builds. Expo Go has no native module for it, and the browser and iOS
+ * are not set up yet.
+ */
+export const GOOGLE_SIGN_IN_AVAILABLE =
+  Platform.OS === 'android' && !isRunningInExpoGo();
 
 export type GoogleSignInProblem =
   /** Not on this build (Expo Go, the browser, iOS for now). */
@@ -37,7 +46,7 @@ let loaded: Module | null = null;
 let configured = false;
 
 function load(): Module {
-  if (Platform.OS !== 'android') throw new GoogleSignInFailure('unavailable');
+  if (!GOOGLE_SIGN_IN_AVAILABLE) throw new GoogleSignInFailure('unavailable');
   if (!loaded) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useRef, useState, type ComponentRef } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
@@ -11,11 +11,9 @@ import { formatPhone, isValidEmail, isValidPassword, isValidPhone } from '@/core
 import { countSales } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { ApiError, type ApiErrorCode } from '@/lib/api';
-import { GoogleSignInFailure, type GoogleSignInProblem } from '@/lib/google-signin';
+import { GOOGLE_SIGN_IN_AVAILABLE, GoogleSignInFailure, type GoogleSignInProblem } from '@/lib/google-signin';
 import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
-// Google sign-in runs on Android builds only (not Expo Go or the browser).
-const GOOGLE_AVAILABLE = Platform.OS === 'android';
 
 const GOOGLE_PROBLEM_KEYS: Record<GoogleSignInProblem, string> = {
   unavailable: 'saveShop.google.error.unavailable',
@@ -196,7 +194,7 @@ export default function SaveShopScreen() {
             required
           />
         ) : null}
-        {GOOGLE_AVAILABLE ? (
+        {GOOGLE_SIGN_IN_AVAILABLE ? (
           <>
             <Button
               label={t('saveShop.google.action')}
