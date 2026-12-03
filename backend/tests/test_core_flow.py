@@ -1,6 +1,10 @@
+import json
 import uuid
 from datetime import date
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -9,8 +13,14 @@ from apps.inventory.models import Item
 from apps.ledger.models import LedgerEntry
 from apps.notifications.models import Notification
 from apps.sales.models import Sale
+from apps.shops.models import Shop as LegacyShop
+from apps.sync.models import Product as SyncProduct
+from apps.sync.models import ProductVariant as SyncVariant
+from apps.sync.models import Reconciliation as SyncReconciliation
 from apps.sync.models import Sale as SyncSale
 from apps.sync.models import Shop as SyncShop
+from apps.sync.models import StockMovement as SyncMovement
+from apps.sync.models import TaxPeriod as SyncTaxPeriod
 from apps.tax.models import TaxRuleSet
 from apps.taxmate.models import ReviewedAnswer
 
@@ -202,6 +212,8 @@ class TaxTests(TestCase):
 @override_settings(USSD_SHARED_SECRET="gateway-secret")
 class TaxMateAndUssdTests(TestCase):
     def setUp(self):
+        # Rate limits are counted per user id, which every test reuses.
+        cache.clear()
         self.shop, self.owner, self.assistant = make_shop(mode="lite")
         self.oc = client_for(self.owner)
         give_ussd_pins(self.owner, self.assistant)
@@ -211,10 +223,270 @@ class TaxMateAndUssdTests(TestCase):
                                       answer_en="TPIN is...", is_reviewed=False)
         r = self.oc.post("/api/taxmate/ask/", {"question": "what is a tpin"}, format="json")
         self.assertFalse(r.data["answered"])
+        self.assertEqual(
+            r.data["answer"],
+            "I do not have a reviewed answer for that yet. Please ask ZRA directly, or try one of the topics below.",
+        )
+        self.assertIn("AI service", r.data["data_notice"])
+        self.assertIn("never sent", r.data["data_notice"])
         ReviewedAnswer.objects.update(is_reviewed=True)
         r = self.oc.post("/api/taxmate/ask/", {"question": "what is a tpin"}, format="json")
         self.assertTrue(r.data["answered"])
+        self.assertEqual(r.data["answer"], "TPIN is...")
         self.assertIn("official_channel", r.data)
+
+    def test_taxmate_answers_sales_from_this_shop_only_in_the_reply_text(self):
+        now = timezone.now()
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        SyncSale.objects.create(id="this-shop-sale", shop=sync_shop, created_at=now, updated_at=now, total=12345)
+        other_owner = User.objects.create_user("0977000033", "ownerpass", full_name="Other Owner")
+        other_sync_shop = SyncShop.objects.create(
+            id="other-owner-shop", owner=other_owner, name="Other shop", type="other", town="Lusaka",
+            currency="ZMW", language="en", created_at=now, updated_at=now,
+        )
+        SyncSale.objects.create(id="other-shop-sale", shop=other_sync_shop, created_at=now, updated_at=now, total=90000)
+
+        response = self.oc.post("/api/taxmate/ask/", {"question": "How are my sales this month?"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.data["answered"])
+        self.assertIn("K123.45 from 1 sale.", response.data["answer"])
+        self.assertIn("K123.45 of that is not yet matched to a payment.", response.data["answer"])
+        self.assertNotIn("900", response.data["answer"])
+        self.assertEqual(response.data["shop_context"]["requested_stats"], ["sales"])
+        self.assertFalse(response.data["generated"])
+        self.assertFalse(response.data["understood_by_ai"])
+
+    def test_an_answered_figures_question_offers_no_unrelated_topics(self):
+        for question in ("What is a TPIN?", "What is turnover tax?"):
+            ReviewedAnswer.objects.create(
+                category="general", question=question, keywords="tpin turnover", answer_en="Reviewed.", is_reviewed=True,
+            )
+        now = timezone.now()
+        SyncSale.objects.create(
+            id="topics-sale", shop=SyncShop.objects.get(owner=self.owner), created_at=now, updated_at=now, total=4000,
+        )
+        answered = self.oc.post("/api/taxmate/ask/", {"question": "How are my sales this month?"}, format="json")
+        self.assertTrue(answered.data["answered"])
+        self.assertIn("K40.00", answered.data["answer"])
+        self.assertNotIn("suggested_topics", answered.data)
+        self.assertNotIn("related", answered.data)
+
+        unanswered = self.oc.post("/api/taxmate/ask/", {"question": "Can I deduct my rent?"}, format="json")
+        self.assertFalse(unanswered.data["answered"])
+        self.assertEqual(
+            {topic["question"] for topic in unanswered.data["suggested_topics"]},
+            {"What is a TPIN?", "What is turnover tax?"},
+        )
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_groq_only_reads_the_question_and_never_sees_shop_records(self):
+        answer = ReviewedAnswer.objects.create(
+            category="turnover", question="Who pays turnover tax?", keywords="turnover",
+            answer_en="Reviewed turnover answer.", is_reviewed=True,
+        )
+        now = timezone.now()
+        SyncSale.objects.create(
+            id="groq-sale", shop=SyncShop.objects.get(owner=self.owner), created_at=now, updated_at=now, total=50000,
+        )
+        reading = {"kind": "guidance_and_facts", "answer_id": answer.id, "facts": ["sales"], "period": "this_month", "month": ""}
+        with patch("apps.taxmate.ai.TaxMateReader.understand", return_value=reading) as understand:
+            response = self.oc.post(
+                "/api/taxmate/ask/",
+                {"question": "Do I need to register?", "history": [{"role": "user", "content": "Earlier question"}]},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.data["understood_by_ai"])
+        self.assertTrue(response.data["answer"].startswith("Reviewed turnover answer. Synced sales for "))
+        self.assertIn("K500.00", response.data["answer"])
+        sent = understand.call_args.kwargs
+        self.assertEqual(set(sent), {"question", "history", "topics", "today"})
+        self.assertEqual(sent["topics"], [{"id": answer.id, "question": "Who pays turnover tax?"}])
+        self.assertEqual(sent["history"][0]["content"], "Earlier question")
+        self.assertNotIn("500", json.dumps(sent, default=str))
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_a_follow_up_gets_last_months_figures_and_card(self):
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        today = timezone.localdate()
+        last_month_day = date(today.year, today.month, 1) - timezone.timedelta(days=3)
+        when = timezone.make_aware(timezone.datetime(last_month_day.year, last_month_day.month, last_month_day.day, 12))
+        SyncSale.objects.create(id="last-month-sale", shop=sync_shop, created_at=when, updated_at=when, total=287000)
+        reading = {"kind": "shop_facts", "answer_id": 0, "facts": ["sales"], "period": "last_month", "month": ""}
+        with patch("apps.taxmate.ai.TaxMateReader.understand", return_value=reading):
+            response = self.oc.post(
+                "/api/taxmate/ask/",
+                {"question": "What about last month?", "history": [{"role": "user", "content": "How are my sales?"}]},
+                format="json",
+            )
+        self.assertEqual(
+            response.data["answer"],
+            f"Synced sales in {last_month_day:%B %Y}: K2,870.00 from 1 sale.",
+        )
+        self.assertEqual(response.data["shop_context"]["requested_stats"], ["sales"])
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_groq_cannot_pick_an_unknown_topic_or_figure(self):
+        from apps.taxmate.ai import clean_reading
+
+        cleaned = clean_reading(
+            {"kind": "hack", "answer_id": 999, "facts": ["sales", "passwords"], "period": "named_month", "month": "nope"},
+            {1, 2},
+        )
+        self.assertEqual(
+            cleaned, {"kind": "unclear", "answer_id": None, "facts": ["sales"], "period": "this_month", "month": ""}
+        )
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_an_off_topic_question_is_declined_without_model_text(self):
+        reading = {"kind": "out_of_scope", "answer_id": 0, "facts": [], "period": "this_month", "month": ""}
+        with patch("apps.taxmate.ai.TaxMateReader.understand", return_value=reading):
+            response = self.oc.post("/api/taxmate/ask/", {"question": "What is the capital of France?"}, format="json")
+        self.assertFalse(response.data["answered"])
+        self.assertTrue(response.data["answer"].startswith("I can only help with your shop's records"))
+        self.assertNotIn("shop_context", response.data)
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_a_groq_outage_falls_back_to_keyword_matching(self):
+        ReviewedAnswer.objects.create(
+            category="tpin", question="What is a TPIN?", keywords="tpin, taxpayer",
+            answer_en="A TPIN identifies you to ZRA.", is_reviewed=True,
+        )
+        with patch("apps.taxmate.ai.TaxMateReader.understand", side_effect=RuntimeError("down")):
+            response = self.oc.post("/api/taxmate/ask/", {"question": "what is a tpin"}, format="json")
+        self.assertEqual(response.data["answer"], "A TPIN identifies you to ZRA.")
+        self.assertFalse(response.data["understood_by_ai"])
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key")
+    def test_nyanja_shows_reviewed_text_and_says_what_is_in_english(self):
+        answer = ReviewedAnswer.objects.create(
+            category="tpin", question="What is a TPIN?", keywords="tpin, taxpayer",
+            answer_en="A TPIN identifies you to ZRA.", is_reviewed=True,
+        )
+        reading = {"kind": "guidance_and_facts", "answer_id": answer.id, "facts": ["sales"], "period": "this_month", "month": ""}
+        with patch("apps.taxmate.ai.TaxMateReader.understand", return_value=reading):
+            response = self.oc.post(
+                "/api/taxmate/ask/", {"question": "TPIN ndi chiyani?", "language": "ny"}, format="json"
+            )
+        self.assertTrue(response.data["answer"].startswith("A TPIN identifies you to ZRA."))
+        self.assertIn("has not been reviewed yet", response.data["language_note"])
+        self.assertIn("Shop figures are shown in English", response.data["language_note"])
+
+    def test_taxmate_fails_closed_if_shop_to_sync_mapping_becomes_ambiguous(self):
+        from apps.taxmate.services import current_shop_context
+
+        LegacyShop.objects.create(owner=self.owner, name="Second shop")
+        self.assertFalse(current_shop_context(self.shop)["available"])
+
+    def test_taxmate_does_not_show_stats_for_a_definition_question(self):
+        response = self.oc.post(
+            "/api/taxmate/ask/", {"question": "What does verified sales mean?"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn("shop_context", response.data)
+
+    def test_taxmate_writes_stock_cash_and_tax_status_from_shop_records(self):
+        now = timezone.now()
+        sync_shop = SyncShop.objects.get(owner=self.owner)
+        product = SyncProduct.objects.create(
+            id="taxmate-product", shop=sync_shop, name="Private item name", created_at=now, updated_at=now,
+        )
+        variant = SyncVariant.objects.create(
+            id="taxmate-variant", shop=sync_shop, product=product, low_stock_level=2,
+            created_at=now, updated_at=now,
+        )
+        SyncMovement.objects.create(
+            id="taxmate-stock", shop=sync_shop, variant=variant, quantity_change=1,
+            reason="opening", created_at=now, updated_at=now,
+        )
+        SyncReconciliation.objects.create(
+            id="taxmate-close", shop=sync_shop, day=timezone.localdate(), counted_cash=12500,
+            expected_cash=12000, opening_float=5000, status="closed", created_at=now, updated_at=now,
+        )
+        SyncTaxPeriod.objects.create(
+            id="taxmate-period", shop=sync_shop, starts_on=date(timezone.localdate().year, timezone.localdate().month, 1),
+            ends_on=timezone.localdate(), due_on=timezone.localdate(), paid=True,
+            turnover=10000, estimated_tax=500, rate_used="0.05", created_at=now, updated_at=now,
+        )
+
+        response = self.oc.post("/api/taxmate/ask/", {"question": "Show my stock levels and cash count. Was tax paid this month?"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        facts = response.data["shop_context"]
+        self.assertEqual(facts["requested_stats"], ["stock", "cash", "tax_paid"])
+        answer = response.data["answer"]
+        self.assertIn("Low or out of stock: Private item name: 1 left.", answer)
+        self.assertIn("K125.00 in the drawer, K5.00 more than expected (K120.00).", answer)
+        self.assertIn("is marked paid.", answer)
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key", TAXMATE_AI_MODEL="openai/gpt-oss-120b")
+    @patch("apps.taxmate.ai.urlopen")
+    def test_groq_reader_uses_structured_output_and_cleans_the_reading(self, urlopen_mock):
+        from apps.taxmate.ai import TaxMateReader
+
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": json.dumps(
+                {"kind": "shop_facts", "answer_id": 0, "facts": ["sales"], "period": "today", "month": ""}
+            )}}]
+        }).encode()
+        urlopen_mock.return_value = response
+        reading = TaxMateReader().understand(
+            question="How are my sales today?", history=[], topics=[{"id": 1, "question": "What is a TPIN?"}],
+            today=date(2026, 12, 3),
+        )
+
+        request = urlopen_mock.call_args.args[0]
+        body = json.loads(request.data)
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(body["model"], "openai/gpt-oss-120b")
+        self.assertEqual(body["reasoning_effort"], "low")
+        self.assertTrue(body["response_format"]["json_schema"]["strict"])
+        self.assertEqual(reading, {"kind": "shop_facts", "answer_id": None, "facts": ["sales"], "period": "today", "month": ""})
+
+    @override_settings(
+        TAXMATE_AI_API_KEY="gateway-key", TAXMATE_AI_MODEL="anthropic/some-model",
+        TAXMATE_AI_URL="https://ai-gateway.example/v1/chat/completions",
+    )
+    @patch("apps.taxmate.ai.urlopen")
+    def test_reader_works_with_another_openai_compatible_provider(self, urlopen_mock):
+        from apps.taxmate.ai import get_taxmate_reader
+
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": json.dumps(
+                {"in_english": "Hi", "kind": "greeting", "answer_id": 0, "facts": [], "period": "this_month", "month": ""}
+            )}}]
+        }).encode()
+        urlopen_mock.return_value = response
+        reading = get_taxmate_reader().understand(question="Hi", history=[], topics=[], today=date(2026, 12, 3))
+
+        request = urlopen_mock.call_args.args[0]
+        body = json.loads(request.data)
+        self.assertEqual(request.full_url, "https://ai-gateway.example/v1/chat/completions")
+        self.assertEqual(request.get_header("Authorization"), "Bearer gateway-key")
+        self.assertEqual(body["model"], "anthropic/some-model")
+        self.assertNotIn("reasoning_effort", body)
+        self.assertEqual(reading["kind"], "greeting")
+
+    @override_settings(TAXMATE_AI_API_KEY="test-key", TAXMATE_AI_MODEL="openai/gpt-oss-120b")
+    @patch("apps.taxmate.ai.urlopen", side_effect=HTTPError(
+        "https://api.groq.com/openai/v1/chat/completions", 429, "rate limited", {}, None
+    ))
+    def test_groq_reader_falls_back_when_api_tier_is_rate_limited(self, _urlopen_mock):
+        from apps.taxmate.ai import TaxMateReader
+
+        with self.assertLogs("apps.taxmate.ai", level="WARNING") as captured:
+            reading = TaxMateReader().understand(
+                question="How are my sales?", history=[], topics=[], today=date(2026, 12, 3),
+            )
+        self.assertIsNone(reading)
+        self.assertTrue(any("HTTP 429" in message for message in captured.output))
+        self.assertFalse(any("test-key" in message for message in captured.output))
 
     def ussd(self, phone, text):
         from rest_framework.test import APIClient
@@ -239,3 +511,25 @@ class TaxMateAndUssdTests(TestCase):
         self.assertIn("no StockSure account", self.ussd("0977999999", ""))
         self.assertIn("no StockSure account", self.ussd("0977999999", "1*Mary Boutique*4321"))
         self.assertFalse(User.objects.filter(phone="260977999999").exists())
+
+
+class AddNyanjaAnswersTests(TestCase):
+    def test_adds_nyanja_to_matching_answers_only_once(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        tpin = ReviewedAnswer.objects.create(
+            category="tpin", question="What is a TPIN?", keywords="tpin", answer_en="English.", is_reviewed=True,
+            reviewed_by="English reviewer",
+        )
+        call_command("add_taxmate_nyanja", stdout=StringIO())
+        tpin.refresh_from_db()
+        self.assertTrue(tpin.answer_ny.startswith("TPIN imatanthauza"))
+        self.assertEqual(tpin.answer_en, "English.")
+        self.assertTrue(tpin.is_reviewed)
+        self.assertEqual(tpin.reviewed_by, "English reviewer")
+
+        out = StringIO()
+        call_command("add_taxmate_nyanja", stdout=out)
+        self.assertIn("0 Nyanja answer(s) updated.", out.getvalue())

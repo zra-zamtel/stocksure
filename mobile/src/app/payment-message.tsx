@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
@@ -105,7 +106,7 @@ export default function PaymentMessageScreen() {
   const footer = outcome ? (
     <View style={styles.footer}>
       <Button label={t('payMsg.another')} onPress={reset} />
-      <TextLink label={t('payMsg.done')} onPress={() => router.back()} />
+      <TextLink label={t('payMsg.done')} onPress={() => goBack(router)} />
     </View>
   ) : (
     <Button
@@ -120,7 +121,7 @@ export default function PaymentMessageScreen() {
       eyebrow={t('reconcile.title')}
       title={t('payMsg.title')}
       subtitle={t('payMsg.subtitle')}
-      onBack={() => router.back()}
+      onBack={() => goBack(router)}
       backLabel={t('common.back')}
       footer={footer}
     >

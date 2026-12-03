@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { GoogleMark } from '@/components/google-mark';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { SetupStep } from '@/components/onboarding';
@@ -216,7 +217,7 @@ export default function SaveShopScreen() {
           <>
             <Button
               label={t('saveShop.google.action')}
-              icon="account_circle"
+              leading={<GoogleMark />}
               variant="secondary"
               disabled={saving}
               onPress={() => void saveWithGoogle()}

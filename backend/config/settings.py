@@ -226,6 +226,7 @@ REST_FRAMEWORK = {
         "webhook": "300/min",
         "collections": "30/min",
         "collections_status": "240/min",
+        "taxmate": "10/min",
         "trading-record": "10/min",
     },
 }
@@ -250,6 +251,21 @@ SMS_BACKEND = os.environ.get("SMS_BACKEND", "apps.integrations.sms.ConsoleSMSBac
 AI_INVOICE_READER = os.environ.get("AI_INVOICE_READER", "apps.integrations.ai.MockInvoiceReader")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+TAXMATE_GROQ_MODEL = os.environ.get("TAXMATE_GROQ_MODEL", "openai/gpt-oss-120b")
+# TaxMate's question reader works with any OpenAI-compatible chat completions
+# endpoint. With AI_GATEWAY_API_KEY it uses Vercel AI Gateway and Claude Haiku
+# 5.5 (most accurate in our English and Nyanja comparison, about $0.0001 a
+# question); otherwise Groq with the values above. TAXMATE_AI_URL,
+# TAXMATE_AI_API_KEY and TAXMATE_AI_MODEL override either.
+AI_GATEWAY_API_KEY = os.environ.get("AI_GATEWAY_API_KEY", "").strip()
+if AI_GATEWAY_API_KEY:
+    _taxmate_ai = ("https://ai-gateway.vercel.sh/v1/chat/completions", AI_GATEWAY_API_KEY, "anthropic/claude-haiku-5.5")
+else:
+    _taxmate_ai = ("https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEY, TAXMATE_GROQ_MODEL)
+TAXMATE_AI_URL = os.environ.get("TAXMATE_AI_URL", "").strip() or _taxmate_ai[0]
+TAXMATE_AI_API_KEY = os.environ.get("TAXMATE_AI_API_KEY", "").strip() or _taxmate_ai[1]
+TAXMATE_AI_MODEL = os.environ.get("TAXMATE_AI_MODEL", "").strip() or _taxmate_ai[2]
 ZAMTEL_WEBHOOK_SECRET = os.environ.get("ZAMTEL_WEBHOOK_SECRET", "").strip()
 if not ZAMTEL_WEBHOOK_SECRET and not DEBUG and not RUNNING_TESTS:
     raise ImproperlyConfigured("Set ZAMTEL_WEBHOOK_SECRET when DJANGO_DEBUG is off.")

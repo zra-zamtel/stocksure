@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { StaffWrongShopError, useAuth } from '@/auth/session';
@@ -121,7 +122,7 @@ export default function StaffSignInScreen() {
         subtitle={t('staff.choosePin.subtitle', { name: staffPinChange.name })}
         onBack={() => {
           cancelStaffPinChange();
-          router.back();
+          goBack(router);
         }}
         backLabel={t('common.back')}
         footer={
@@ -170,7 +171,7 @@ export default function StaffSignInScreen() {
       eyebrow={t('staff.signIn.eyebrow')}
       title={t('staff.signIn.title')}
       subtitle={t('staff.signIn.subtitle')}
-      onBack={() => router.back()}
+      onBack={() => goBack(router)}
       backLabel={t('common.back')}
       footer={
         <Button

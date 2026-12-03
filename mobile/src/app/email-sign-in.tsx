@@ -1,7 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { GoogleMark } from '@/components/google-mark';
 import { CODE_LENGTH, CodeBoxes, Notice, successBeat } from '@/components/auth';
 import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
@@ -284,7 +286,7 @@ export default function EmailSignInScreen() {
       eyebrow={t('auth.email.eyebrow')}
       title={resetting ? t('auth.code.resetTitle') : t('auth.email.title')}
       subtitle={resetting ? t('auth.code.resetSubtitle') : t('auth.email.subtitle')}
-      onBack={() => (step === 'password' ? router.back() : goTo('password'))}
+      onBack={() => (step === 'password' ? goBack(router) : goTo('password'))}
       backLabel={t('common.back')}
       footer={footer}
     >
@@ -300,7 +302,7 @@ export default function EmailSignInScreen() {
         <>
           <Button
             label={t('saveShop.google.action')}
-            icon="account_circle"
+            leading={<GoogleMark />}
             variant="secondary"
             disabled={busy}
             onPress={handleGoogleSignIn}

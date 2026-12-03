@@ -304,6 +304,10 @@ function RootNavigator() {
         <Stack.Screen name="day/[day]" />
       </Stack.Protected>
 
+      <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'taxmate')}>
+        <Stack.Screen name="taxmate" />
+      </Stack.Protected>
+
       <Stack.Protected redirectTo={gate} guard={signedIn && onboardingComplete}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="sales" />

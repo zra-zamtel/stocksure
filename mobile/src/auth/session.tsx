@@ -9,7 +9,7 @@ import { pendingCount, rememberShopOwnerId, restoreFromServer, shopOwnerId } fro
 import { wipeLocalShop } from '@/db/wipe';
 import { markHandedOver } from '@/lib/hand-over-store';
 import { NOTIFICATION_STORAGE_KEYS } from '@/notifications/store';
-import * as SecureStore from 'expo-secure-store';
+import { SecretStore as SecureStore } from './secret-store';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   createContext,
