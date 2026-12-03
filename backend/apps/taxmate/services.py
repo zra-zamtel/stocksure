@@ -619,10 +619,14 @@ def answer_question(question, language, history, context, reader=None, today=Non
     payload["generated"] = False
     payload["understood_by_ai"] = reading is not None
     payload["language_note"] = " ".join(notes)
-    if not payload["answered"] and not payload.get("suggested_topics"):
-        payload["suggested_topics"] = [{"id": a.id, "question": a.question} for a in candidates[:5]]
-    if match is not None:
+    # Topics to pick from only when TaxMate could not answer; an answered
+    # question gets at most the reviewed answer's own related topics.
+    if payload["answered"]:
         payload.pop("suggested_topics", None)
+    elif not payload.get("suggested_topics"):
+        payload["suggested_topics"] = [{"id": a.id, "question": a.question} for a in candidates[:5]]
+    if match is None:
+        payload.pop("related", None)
     selected = context_for_stats(context, facts, question) if figures else None
     if selected:
         payload["shop_context"] = selected

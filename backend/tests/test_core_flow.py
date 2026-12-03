@@ -4,6 +4,7 @@ from datetime import date
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -211,6 +212,8 @@ class TaxTests(TestCase):
 @override_settings(USSD_SHARED_SECRET="gateway-secret")
 class TaxMateAndUssdTests(TestCase):
     def setUp(self):
+        # Rate limits are counted per user id, which every test reuses.
+        cache.clear()
         self.shop, self.owner, self.assistant = make_shop(mode="lite")
         self.oc = client_for(self.owner)
         give_ussd_pins(self.owner, self.assistant)
@@ -253,6 +256,28 @@ class TaxMateAndUssdTests(TestCase):
         self.assertEqual(response.data["shop_context"]["requested_stats"], ["sales"])
         self.assertFalse(response.data["generated"])
         self.assertFalse(response.data["understood_by_ai"])
+
+    def test_an_answered_figures_question_offers_no_unrelated_topics(self):
+        for question in ("What is a TPIN?", "What is turnover tax?"):
+            ReviewedAnswer.objects.create(
+                category="general", question=question, keywords="tpin turnover", answer_en="Reviewed.", is_reviewed=True,
+            )
+        now = timezone.now()
+        SyncSale.objects.create(
+            id="topics-sale", shop=SyncShop.objects.get(owner=self.owner), created_at=now, updated_at=now, total=4000,
+        )
+        answered = self.oc.post("/api/taxmate/ask/", {"question": "How are my sales this month?"}, format="json")
+        self.assertTrue(answered.data["answered"])
+        self.assertIn("K40.00", answered.data["answer"])
+        self.assertNotIn("suggested_topics", answered.data)
+        self.assertNotIn("related", answered.data)
+
+        unanswered = self.oc.post("/api/taxmate/ask/", {"question": "Can I deduct my rent?"}, format="json")
+        self.assertFalse(unanswered.data["answered"])
+        self.assertEqual(
+            {topic["question"] for topic in unanswered.data["suggested_topics"]},
+            {"What is a TPIN?", "What is turnover tax?"},
+        )
 
     @override_settings(TAXMATE_AI_API_KEY="test-key")
     def test_groq_only_reads_the_question_and_never_sees_shop_records(self):
