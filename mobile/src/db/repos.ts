@@ -4040,7 +4040,12 @@ function parseSuggestions(value: string | null): LocalTaxMateSuggestion[] | unde
   }
 }
 
-/** Adds a message; the owner's first question becomes the chat's title. */
+/**
+ * Adds a message; the owner's first question becomes the chat's title.
+ * No transaction: the chat screen saves a question and its answer without
+ * waiting in between, and two transactions cannot overlap on one connection.
+ * Each statement is atomic on its own.
+ */
 export async function appendTaxMateMessage(
   db: SQLiteDatabase,
   ownerId: string,
@@ -4048,24 +4053,29 @@ export async function appendTaxMateMessage(
   message: Pick<LocalTaxMateMessage, 'role' | 'content' | 'suggestions'>
 ): Promise<void> {
   const stamp = nowIso();
-  await db.withTransactionAsync(async () => {
-    const owned = await db.getFirstAsync<{ title: string }>(
-      'SELECT title FROM taxmate_conversation WHERE id = ? AND owner_id = ?',
-      conversationId,
-      ownerId
-    );
-    if (!owned) throw new Error('Chat not found for this account');
-    await db.runAsync(
-      `INSERT INTO taxmate_message (id, conversation_id, role, content, suggestions_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      newId('chatmsg'),
-      conversationId,
-      message.role,
-      message.content,
-      message.suggestions?.length ? JSON.stringify(message.suggestions) : null,
-      stamp
-    );
-    const title = !owned.title && message.role === 'user' ? message.content.trim().slice(0, 48) : owned.title;
-    await db.runAsync('UPDATE taxmate_conversation SET title = ?, updated_at = ? WHERE id = ?', title, stamp, conversationId);
-  });
+  const inserted = await db.runAsync(
+    `INSERT INTO taxmate_message (id, conversation_id, role, content, suggestions_json, created_at)
+     SELECT ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM taxmate_conversation WHERE id = ? AND owner_id = ?)`,
+    newId('chatmsg'),
+    conversationId,
+    message.role,
+    message.content,
+    message.suggestions?.length ? JSON.stringify(message.suggestions) : null,
+    stamp,
+    conversationId,
+    ownerId
+  );
+  if (inserted.changes === 0) throw new Error('Chat not found for this account');
+  await db.runAsync(
+    `UPDATE taxmate_conversation
+        SET title = CASE WHEN title = '' AND ? = 'user' THEN ? ELSE title END,
+            updated_at = ?
+      WHERE id = ? AND owner_id = ?`,
+    message.role,
+    message.content.trim().slice(0, 48),
+    stamp,
+    conversationId,
+    ownerId
+  );
 }
