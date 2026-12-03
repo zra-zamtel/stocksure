@@ -511,3 +511,25 @@ class TaxMateAndUssdTests(TestCase):
         self.assertIn("no StockSure account", self.ussd("0977999999", ""))
         self.assertIn("no StockSure account", self.ussd("0977999999", "1*Mary Boutique*4321"))
         self.assertFalse(User.objects.filter(phone="260977999999").exists())
+
+
+class AddNyanjaAnswersTests(TestCase):
+    def test_adds_nyanja_to_matching_answers_only_once(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        tpin = ReviewedAnswer.objects.create(
+            category="tpin", question="What is a TPIN?", keywords="tpin", answer_en="English.", is_reviewed=True,
+            reviewed_by="English reviewer",
+        )
+        call_command("add_taxmate_nyanja", stdout=StringIO())
+        tpin.refresh_from_db()
+        self.assertTrue(tpin.answer_ny.startswith("TPIN imatanthauza"))
+        self.assertEqual(tpin.answer_en, "English.")
+        self.assertTrue(tpin.is_reviewed)
+        self.assertEqual(tpin.reviewed_by, "English reviewer")
+
+        out = StringIO()
+        call_command("add_taxmate_nyanja", stdout=out)
+        self.assertIn("0 Nyanja answer(s) updated.", out.getvalue())
