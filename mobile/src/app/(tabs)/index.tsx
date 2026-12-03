@@ -31,10 +31,10 @@ type Tile = { key: string; icon: AndroidSymbol; label: string; onPress: () => vo
 
 /**
  * Home answers one question: how is today going? The money sits on the one
- * dark card; under it the single most urgent thing to do, then what is
- * waiting, then one slim strip of shortcuts for what is not already in the bar
- * (Sell, Stock, Money and Tax are). Backup and connect notices live behind the
- * cloud in the header.
+ * dark card; right under it one slim strip of shortcuts for what is not already
+ * in the bar (Sell, Stock, Money and Tax are), always in the same place; then
+ * the single most urgent thing to do, then what is waiting. Backup and connect
+ * notices live behind the cloud in the header.
  */
 export default function HomeScreen() {
   const { t } = useI18n();
@@ -175,6 +175,18 @@ export default function HomeScreen() {
         )}
       </PressScale>
 
+      {/* Shortcuts, one slim row right under the money, so they are always in the same place. */}
+      <View style={styles.strip}>
+        {tiles.map((tile) => (
+          <PressScale key={tile.key} onPress={tile.onPress} accessibilityLabel={tile.label} style={styles.stripItem}>
+            <Icon name={tile.icon} size={iconSize.lg} color={colors.primaryInk} />
+            <Text style={styles.stripLabel} numberOfLines={2} adjustsFontSizeToFit>
+              {tile.label}
+            </Text>
+          </PressScale>
+        ))}
+      </View>
+
       <NotificationPrompt />
 
       {/* One thing to act on: saving the shop comes first while it is not saved. */}
@@ -284,18 +296,6 @@ export default function HomeScreen() {
           <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
         </PressScale>
       ) : null}
-
-      {/* Shortcuts, one slim row: secondary to the numbers and the alert above. */}
-      <View style={styles.strip}>
-        {tiles.map((tile) => (
-          <PressScale key={tile.key} onPress={tile.onPress} accessibilityLabel={tile.label} style={styles.stripItem}>
-            <Icon name={tile.icon} size={iconSize.lg} color={colors.primaryInk} />
-            <Text style={styles.stripLabel} numberOfLines={2} adjustsFontSizeToFit>
-              {tile.label}
-            </Text>
-          </PressScale>
-        ))}
-      </View>
 
       <RestockSheet
         product={restocking?.product ?? null}
