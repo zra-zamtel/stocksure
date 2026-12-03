@@ -1508,5 +1508,18 @@
   "taxmate.error.signIn": "Reconnect your account above, then ask again.",
   "taxmate.error.server": "TaxMate could not answer right now. Try again.",
   "taxmate.progress.reading": "Reading your question…",
-  "taxmate.progress.working": "Checking your records and the guidance…"
+  "taxmate.progress.working": "Checking your records and the guidance…",
+  "tour.today": "Today's sales and money, at a glance",
+  "tour.sell": "Tap Sell to record a sale",
+  "tour.stock": "Tap Stock to see your items",
+  "tour.stockExplain": "Every item and how many are left",
+  "tour.money": "Tap Money to close the day",
+  "tour.moneyExplain": "Count your cash here at the end of each day",
+  "tour.tax": "Tap Tax to see what you owe",
+  "tour.taxExplain": "What you owe and when it is due",
+  "tour.taxmate": "Ask TaxMate any tax question",
+  "tour.skip": "Skip",
+  "tour.next": "Next",
+  "tour.done": "Done",
+  "settings.tour": "Show me around"
 }

@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
@@ -42,7 +43,7 @@ export default function InsightsScreen() {
   const { user, can } = useAuth();
   const { data: statement } = useMoneyStatement(period, can('money.insights') ? user : null);
 
-  const back = <IconButton name="close" label={t('common.back')} onPress={() => router.back()} />;
+  const back = <IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />;
 
   return (
     <Screen title={t('insights.title')} subtitle={t('insights.subtitle', { days: period })} action={back}>

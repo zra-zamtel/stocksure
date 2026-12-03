@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/session';
@@ -96,7 +97,7 @@ export default function YourShopScreen() {
       step={SETUP_STEPS.shop}
       title={t('onboarding.yourShop.title')}
       subtitle={t('onboarding.yourShop.subtitle')}
-      onBack={() => router.back()}
+      onBack={() => goBack(router)}
       backLabel={t('common.back')}
       footer={<Button label={t('common.next')} disabled={saving} loading={saving} onPress={submit} />}
     >

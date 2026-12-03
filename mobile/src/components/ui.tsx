@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
+import { goBack } from '../lib/go-back';
 import { BottomTabBarHeightContext } from 'expo-router/tabs';
 import { useI18n } from '../i18n';
 import {
@@ -29,6 +30,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useTourTarget } from '../tour/registry';
 import { showsFloatingAction } from '../lib/floating-action';
 import MATERIAL_SYMBOLS from '../theme/material-symbols.json';
 import { colors, currentScheme, elevation, fonts, iconSize, layout, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
@@ -185,7 +187,8 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // Pushed screens (Add product, Record sale…) get a visible way back, not
   // only Android's back gesture. Tabs in the bar are top level, so they never
   // show it; tab routes kept off the bar (offBar) do.
-  const showBack = (offBar || (back && tabBarHeight === 0)) && router.canGoBack();
+  // With no history (a reload or a link) it still shows, and goes Home.
+  const showBack = offBar || (back && tabBarHeight === 0);
   // The keyboard covers the tab bar and the phone's nav bar, so while it is up
   // the footer drops that space and sits straight on top of the keyboard.
   const keyboardVisible = useKeyboardVisible();
@@ -203,6 +206,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   const floating = useContext(FloatingActionContext);
   const showFloating = showsFloatingAction({ hasAction: floating !== null, tabBarHeight, offBar, keyboardVisible });
   const floatingSpace = showFloating ? touch.big + spacing.md : 0;
+  const floatingTarget = useTourTarget('taxmate');
 
   const body = (
     <View style={[styles.body, { paddingTop: insets.top + spacing.lg }]}>
@@ -210,7 +214,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.iconButtonPressed]}
         >
@@ -278,6 +282,11 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
               accessibilityLabel={floating.label}
               onPress={floating.onPress}
               hitSlop={8}
+              // eslint-disable-next-line react-hooks/refs -- tour target callbacks, not ref reads
+              ref={floatingTarget.attach}
+              // eslint-disable-next-line react-hooks/refs
+              onLayout={floatingTarget.onLayout}
+              collapsable={false}
               style={({ pressed }) => [styles.floating, { bottom: bottomChrome + spacing.md }, pressed && styles.floatingPressed]}
             >
               <Icon name={floating.icon} size={iconSize.lg} color={colors.primaryText} />

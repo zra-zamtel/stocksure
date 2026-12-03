@@ -23,6 +23,7 @@ import {
 } from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
+import { TourTarget } from '@/tour/registry';
 import { takeOpenSellOnce } from '@/lib/first-sale';
 import { formatDay, formatKwacha } from '@/lib/format';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
@@ -110,6 +111,7 @@ export default function HomeScreen() {
         </View>
       }
     >
+      <TourTarget id="home.today">
       <PressScale
         onPress={() => router.push('/sales')}
         accessibilityLabel={[
@@ -174,6 +176,7 @@ export default function HomeScreen() {
           </>
         )}
       </PressScale>
+      </TourTarget>
 
       {/* Shortcuts, one slim row right under the money, so they are always in the same place. */}
       <View style={styles.strip}>
