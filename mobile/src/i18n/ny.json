@@ -626,7 +626,7 @@
   "auth.code.newPassword": "Password yatsopano",
   "auth.code.resetAction": "Ikani password ndi kulowa",
   "auth.code.demoNote": "Pulogalamu yoyeserayi ikuonetsa nambala apa. Yeniyeni imatumiza pa imelo yokha.",
-  "auth.code.error.invalid": "Nambala imeneyo siyolondola. Onani imelo ndi kuyesanso.",
+  "auth.code.error.invalid": "Nambala imeneyo siyolondola. Ilembeninso, kapena tumizani nambala yatsopano.",
   "auth.code.error.expired": "Nambala imeneyo yatha ntchito. Tumizani ina.",
   "auth.code.error.tooMany": "Mwayesa kambiri. Tumizani nambala ina.",
   "auth.code.error.passwordShort": "Gwiritsani ntchito zilembo 8 kapena kuposa pa password.",
