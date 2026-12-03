@@ -1,5 +1,6 @@
 import * as Print from 'expo-print';
 import { router, useLocalSearchParams } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -242,7 +243,7 @@ export default function ProductScreen() {
           icon="inventory_2"
           title={t('state.notFound.title')}
           message={t('state.notFound.message')}
-          secondary={{ label: t('common.back'), icon: 'arrow_back', onPress: () => router.back() }}
+          secondary={{ label: t('common.back'), icon: 'arrow_back', onPress: () => goBack(router) }}
         />
       </Screen>
     );

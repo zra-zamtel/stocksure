@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -84,7 +85,7 @@ export default function TaxPotScreen() {
       <Screen back title={t('tax.pot.title')}>
         <EmptyState
           message={t('common.notYet')}
-          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => router.back() }}
+          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => goBack(router) }}
         />
       </Screen>
     );

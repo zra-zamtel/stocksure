@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
@@ -41,7 +42,7 @@ export default function DrawerChangeScreen() {
       guard('settings.view');
       // Nothing typed means the drawer starts empty.
       await saveCashFloat(db, toNgwee(Number.parseFloat(amount) || 0));
-      router.back();
+      goBack(router);
     } catch (cause) {
       setProblem(
         cause instanceof PermissionError

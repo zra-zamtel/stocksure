@@ -39,6 +39,7 @@ services:
       - EXPOSE_EMAIL_TOKEN=${EXPOSE_EMAIL_TOKEN:-0}
       - EXPOSE_RESET_CODE=${EXPOSE_RESET_CODE:-0}
       - ALLOW_PAYMENT_SIMULATION=1
+      - GOOGLE_CLIENT_IDS=${GOOGLE_CLIENT_IDS:-710665168517-gs513tk7g35370l41pk9giu3ct27gcfa.apps.googleusercontent.com}
       - ZAMTEL_WEBHOOK_SECRET=local-demo-webhook-secret
       - USSD_SHARED_SECRET=local-demo-ussd-secret
       - AUTO_SEED_DEMO=${AUTO_SEED_DEMO:-0}

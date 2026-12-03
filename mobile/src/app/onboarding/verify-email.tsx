@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { CODE_LENGTH, CodeBoxes, Hint, Notice, successBeat } from '@/components/auth';
-import { SETUP_STEPS, SetupStep } from '@/components/onboarding';
+import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
 import { isValidEmail } from '@/core';
 import { useI18n } from '@/i18n';
@@ -135,7 +135,6 @@ export default function VerifyEmailScreen() {
   if (newEmail !== null) {
     return (
       <SetupStep
-        step={SETUP_STEPS.verify}
         eyebrow={t('verify.eyebrow')}
         title={t('verify.title')}
         subtitle={t('verify.subtitle')}
@@ -177,7 +176,6 @@ export default function VerifyEmailScreen() {
 
   return (
     <SetupStep
-      step={SETUP_STEPS.verify}
       eyebrow={t('verify.eyebrow')}
       title={t('verify.title')}
       subtitle={t('verify.subtitle')}

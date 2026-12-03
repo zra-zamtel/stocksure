@@ -27,6 +27,18 @@ export function rememberPinLength(personId: string, length: number): void {
   }
 }
 
+/** Moves a person's remembered PIN length to their new id. */
+export function renamePinLength(fromId: string, toId: string): void {
+  const lengths = read();
+  if (!(fromId in lengths)) return;
+  const { [fromId]: length, ...rest } = lengths;
+  try {
+    Storage.setItemSync(KEY, JSON.stringify({ ...rest, [toId]: length }));
+  } catch {
+    // Without it the screen keeps its Sign in button; nothing else changes.
+  }
+}
+
 export function forgetPinLengths(): void {
   try {
     Storage.removeItemSync(KEY);

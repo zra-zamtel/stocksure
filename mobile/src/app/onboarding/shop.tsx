@@ -26,7 +26,6 @@ export default function ShopScreen() {
   const [usesBarcodes, setUsesBarcodes] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [townError, setTownError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Fill the form once from an existing shop (a resumed setup or an upgrade),
@@ -45,17 +44,15 @@ export default function ShopScreen() {
     if (saving) return;
     setError(null);
     const missingName = !name.trim();
-    const missingTown = !town.trim();
     setNameError(missingName ? t('onboarding.shop.error.nameRequired') : null);
-    setTownError(missingTown ? t('onboarding.shop.error.townRequired') : null);
     setTypeError(profileId ? null : t('onboarding.shop.error.typeRequired'));
-    if (missingName || missingTown || !profileId) return;
+    if (missingName || !profileId) return;
 
     setSaving(true);
     try {
       await saveShopDetails(db, { name, profileId, town, language, usesBarcodes });
       await refresh();
-      router.push('/onboarding/money');
+      router.replace('/');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('onboarding.account.error.generic'));
     } finally {
@@ -90,16 +87,11 @@ export default function ShopScreen() {
         <Field
           label={t('onboarding.shop.town')}
           value={town}
-          onChangeText={(value) => {
-            setTown(value);
-            setTownError(null);
-          }}
+          onChangeText={setTown}
           hint={t('onboarding.shop.hint.town')}
-          error={townError}
           placeholder="Lusaka"
           icon="location_on"
           autoCapitalize="words"
-          required
         />
       </View>
 

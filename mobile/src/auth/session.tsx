@@ -9,7 +9,7 @@ import { pendingCount, rememberShopOwnerId, restoreFromServer, shopOwnerId } fro
 import { wipeLocalShop } from '@/db/wipe';
 import { markHandedOver } from '@/lib/hand-over-store';
 import { NOTIFICATION_STORAGE_KEYS } from '@/notifications/store';
-import * as SecureStore from 'expo-secure-store';
+import { SecretStore as SecureStore } from './secret-store';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   createContext,
@@ -24,8 +24,10 @@ import {
 import {
   can as roleCan,
   newId,
+  isValidPhone,
   normalisePhone,
   type Permission,
+  type ProfileId,
   type Role,
 } from '@/core';
 import {
@@ -36,10 +38,14 @@ import {
   listIdentities,
   listStaff,
   markStaffFirstSignIn,
+  rekeyOwner,
+  saveShopDetails,
+  updateOwnerPhone,
   updateOwnerPinHash,
   upsertOwnerFromServer,
   upsertStaffFromServer,
   type OnboardingState,
+  type OwnerRecord,
 } from '@/db/repos';
 import {
   ApiError,
@@ -53,6 +59,8 @@ import {
   requestPasswordResetOnServer,
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
+  signInWithGoogleOnServer,
+  loginWithGoogleOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
   type EmailChangeResult,
@@ -60,8 +68,9 @@ import {
   type OwnerSession,
   type PinResetRequestResult,
 } from '@/lib/api';
+import { GOOGLE_REDIRECTING, pickGoogleAccount } from '@/lib/google-signin';
 import { hashPin, verifyPin } from '@/lib/pin';
-import { forgetPinLengths, rememberPinLength } from '@/lib/pin-length';
+import { forgetPinLengths, rememberPinLength, renamePinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
 
 export type SessionUser = {
@@ -71,10 +80,7 @@ export type SessionUser = {
   role: Role;
 };
 
-export type OnboardingRoute =
-  | '/onboarding/shop'
-  | '/onboarding/money'
-  | '/onboarding/first-products';
+export type OnboardingRoute = '/onboarding/shop' | '/onboarding/starter-items';
 
 /**
  * `onVerified` runs once the PIN or code is known to be right and before the
@@ -141,13 +147,38 @@ type AuthValue = {
   nextOnboardingRoute: OnboardingRoute;
   /** The one permission check used by controls, actions and route guards. */
   can: (permission: Permission) => boolean;
-  registerOwner: (input: {
+  /**
+   * Setup's "Your shop" step: creates the shop and its owner on this phone,
+   * with no server call, and signs the owner in. The shop works at once;
+   * saving it online comes later (saveShopOnline).
+   */
+  createShopOnPhone: (input: {
+    shopName: string;
+    town: string;
+    profileId: ProfileId;
+    language: 'en' | 'ny';
+    usesBarcodes: boolean;
     name: string;
     phone: string;
-    email: string;
-    password: string;
     pin: string;
   }) => Promise<void>;
+  /**
+   * "Save your shop": registers the owner already on this phone online, with
+   * the same owner ID, so everything recorded so far can upload. The emailed
+   * code confirms the address afterwards.
+   */
+  saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
+  /** "Save your shop" with Google. 'cancelled' when the owner closed the account picker. */
+  /** In the browser the page goes to Google ('redirecting'); the root layout finishes with the returned token. */
+  saveShopWithGoogle: (returnedToken?: string) => Promise<'saved' | 'cancelled' | 'redirecting'>;
+  /** Before the shop is saved: gives the owner another phone number. */
+  changeUnsavedPhone: (phone: string) => Promise<void>;
+  /**
+   * Before the shop is saved: clears this phone's shop and everything in it,
+   * so the owner can sign in to a shop that is already online. No PIN: the
+   * owner is signed in, and the screen asks first.
+   */
+  discardUnsavedShop: () => Promise<void>;
   signIn: (pin: string, options?: Verified) => Promise<SignInResult>;
   /** How long the PIN stays locked after wrong tries, and whether email sign-in is now required. */
   pinLock: () => Promise<GuardStatus>;
@@ -157,6 +188,12 @@ type AuthValue = {
   staffPinChange: StaffPinChange | null;
   cancelStaffPinChange: () => void;
   beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
+  /**
+   * Signs in with Google to a shop already saved online with that address;
+   * this phone then needs a PIN. 'cancelled' when the account picker closed;
+   * 'redirecting' when the browser went to Google (see GoogleReturn).
+   */
+  beginOwnerGoogleLogin: (returnedToken?: string) => Promise<'signed-in' | 'cancelled' | 'redirecting'>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
   beginOwnerEmailCode: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   /** Confirms the email of the owner already signed in on this phone. */
@@ -186,7 +223,7 @@ type AuthValue = {
    * any change is still waiting to upload, because those would be lost.
    * Everything already uploaded stays on the owner's account.
    */
-  handOverPhone: (pin: string) => Promise<void>;
+  handOverPhone: (pin: string, options?: { discardUnsaved?: boolean }) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -219,39 +256,6 @@ const emptyOnboarding: OnboardingState = {
   onboardingComplete: false,
   hasProducts: false,
 };
-
-type PendingRegistration = { phone: string; id: string };
-const PENDING_KEY = 'stocksure.pendingRegistration';
-
-function readPendingRegistration(): PendingRegistration | null {
-  try {
-    const raw = Storage.getItemSync(PENDING_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingRegistration>;
-    return typeof parsed.phone === 'string' && typeof parsed.id === 'string'
-      ? { phone: parsed.phone, id: parsed.id }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function storePendingRegistration(pending: PendingRegistration): void {
-  try {
-    Storage.setItemSync(PENDING_KEY, JSON.stringify(pending));
-  } catch {
-    // The retry still works while the app stays open; a storage failure only
-    // loses the cross-restart idempotency.
-  }
-}
-
-function clearPendingRegistration(): void {
-  try {
-    Storage.removeItemSync(PENDING_KEY);
-  } catch {
-    // Nothing depends on the key being gone.
-  }
-}
 
 const RESTORE_KEY = 'stocksure.shopRestorePending';
 
@@ -290,13 +294,15 @@ async function storeDeviceToken(token: string, refresh?: string): Promise<void> 
  * Language and theme stay: they describe the phone, not the shop.
  */
 const SHOP_STORAGE_KEYS = [
-  PENDING_KEY,
   RESTORE_KEY,
   'stocksure.emailPending',
   'stocksure.pinGuard',
   'stocksure.start.reconcile',
   'stocksure.start.tax',
   'stocksure.start.hidden',
+  'stocksure.setup.profile',
+  'stocksure.setup.openSell',
+  'stocksure.saveShop.hiddenOn',
   // Alert switches, the one-time Home card and which low items were announced.
   ...NOTIFICATION_STORAGE_KEYS,
 ];
@@ -337,9 +343,10 @@ async function readDeviceToken(): Promise<string | null> {
 const AuthContext = createContext<AuthValue | null>(null);
 
 /**
- * Registration is the one online moment: the server accepts the owner first,
- * then the phone caches that owner so a cold start can be unlocked with the PIN
- * in airplane mode. Staff work the same way; their first sign-in on a phone is
+ * A new shop and its owner are made on the phone, with no internet; saving the
+ * shop online comes after the first sale and registers that same owner, so
+ * everything recorded before uploads under it. The PIN unlocks the phone in
+ * airplane mode. Staff work the same way; their first sign-in on a phone is
  * checked online before the local row is trusted.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -358,15 +365,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pendingOwner, setPendingOwner] = useState<PendingOwner | null>(null);
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingState>(emptyOnboarding);
-  // Reusing the id for retries makes a lost response safe: the server returns
-  // the owner it already created instead of a duplicate-phone error. The ID is
-  // persisted so that still holds if the app is killed between the two steps.
-  const pendingRegistration = useRef<PendingRegistration | null>(null);
-
-  useEffect(() => {
-    pendingRegistration.current = readPendingRegistration();
-  }, []);
-
   const refresh = useCallback(async () => {
     try {
       const [owner, identities, state, staff] = await Promise.all([
@@ -405,58 +403,121 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const registerOwner = useCallback(
+  const createShopOnPhone = useCallback(
     async (input: {
+      shopName: string;
+      town: string;
+      profileId: ProfileId;
+      language: 'en' | 'ny';
+      usesBarcodes: boolean;
       name: string;
       phone: string;
-      email: string;
-      password: string;
       pin: string;
     }) => {
       const phone = normalisePhone(input.phone);
-      const email = input.email.trim().toLowerCase();
-      let pending = pendingRegistration.current;
-      if (!pending || pending.phone !== phone) {
-        pending = { phone, id: newId('owner') };
-        pendingRegistration.current = pending;
-        storePendingRegistration(pending);
-      }
-      const id = pending.id;
       const pinHash = await hashPin(input.pin);
-      const name = input.name.trim();
-
-      // No local account exists until the server accepts this. If the request
-      // fails, the screen keeps the details and the same ID is retried.
-      const session = await registerOwnerOnServer({
-        id,
-        name,
-        phone,
-        email,
-        password: input.password,
-        pinHash,
+      // The shop first: saving it again updates the same row, so if the app
+      // dies before the owner exists, setup simply runs this step again.
+      await saveShopDetails(db, {
+        name: input.shopName,
+        town: input.town,
+        profileId: input.profileId,
+        language: input.language,
+        usesBarcodes: input.usesBarcodes,
       });
-
       const owner = await createOwner(db, {
-        id: session.owner.id,
-        name: session.owner.name,
-        phone: session.owner.phone,
-        email: session.owner.email ?? email,
+        id: newId('owner'),
+        name: input.name.trim(),
+        phone,
         pinHash,
       });
+      rememberPinLength(owner.id, input.pin.length);
+      setOwnerPreview({ name: owner.name, phone: owner.phone, email: owner.email });
+      setUser({ id: owner.id, name: owner.name, phone: owner.phone, role: 'owner' });
+      await refresh();
+    },
+    [db, refresh]
+  );
+
+  /**
+   * The phone's owner now has an online account. The server numbers its
+   * owners itself, so take its id everywhere before the first upload: then
+   * reconnecting, staff sign-in and email sign-in on this phone all recognise
+   * the same owner. Returns the email the account uses.
+   */
+  const adoptOnlineAccount = useCallback(
+    async (owner: OwnerRecord, session: OwnerSession, email: string) => {
+      const serverId = String(session.owner.id);
+      await rekeyOwner(db, owner.id, serverId);
+      const saved = session.owner.email ?? email;
+      await upsertOwnerFromServer(db, {
+        id: serverId,
+        name: owner.name,
+        phone: owner.phone,
+        email: saved,
+        pinHash: owner.pinHash,
+      });
+      renamePinLength(owner.id, serverId);
       await storeDeviceToken(session.deviceToken, session.refresh);
       setDeviceToken(session.deviceToken);
-      rememberPinLength(owner.id, input.pin.length);
-      pendingRegistration.current = null;
-      clearPendingRegistration();
+      setUser((current) => (current && current.id === owner.id ? { ...current, id: serverId } : current));
+      setOwnerPreview({ name: owner.name, phone: owner.phone, email: saved });
+      return saved;
+    },
+    [db]
+  );
+
+  const saveShopOnline = useCallback(
+    async (input: { email: string; password: string }) => {
+      const owner = await getOwner(db);
+      if (!owner) throw new Error('No owner account is stored on this phone');
+      const email = input.email.trim().toLowerCase();
+
+      // The phone's own owner ID goes up, so a retry after a lost response gets
+      // the same account back and every queued row belongs to it.
+      const session = await registerOwnerOnServer({
+        id: owner.id,
+        name: owner.name,
+        phone: owner.phone,
+        email,
+        password: input.password,
+        pinHash: owner.pinHash,
+      });
+      const saved = await adoptOnlineAccount(owner, session, email);
       // Older servers do not say; they always attempted the email.
-      markEmailPending(owner.email ?? email, session.verificationSent !== false);
-      setEmailPending({ email: owner.email ?? email, sent: session.verificationSent !== false });
-      setOwnerPreview({ name: owner.name, phone: owner.phone, email: owner.email });
-      setHasAccount(true);
-      setUser({ id: owner.id, name: owner.name, phone: owner.phone, role: 'owner' });
-      setOnboarding(await getOnboardingState(db));
-      setStatus('ready');
-      setError(null);
+      markEmailPending(saved, session.verificationSent !== false);
+      setEmailPending({ email: saved, sent: session.verificationSent !== false });
+    },
+    [adoptOnlineAccount, db]
+  );
+
+  const saveShopWithGoogle = useCallback(async (returnedToken?: string): Promise<'saved' | 'cancelled' | 'redirecting'> => {
+    const owner = await getOwner(db);
+    if (!owner) throw new Error('No owner account is stored on this phone');
+    const idToken = returnedToken ?? (await pickGoogleAccount('save-shop'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
+    if (!idToken) return 'cancelled';
+    const session = await signInWithGoogleOnServer({
+      idToken,
+      id: owner.id,
+      name: owner.name,
+      phone: owner.phone,
+      pinHash: owner.pinHash,
+    });
+    // Google has already proved the address: no emailed code to type.
+    await adoptOnlineAccount(owner, session, session.owner.email ?? '');
+    return 'saved';
+  }, [adoptOnlineAccount, db]);
+
+  const changeUnsavedPhone = useCallback(
+    async (input: string) => {
+      const owner = await getOwner(db);
+      if (!owner || owner.email) throw new Error('Only a shop not yet saved online can change its number here');
+      if (!isValidPhone(input)) throw new Error('phone-invalid');
+      const phone = normalisePhone(input);
+      await updateOwnerPhone(db, owner.id, phone);
+      setOwnerPreview({ name: owner.name, phone, email: owner.email });
+      setUser((current) => (current && current.id === owner.id ? { ...current, phone } : current));
     },
     [db]
   );
@@ -466,12 +527,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const identities = await listIdentities(db);
       if (identities.length === 0) return 'no-account';
 
-      // Too many wrong PINs in a row lock the PIN, so it cannot be guessed.
-      const guard = await pinGuardStatus();
+      // Too many wrong PINs in a row lock the PIN, so it cannot be guessed. A
+      // shop never saved online has no account to unlock it with, so it only waits.
+      const owner = await getOwner(db);
+      const mode = owner && !owner.email ? 'offline' : 'online';
+      const guard = await pinGuardStatus(mode);
       if (guard.requiresOnline) return 'online-required';
       if (guard.remainingMs > 0) return 'pin-locked';
       const wrongPin = async (): Promise<SignInResult> => {
-        const after = await recordWrongPin();
+        const after = await recordWrongPin(mode);
         if (after.requiresOnline) return 'online-required';
         return after.remainingMs > 0 ? 'pin-locked' : 'wrong-pin';
       };
@@ -519,7 +583,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [db, refresh]
   );
 
-  const pinLock = useCallback(() => pinGuardStatus(), []);
+  const pinLock = useCallback(async () => {
+    const owner = await getOwner(db);
+    return pinGuardStatus(owner && !owner.email ? 'offline' : 'online');
+  }, [db]);
 
   const signInStaff = useCallback(
     async (input: { phone: string; pin: string; newPin?: string }): Promise<'ok' | 'choose-pin'> => {
@@ -602,6 +669,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('ready');
     setError(null);
   }, []);
+
+  const beginOwnerGoogleLogin = useCallback(async (returnedToken?: string): Promise<'signed-in' | 'cancelled' | 'redirecting'> => {
+    const idToken = returnedToken ?? (await pickGoogleAccount('login'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
+    if (!idToken) return 'cancelled';
+    startOwnerSession(await loginWithGoogleOnServer(idToken));
+    return 'signed-in';
+  }, [startOwnerSession]);
 
   const requestOwnerEmailCode = useCallback(
     async (email: string, phone?: string) =>
@@ -832,37 +907,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => setUser(null), []);
 
+  /** Wipes the shop and resets the session to a new install. */
+  const clearShop = useCallback(async () => {
+    await wipeLocalShop(db);
+    await forgetShopOutsideDatabase();
+    clearPinGuard();
+    forgetPinLengths();
+    setPendingOwner(null);
+    setStaffPinChange(null);
+    setEmailPending(null);
+    setDeviceToken(null);
+    setUser(null);
+  }, [db]);
+
   const handOverPhone = useCallback(
-    async (pin: string) => {
+    async (pin: string, options?: { discardUnsaved?: boolean }) => {
       const owner = await getOwner(db);
       if (!owner || user?.role !== 'owner') throw new HandOverError('not-owner');
       if (!(await verifyPin(pin, owner.pinHash))) throw new HandOverError('pin');
+      // A shop never saved online can be cleared with what it holds, once the
+      // owner has been told it is lost. Anything else must upload first.
+      const discarding = options?.discardUnsaved === true && !owner.email;
       // Checked last, right before clearing: a sale recorded on another tab a
       // moment ago must not be wiped before it uploads.
-      if ((await pendingCount(db)) > 0) throw new HandOverError('pending');
+      if (!discarding && (await pendingCount(db)) > 0) throw new HandOverError('pending');
 
-      await wipeLocalShop(db);
-      await forgetShopOutsideDatabase();
-      clearPinGuard();
-      forgetPinLengths();
-      pendingRegistration.current = null;
-      setPendingOwner(null);
-      setStaffPinChange(null);
-      setEmailPending(null);
-      setDeviceToken(null);
-      setUser(null);
+      await clearShop();
       markHandedOver();
       await refresh();
     },
-    [db, refresh, user?.role]
+    [clearShop, db, refresh, user?.role]
   );
 
+  const discardUnsavedShop = useCallback(async () => {
+    const owner = await getOwner(db);
+    if (!owner || user?.role !== 'owner' || owner.email) throw new HandOverError('not-owner');
+    await clearShop();
+    await refresh();
+  }, [clearShop, db, refresh, user?.role]);
+
   const value = useMemo<AuthValue>(() => {
-    const nextOnboardingRoute: OnboardingRoute = !onboarding.hasShop
-      ? '/onboarding/shop'
-      : onboarding.hasProducts
-        ? '/onboarding/first-products'
-        : '/onboarding/money';
+    const nextOnboardingRoute: OnboardingRoute = onboarding.hasShop
+      ? '/onboarding/starter-items'
+      : '/onboarding/shop';
 
     return {
       status,
@@ -880,13 +967,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onboardingComplete: onboarding.onboardingComplete,
       nextOnboardingRoute,
       can: (permission) => roleCan(user?.role, permission, { hasStaff }),
-      registerOwner,
+      createShopOnPhone,
+      saveShopOnline,
+      saveShopWithGoogle,
+      changeUnsavedPhone,
+      discardUnsavedShop,
       signIn,
       pinLock,
       signInStaff,
       staffPinChange,
       cancelStaffPinChange: () => setStaffPinChange(null),
       beginOwnerLogin,
+      beginOwnerGoogleLogin,
       beginOwnerEmailCode,
       confirmOwnerEmail,
       connectOwnerDevice,
@@ -907,6 +999,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handOverPhone,
     renewDeviceToken,
     beginOwnerLogin,
+    beginOwnerGoogleLogin,
     beginOwnerEmailCode,
     beginOwnerPasswordReset,
     cancelOwnerLogin,
@@ -923,7 +1016,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ownerPreview,
     pendingOwner,
     refresh,
-    registerOwner,
+    createShopOnPhone,
+    saveShopOnline,
+    saveShopWithGoogle,
+    changeUnsavedPhone,
+    discardUnsavedShop,
     requestOwnerEmailCode,
     requestOwnerPasswordReset,
     requestPinResetCode,

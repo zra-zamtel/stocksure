@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Avatar, displayName, Hint, Notice, OptionRow, PinBoxes, SectionDivider, successBeat } from '@/components/auth';
 import { Logo, SetupStep } from '@/components/onboarding';
@@ -10,7 +10,7 @@ import { shouldShowOfflineSignInHint } from '@/lib/network';
 import { autoSubmitLength } from '@/lib/pin-length';
 import { waitLabelParts, type GuardStatus } from '@/lib/pin-guard';
 import { useDeviceOffline } from '@/lib/use-device-offline';
-import { spacing } from '@/theme/tokens';
+import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
 export default function SignInScreen() {
   const { t } = useI18n();
@@ -159,7 +159,12 @@ export default function SignInScreen() {
         />
         {hasOwner ? (
           <View style={styles.forgot}>
-            <TextLink accent label={t('auth.signIn.forgotPin')} onPress={() => router.push('/pin-reset')} />
+            {ownerPreview?.email ? (
+              <TextLink accent label={t('auth.signIn.forgotPin')} onPress={() => router.push('/pin-reset')} />
+            ) : (
+              // Not saved online yet: no code can be sent, and wrong tries only make you wait.
+              <Text style={styles.unsavedNote}>{t('auth.signIn.unsavedPin')}</Text>
+            )}
             {name ? (
               // On a phone the staff share, the next person needs a way in
               // that is not under someone else's name.
@@ -197,7 +202,7 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   pinBlock: { gap: spacing.xs },
   forgot: {
     flexDirection: 'row',
@@ -207,4 +212,11 @@ const styles = StyleSheet.create({
     marginLeft: -spacing.sm,
   },
   options: { gap: spacing.sm },
-});
+  unsavedNote: {
+    flex: 1,
+    fontSize: typeScale.label,
+    color: colors.textMuted,
+    lineHeight: 18,
+    marginLeft: spacing.sm,
+  },
+}));

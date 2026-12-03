@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -70,6 +71,22 @@ export default function NewSaleScreen() {
   const { data: shop } = useShop();
   const seesMoney = can('money.insights');
   const canApproveOverride = can('stock.override');
+
+  // The shop's very first sale gets a hint and, once made, the "Your shop is open" screen.
+  const [firstSale, setFirstSale] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM sale')
+      .then((row) => {
+        if (!cancelled) setFirstSale((row?.n ?? 0) === 0);
+      })
+      .catch(() => {
+        // Without the count the sale works as usual, just without the hint.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db]);
 
   const [quantityByVariant, setQuantityByVariant] = useState<Record<string, number>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -189,8 +206,10 @@ export default function NewSaleScreen() {
   const setQuantity = (variantId: string, next: number) => {
     setShortfalls(null);
     const entry = index.get(variantId);
-    // Nothing on hand: nobody sells it until it is restocked in Products.
-    if (entry && entry.onHand <= 0 && next > (quantityByVariant[variantId] ?? 0)) {
+    // Nothing on hand: only someone who can approve an override may still sell
+    // it (the count may simply be wrong); they confirm at payment. Others wait
+    // for a restock.
+    if (entry && entry.onHand <= 0 && !canApproveOverride && next > (quantityByVariant[variantId] ?? 0)) {
       setToast(t('sale.new.outOfStock'));
       return;
     }
@@ -218,7 +237,7 @@ export default function NewSaleScreen() {
         setScanMessage(t('sale.new.scanNotFound', { code }));
         return;
       }
-      if (entry.onHand <= 0) {
+      if (entry.onHand <= 0 && !canApproveOverride) {
         setToast(t('sale.new.outOfStock'));
         return;
       }
@@ -379,6 +398,11 @@ export default function NewSaleScreen() {
       // After any reconcile above, so the alert and reminders see the saved sale.
       afterSale();
       setSheetOpen(false);
+      if (firstSale) {
+        setFirstSale(false);
+        router.replace({ pathname: '/first-sale', params: { total: String(priced.total) } });
+        return;
+      }
       setDone({ saleId: result.saleId, total: priced.total, method: via.method });
       setQuantityByVariant({});
       setPaid(null);
@@ -407,7 +431,7 @@ export default function NewSaleScreen() {
           icon="lock"
           title={t('permission.denied')}
           message={t('sale.noAccess')}
-          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => router.back() }}
+          action={{ label: t('common.back'), icon: 'arrow_back', onPress: () => goBack(router) }}
         />
       </Screen>
     );
@@ -419,7 +443,7 @@ export default function NewSaleScreen() {
         total={done.total}
         method={done.method}
         onNewSale={() => setDone(null)}
-        onDone={() => router.back()}
+        onDone={() => goBack(router)}
         onReceipt={() => router.replace(`/sale/${done.saleId}`)}
       />
     );
@@ -448,7 +472,11 @@ export default function NewSaleScreen() {
         />
       }
     >
-      <Text style={styles.ask}>{t('sale.ask')}</Text>
+      {firstSale && products.length > 0 ? (
+        <Notice icon="touch_app" text={t('sale.firstHint')} />
+      ) : (
+        <Text style={styles.ask}>{t('sale.ask')}</Text>
+      )}
 
       {loadError ? (
         <ErrorState
@@ -649,7 +677,7 @@ function Notice({
   text,
   tone = 'neutral',
 }: {
-  icon: 'barcode_scanner' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
+  icon: 'barcode_scanner' | 'touch_app' | 'inventory_2' | 'search_off' | 'warning' | 'error' | 'check_circle';
   text: string;
   tone?: 'neutral' | 'warning' | 'danger' | 'success';
 }) {

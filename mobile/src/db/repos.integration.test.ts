@@ -22,6 +22,12 @@ import {
   type ExpenseInput,
   completeOnboarding,
   createOwner,
+  updateOwnerPhone,
+  rekeyOwner,
+  appendTaxMateMessage,
+  createTaxMateConversation,
+  listTaxMateConversations,
+  loadTaxMateMessages,
   createProduct,
   createProductWithVariants,
   expiringVariants,
@@ -282,10 +288,14 @@ describe('IT-ONB onboarding and account', () => {
     expect((await getShop(db))?.profileId).toBe('general');
   });
 
-  it('IT-ONB-02 trims and requires the shop name and town', async () => {
+  it('IT-ONB-02 requires the shop name; the town is optional', async () => {
     await expect(saveShopDetails(db, { name: '  ', profileId: 'general', town: 'Lusaka', language: 'en', usesBarcodes: false })).rejects.toThrow('Shop name');
-    await expect(saveShopDetails(db, { name: 'A', profileId: 'general', town: ' ', language: 'en', usesBarcodes: false })).rejects.toThrow('Town');
     expect(await count(db, 'shop')).toBe(0);
+    await saveShopDetails(db, { name: ' A ', profileId: 'general', town: ' ', language: 'en', usesBarcodes: false });
+    const shop = await db.getFirstAsync<{ name: string; town: string; providers: string }>(
+      'SELECT name, town, providers_json AS providers FROM shop'
+    );
+    expect(shop).toEqual({ name: 'A', town: '', providers: '["MTN","Airtel","Zamtel"]' });
   });
 
   it('IT-ONB-03 needs the shop before money settings', async () => {
@@ -354,6 +364,29 @@ describe('IT-ONB onboarding and account', () => {
     await updateOwnerPinHash(db, 'owner_1', 'new');
     expect((await getOwner(db))?.pinHash).toBe('new');
     await expect(updateOwnerPinHash(db, 'missing', 'new')).rejects.toThrow();
+  });
+
+  it('IT-ONB-20 gives an unsaved owner another phone number', async () => {
+    await createOwner(db, { id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    await updateOwnerPhone(db, 'owner_1', '0961234567');
+    expect((await getOwner(db))?.phone).toBe('0961234567');
+    await expect(updateOwnerPhone(db, 'missing', '0961234567')).rejects.toThrow();
+  });
+
+  it('IT-ONB-21 moves an owner saved online to the server id everywhere, queue included', async () => {
+    await saveShopDetails(db, { name: 'Shop', profileId: 'general', town: '', language: 'en', usesBarcodes: false });
+    await createOwner(db, { id: 'owner_phone', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    const product = await createProductWithVariants(db, {
+      name: 'Bread',
+      variants: [{ attributes: [], buyPrice: 0, sellPrice: 1000, openingQuantity: 5 }],
+    });
+    await recordSale(db, { ...cashSale(product.variantIds[0]), recordedBy: 'owner_phone' });
+    await rekeyOwner(db, 'owner_phone', '42');
+    expect((await getOwner(db))?.id).toBe('42');
+    expect(await count(db, 'sale', 'recorded_by = ?', '42')).toBe(1);
+    expect(await count(db, 'sync_queue', "payload LIKE '%owner_phone%'")).toBe(0);
+    expect(await count(db, 'sync_queue', `payload LIKE '%"42"%'`)).toBeGreaterThan(0);
+    await expect(rekeyOwner(db, 'missing', '43')).rejects.toThrow();
   });
 
   it('IT-ONB-10 caches the owner email with the local account', async () => {
@@ -1038,6 +1071,7 @@ describe('IT-SALE recording and voiding sales', () => {
       discounts: 0,
       cost: 15000,
       grossProfit: 9000,
+      unknownCostLines: 0,
     });
   });
 
@@ -1831,5 +1865,54 @@ describe('IT-MONEY expenses, review, close and answers', () => {
     expect(await listReconciliationItems(db)).toEqual([
       expect.objectContaining({ refId: payment, status: 'open', resolvedBy: null, resolvedAt: null }),
     ]);
+  });
+});
+
+describe('TaxMate chat on this phone', () => {
+  it('IT-TM-1 keeps chats per owner, names a chat after the first question and keeps order', async () => {
+    await createOwner(db, { id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    const chat = await createTaxMateConversation(db, 'owner_1');
+    expect((await listTaxMateConversations(db, 'owner_1'))[0]).toMatchObject({ id: chat, title: '' });
+
+    await appendTaxMateMessage(db, 'owner_1', chat, { role: 'assistant', content: 'Hello.' });
+    await appendTaxMateMessage(db, 'owner_1', chat, { role: 'user', content: 'How are my sales?' });
+    await appendTaxMateMessage(db, 'owner_1', chat, {
+      role: 'assistant',
+      content: 'Synced sales: K10.00.',
+      suggestions: [{ id: 3, question: 'What is a TPIN?' }],
+    });
+
+    expect((await listTaxMateConversations(db, 'owner_1'))[0].title).toBe('How are my sales?');
+    const messages = await loadTaxMateMessages(db, 'owner_1', chat);
+    expect(messages.map((m) => m.content)).toEqual(['Hello.', 'How are my sales?', 'Synced sales: K10.00.']);
+    expect(messages[2].suggestions).toEqual([{ id: 3, question: 'What is a TPIN?' }]);
+
+    expect(await loadTaxMateMessages(db, 'someone_else', chat)).toEqual([]);
+    await expect(appendTaxMateMessage(db, 'someone_else', chat, { role: 'user', content: 'Hi' })).rejects.toThrow();
+  });
+
+  it('IT-TM-3 keeps both messages when the question and answer are saved at the same time', async () => {
+    // The chat screen saves the question and, moments later, the answer without
+    // waiting for the first write; both must survive.
+    await createOwner(db, { id: 'owner_1', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    const chat = await createTaxMateConversation(db, 'owner_1');
+    await Promise.all([
+      appendTaxMateMessage(db, 'owner_1', chat, { role: 'user', content: 'When is my tax due?' }),
+      appendTaxMateMessage(db, 'owner_1', chat, { role: 'assistant', content: 'Due dates are set by ZRA.' }),
+    ]);
+    const saved = await loadTaxMateMessages(db, 'owner_1', chat);
+    expect(saved.map((m) => m.content).sort()).toEqual(['Due dates are set by ZRA.', 'When is my tax due?']);
+    expect((await listTaxMateConversations(db, 'owner_1'))[0].title).toBe('When is my tax due?');
+  });
+
+  it('IT-TM-2 moves chats with the owner when the shop is saved online', async () => {
+    await createOwner(db, { id: 'owner_phone', name: 'Elton', phone: '0971234567', pinHash: 'h' });
+    const chat = await createTaxMateConversation(db, 'owner_phone');
+    await appendTaxMateMessage(db, 'owner_phone', chat, { role: 'user', content: 'Hi' });
+
+    await rekeyOwner(db, 'owner_phone', '42');
+
+    expect(await listTaxMateConversations(db, 'owner_phone')).toEqual([]);
+    expect((await loadTaxMateMessages(db, '42', chat)).map((m) => m.content)).toEqual(['Hi']);
   });
 });

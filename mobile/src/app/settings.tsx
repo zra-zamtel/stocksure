@@ -1,4 +1,6 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
+import Storage from 'expo-sqlite/kv-store';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -15,6 +17,7 @@ import { ConnectReminder, SyncProblemBanner } from '@/components/connect-device'
 import { formatDateTime } from '@/lib/format';
 import { useFlash } from '@/lib/use-flash';
 import { useNotifications } from '@/notifications/provider';
+import { TOUR_FLAG } from '@/tour/steps';
 import { colors, elevation, radii, setThemePreference, spacing, themed, type ThemePreference, themePreference, touch, typeScale } from '@/theme/tokens';
 
 const PROVIDERS = ['MTN', 'Airtel', 'Zamtel'] as const;
@@ -109,7 +112,7 @@ export default function SettingsScreen() {
     <Screen
       title={t('settings.title')}
       subtitle={shop?.name ?? t('app.name')}
-      action={<IconButton name="close" label={t('common.back')} onPress={() => router.back()} />}
+      action={<IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />}
     >
       <View style={styles.group}>
         <SectionTitle>{t('settings.language')}</SectionTitle>
@@ -263,6 +266,14 @@ export default function SettingsScreen() {
             label={t('ussd.title')}
             value={t('ussd.settings')}
             onPress={() => router.push('/ussd-pin')}
+          />
+          <ListRow
+            label={t('settings.tour')}
+            onPress={() => {
+              // The tour starts when Home is next in view and the flag is clear.
+              Storage.removeItemSync(TOUR_FLAG);
+              router.navigate('/');
+            }}
             last
           />
         </Group>

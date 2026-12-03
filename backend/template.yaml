@@ -68,6 +68,24 @@ Parameters:
   AiInvoiceReader:
     Type: String
     Default: "apps.integrations.ai.MockInvoiceReader"
+  AiGatewayApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Optional server-only Vercel AI Gateway key. When set, TaxMate reads questions with TaxmateAiModel through the gateway instead of Groq.
+  TaxmateAiModel:
+    Type: String
+    Default: "anthropic/claude-haiku-5.5"
+    Description: Gateway model ID TaxMate uses to read questions (it never writes replies).
+  GroqApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Optional server-only Groq API key; TaxMate's question reader when no AiGatewayApiKey is set.
+  TaxmateGroqModel:
+    Type: String
+    Default: "openai/gpt-oss-120b"
+    Description: Groq model ID available to the configured API account.
   AnthropicApiKey:
     Type: String
     NoEcho: true
@@ -120,10 +138,16 @@ Globals:
         SMS_BACKEND: !Ref SmsBackend
         AI_INVOICE_READER: !Ref AiInvoiceReader
         ANTHROPIC_API_KEY: !Ref AnthropicApiKey
+        AI_GATEWAY_API_KEY: !Ref AiGatewayApiKey
+        TAXMATE_AI_MODEL: !Ref TaxmateAiModel
+        GROQ_API_KEY: !Ref GroqApiKey
+        TAXMATE_GROQ_MODEL: !Ref TaxmateGroqModel
         ALLOW_PAYMENT_SIMULATION: "0"
         EXPOSE_EMAIL_TOKEN: "0"
         EXPOSE_RESET_CODE: "0"
         PAYMENT_MATCH_WINDOW_MINUTES: "30"
+        # "Save your shop" with Google: the StockSure Web client ID (not secret).
+        GOOGLE_CLIENT_IDS: "710665168517-gs513tk7g35370l41pk9giu3ct27gcfa.apps.googleusercontent.com"
 
 Resources:
   HttpApi:

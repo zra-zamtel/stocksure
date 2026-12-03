@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
@@ -9,6 +9,7 @@ import { PressScale, ProductTile } from '@/components/big-ui';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
+import { SaveShopCard, useSaveShopCard } from '@/components/save-shop-card';
 import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
 import { profileForShop, todayLocal } from '@/core';
 import {
@@ -22,6 +23,8 @@ import {
 } from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
+import { TourTarget } from '@/tour/registry';
+import { takeOpenSellOnce } from '@/lib/first-sale';
 import { formatDay, formatKwacha } from '@/lib/format';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
@@ -29,10 +32,10 @@ type Tile = { key: string; icon: AndroidSymbol; label: string; onPress: () => vo
 
 /**
  * Home answers one question: how is today going? The money sits on the one
- * dark card; under it the single most urgent thing to do, then what is
- * waiting, then one slim strip of shortcuts for what is not already in the bar
- * (Sell, Stock, Money and Tax are). Backup and connect notices live behind the
- * cloud in the header.
+ * dark card; right under it one slim strip of shortcuts for what is not already
+ * in the bar (Sell, Stock, Money and Tax are), always in the same place; then
+ * the single most urgent thing to do, then what is waiting. Backup and connect
+ * notices live behind the cloud in the header.
  */
 export default function HomeScreen() {
   const { t } = useI18n();
@@ -53,6 +56,14 @@ export default function HomeScreen() {
   const claimCount = claims?.length ?? 0;
   const { data: openCount } = useOpenItemCount(can('reconcile.resolve'));
   const managesProducts = can('products.manage');
+  const saveCard = useSaveShopCard();
+  // Items sold with no cost price would count their whole price as profit.
+  const profitKnown = totals.unknownCostLines === 0;
+
+  // Right after setup, go straight to the first sale.
+  useEffect(() => {
+    if (takeOpenSellOnce()) router.push('/sale/new');
+  }, [router]);
 
   const hour = new Date().getHours();
   const greeting = t(
@@ -100,12 +111,17 @@ export default function HomeScreen() {
         </View>
       }
     >
+      <TourTarget id="home.today">
       <PressScale
         onPress={() => router.push('/sales')}
         accessibilityLabel={[
           `${t('home.today.salesToday')}: ${formatKwacha(totals.salesTotal)}`,
           t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', { count: totals.saleCount }),
-          seesProfit ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}` : null,
+          seesProfit
+            ? profitKnown
+              ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}`
+              : t('home.today.profitUnknown')
+            : null,
         ]
           .filter(Boolean)
           .join('. ')}
@@ -142,7 +158,9 @@ export default function HomeScreen() {
                   })}
                 </Text>
               </View>
-              {seesProfit ? (
+              {seesProfit && !profitKnown ? (
+                <Text style={styles.heroMeta}>{t('home.today.profitUnknown')}</Text>
+              ) : seesProfit ? (
                 <View style={styles.heroStat}>
                   <Icon
                     name="trending_up"
@@ -158,10 +176,26 @@ export default function HomeScreen() {
           </>
         )}
       </PressScale>
+      </TourTarget>
+
+      {/* Shortcuts, one slim row right under the money, so they are always in the same place. */}
+      <View style={styles.strip}>
+        {tiles.map((tile) => (
+          <PressScale key={tile.key} onPress={tile.onPress} accessibilityLabel={tile.label} style={styles.stripItem}>
+            <Icon name={tile.icon} size={iconSize.lg} color={colors.primaryInk} />
+            <Text style={styles.stripLabel} numberOfLines={2} adjustsFontSizeToFit>
+              {tile.label}
+            </Text>
+          </PressScale>
+        ))}
+      </View>
 
       <NotificationPrompt />
 
-      {alertsLoading || productsLoading ? (
+      {/* One thing to act on: saving the shop comes first while it is not saved. */}
+      {saveCard.visible ? (
+        <SaveShopCard onHide={saveCard.hide} />
+      ) : alertsLoading || productsLoading ? (
         <Skeleton height={touch.big * 2} radius={radii.xl} />
       ) : products.length === 0 ? (
         <View style={styles.card}>
@@ -265,18 +299,6 @@ export default function HomeScreen() {
           <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
         </PressScale>
       ) : null}
-
-      {/* Shortcuts, one slim row: secondary to the numbers and the alert above. */}
-      <View style={styles.strip}>
-        {tiles.map((tile) => (
-          <PressScale key={tile.key} onPress={tile.onPress} accessibilityLabel={tile.label} style={styles.stripItem}>
-            <Icon name={tile.icon} size={iconSize.lg} color={colors.primaryInk} />
-            <Text style={styles.stripLabel} numberOfLines={2} adjustsFontSizeToFit>
-              {tile.label}
-            </Text>
-          </PressScale>
-        ))}
-      </View>
 
       <RestockSheet
         product={restocking?.product ?? null}

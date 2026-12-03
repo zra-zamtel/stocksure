@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -196,8 +197,11 @@ export function ConnectSheet({ visible, onClose }: { visible: boolean; onClose: 
  */
 export function ConnectNotice({ title, onConnected }: { title: string; onConnected?: () => void }) {
   const { t } = useI18n();
-  const { deviceToken } = useAuth();
+  const { deviceToken, ownerPreview } = useAuth();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  // Never saved online: there is no account to reconnect to, so save it first.
+  const unsaved = !deviceToken && !ownerPreview?.email;
   // Stay mounted while the sheet is open: connecting sets the key mid-sheet,
   // and the sheet must still close properly and report back.
   if (deviceToken && !open) return null;
@@ -205,15 +209,15 @@ export function ConnectNotice({ title, onConnected }: { title: string; onConnect
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${title}. ${t('connect.tapToConnect')}`}
-        onPress={() => setOpen(true)}
+        accessibilityLabel={`${title}. ${t(unsaved ? 'saveShop.card.title' : 'connect.tapToConnect')}`}
+        onPress={() => (unsaved ? router.push('/save-shop') : setOpen(true))}
         android_ripple={{ color: colors.ripple }}
         style={({ pressed }) => [styles.reminder, pressed && styles.reminderPressed]}
       >
         <Icon name="cloud_off" size={iconSize.md} color={colors.warning} />
         <View style={styles.flex}>
           <Text style={styles.reminderTitle}>{title}</Text>
-          <Text style={styles.reminderText}>{t('connect.tapToConnect')}</Text>
+          <Text style={styles.reminderText}>{t(unsaved ? 'saveShop.card.title' : 'connect.tapToConnect')}</Text>
         </View>
         <Icon name="chevron_right" size={iconSize.md} color={colors.warning} />
       </Pressable>
@@ -235,25 +239,32 @@ export function ConnectNotice({ title, onConnected }: { title: string; onConnect
  */
 export function ConnectReminder({ dismissible = true }: { dismissible?: boolean } = {}) {
   const { t } = useI18n();
-  const { user, deviceToken } = useAuth();
+  const { user, deviceToken, ownerPreview } = useAuth();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(reminderDismissed);
 
   if (user?.role !== 'owner' || deviceToken || (dismissible && hidden)) return null;
+  // Never saved online: there is no account to reconnect to yet.
+  const unsaved = !ownerPreview?.email;
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t('connect.short')}. ${t('connect.tapToConnect')}`}
-        onPress={() => setOpen(true)}
+        accessibilityLabel={
+          unsaved
+            ? `${t('saveShop.card.title')}. ${t('saveShop.card.text')}`
+            : `${t('connect.short')}. ${t('connect.tapToConnect')}`
+        }
+        onPress={() => (unsaved ? router.push('/save-shop') : setOpen(true))}
         android_ripple={{ color: colors.ripple }}
         style={({ pressed }) => [styles.reminder, pressed && styles.reminderPressed]}
       >
         <Icon name="cloud_off" size={iconSize.md} color={colors.warning} />
         <View style={styles.flex}>
-          <Text style={styles.reminderTitle}>{t('connect.short')}</Text>
-          <Text style={styles.reminderText}>{t('connect.tapToConnect')}</Text>
+          <Text style={styles.reminderTitle}>{t(unsaved ? 'saveShop.card.title' : 'connect.short')}</Text>
+          <Text style={styles.reminderText}>{t(unsaved ? 'saveShop.card.text' : 'connect.tapToConnect')}</Text>
         </View>
         {dismissible ? (
           <IconButton

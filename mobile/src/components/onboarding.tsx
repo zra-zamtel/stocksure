@@ -13,21 +13,18 @@ import Animated, {
 } from 'react-native-reanimated';
 import { BrandMark, Wordmark } from './brand';
 import { Icon, Screen } from './ui';
-import { useI18n } from '../i18n';
 import { colors, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
 /**
- * Setup runs as one stepped flow. Every numbered screen shares this frame so
- * the owner always sees how far along they are ("2 of 5"), and every "Next"
- * visibly moves something: the bar fills and the new step slides in. Choosing
- * a language comes before the count starts.
+ * Setup is three screens: what you sell, your shop, tap what you sell. Every
+ * one shares this frame so the owner sees how far along they are (three dots),
+ * and every "Next" visibly moves something: the next dot fills and the new
+ * step slides in.
  */
 export const SETUP_STEPS = {
-  account: 1,
-  verify: 2,
-  shop: 3,
-  money: 4,
-  products: 5,
+  sell: 1,
+  shop: 2,
+  items: 3,
 } as const;
 export const SETUP_TOTAL = Object.keys(SETUP_STEPS).length;
 
@@ -60,8 +57,6 @@ export function SetupStep({
   hero,
   children,
 }: Props) {
-  const { t } = useI18n();
-  const stepLabel = step === undefined ? null : t('common.stepOf', { step, total: SETUP_TOTAL });
   return (
     <Screen footer={footer}>
       {onBack || step !== undefined ? (
@@ -79,7 +74,6 @@ export function SetupStep({
           <View style={styles.backSpacer} />
         )}
         {step !== undefined ? <Progress step={step} /> : null}
-        {stepLabel ? <Text style={styles.stepLabel}>{stepLabel}</Text> : null}
       </View>
       ) : null}
 
@@ -99,20 +93,30 @@ export function SetupStep({
 }
 
 function Progress({ step }: { step: number }) {
-  const fill = useSharedValue(Math.max(0, step - 1) / SETUP_TOTAL);
-  useEffect(() => {
-    fill.value = withTiming(step / SETUP_TOTAL, { duration: 350 });
-  }, [fill, step]);
-  const bar = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
-
   return (
     <View
-      style={styles.track}
+      style={styles.dots}
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: SETUP_TOTAL, now: step }}
     >
-      <Animated.View style={[styles.fill, bar]} />
+      {Array.from({ length: SETUP_TOTAL }, (_, index) => (
+        <Dot key={index} filled={index < step} current={index === step - 1} />
+      ))}
     </View>
+  );
+}
+
+/** One step's dot: it fills and widens when its step is reached. */
+function Dot({ filled, current }: { filled: boolean; current: boolean }) {
+  const on = useSharedValue(0);
+  useEffect(() => {
+    on.value = withTiming(filled ? 1 : 0, { duration: 300 });
+  }, [filled, on]);
+  const style = useAnimatedStyle(() => ({ opacity: interpolate(on.value, [0, 1], [0.35, 1]) }));
+  return (
+    <Animated.View
+      style={[styles.dot3, filled ? styles.dotOn : styles.dotOff, current && styles.dotCurrent, style]}
+    />
   );
 }
 
@@ -194,79 +198,6 @@ export function OptionGrid({ children }: { children: ReactNode }) {
   return <View style={styles.grid}>{children}</View>;
 }
 
-/**
- * Two speech bubbles, "Hello!" and "Moni!". The bubble for the chosen language
- * swaps to the front with a spring and a blue ring pulses out behind it, so
- * picking a language visibly changes something before the owner reads a word.
- */
-export function LanguageBubbles({ language }: { language: 'en' | 'ny' }) {
-  const swap = useSharedValue(language === 'ny' ? 1 : 0);
-  const ring = useSharedValue(1);
-
-  useEffect(() => {
-    swap.value = withSpring(language === 'ny' ? 1 : 0, { damping: 11, stiffness: 160 });
-    ring.value = 0;
-    ring.value = withTiming(1, { duration: 900 });
-  }, [language, ring, swap]);
-
-  // English starts top left, Nyanja bottom right; they trade places.
-  const english = useAnimatedStyle(() => ({
-    zIndex: swap.value < 0.5 ? 2 : 1,
-    opacity: interpolate(swap.value, [0, 1], [1, 0.75]),
-    transform: [
-      { translateX: interpolate(swap.value, [0, 1], [0, 56]) },
-      { translateY: interpolate(swap.value, [0, 1], [0, 34]) },
-      { scale: interpolate(swap.value, [0, 1], [1.05, 0.92]) },
-    ],
-  }));
-  const nyanja = useAnimatedStyle(() => ({
-    zIndex: swap.value >= 0.5 ? 2 : 1,
-    opacity: interpolate(swap.value, [0, 1], [0.75, 1]),
-    transform: [
-      { translateX: interpolate(swap.value, [0, 1], [0, -56]) },
-      { translateY: interpolate(swap.value, [0, 1], [0, -34]) },
-      { scale: interpolate(swap.value, [0, 1], [0.92, 1.05]) },
-    ],
-  }));
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(ring.value, [0, 1], [0.7, 0]),
-    transform: [{ scale: interpolate(ring.value, [0, 1], [0.8, 1.6]) }],
-  }));
-  const sparks = useAnimatedStyle(() => ({
-    transform: [
-      { rotate: `${interpolate(swap.value, [0, 1], [0, 14])}deg` },
-      { scale: interpolate(swap.value, [0, 1], [1, 1.06]) },
-    ],
-  }));
-
-  return (
-    <View style={styles.bubbles} accessible={false} importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[styles.ring, ringStyle]} />
-      <Animated.View style={[StyleSheet.absoluteFill, sparks]}>
-        <View style={[styles.spark, { top: 14, left: 150, transform: [{ rotate: '-45deg' }] }]} />
-        <View style={[styles.spark, { top: 36, left: 168, transform: [{ rotate: '-15deg' }] }]} />
-        <View style={[styles.spark, { top: 112, left: 40, transform: [{ rotate: '-45deg' }] }]} />
-        <View style={[styles.dot, { top: 10, left: 176 }]} />
-        <View style={[styles.dot, styles.dotDark, { top: 34, left: 28 }]} />
-      </Animated.View>
-
-      <Animated.View style={[styles.bubble, styles.bubbleEnglish, english]}>
-        <Text style={styles.bubbleText}>Hello!</Text>
-        <View style={styles.bubbleLine} />
-        <View style={[styles.bubbleLine, styles.bubbleLineShort]} />
-        <View style={[styles.tail, styles.tailLeft]} />
-      </Animated.View>
-
-      <Animated.View style={[styles.bubble, styles.bubbleNyanja, nyanja]}>
-        <Text style={[styles.bubbleText, styles.bubbleTextBlue]}>Moni!</Text>
-        <View style={[styles.bubbleLine, styles.bubbleLineBlue]} />
-        <View style={[styles.bubbleLine, styles.bubbleLineBlue, styles.bubbleLineShort]} />
-        <View style={[styles.tail, styles.tailRight, styles.tailBlue]} />
-      </Animated.View>
-    </View>
-  );
-}
-
 /** The StockSure mark beside the name, for the top of welcome and sign-in screens. */
 export function Logo({ size = 44 }: { size?: number }) {
   return (
@@ -276,9 +207,6 @@ export function Logo({ size = 44 }: { size?: number }) {
     </View>
   );
 }
-
-const BUBBLE_W = 104;
-const BUBBLE_H = 64;
 
 const styles = themed(() => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -292,15 +220,11 @@ const styles = themed(() => StyleSheet.create({
   },
   backSpacer: { width: touch.minWidth - spacing.md, height: touch.minHeight },
   pressed: { opacity: 0.6 },
-  track: {
-    flex: 1,
-    height: 6,
-    borderRadius: radii.pill,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-  },
-  fill: { height: '100%', borderRadius: radii.pill, backgroundColor: colors.charcoal },
-  stepLabel: { fontSize: typeScale.label, color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  dots: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm },
+  dot3: { width: 10, height: 10, borderRadius: 5 },
+  dotOn: { backgroundColor: colors.charcoal },
+  dotOff: { backgroundColor: colors.border },
+  dotCurrent: { width: 28 },
   content: { gap: spacing.lg, marginTop: spacing.md },
   heading: { gap: spacing.xs },
   eyebrow: {
@@ -357,52 +281,5 @@ const styles = themed(() => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bubbles: { width: 210, height: 140, alignSelf: 'center', marginVertical: spacing.lg },
-  ring: {
-    position: 'absolute',
-    left: 57,
-    top: 22,
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    borderWidth: 2,
-    borderColor: colors.primary,
-  },
-  spark: { position: 'absolute', width: 14, height: 2.5, borderRadius: 2, backgroundColor: colors.primary },
-  dot: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
-  dotDark: { backgroundColor: colors.charcoal },
-  bubble: {
-    position: 'absolute',
-    width: BUBBLE_W,
-    height: BUBBLE_H,
-    borderRadius: 16,
-    borderWidth: 2,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    gap: 5,
-  },
-  bubbleEnglish: { left: 22, top: 12, borderColor: colors.charcoal, backgroundColor: colors.surface },
-  bubbleNyanja: { left: 78, top: 46, borderColor: colors.primary, backgroundColor: colors.primarySoft },
-  bubbleText: { fontSize: typeScale.body, fontWeight: '800', color: colors.charcoal },
-  bubbleTextBlue: { color: colors.primaryInk },
-  bubbleLine: { height: 3, borderRadius: 2, backgroundColor: colors.border, width: '90%' },
-  bubbleLineShort: { width: '60%' },
-  bubbleLineBlue: { backgroundColor: colors.primary, opacity: 0.45 },
-  // A square turned 45 degrees with two borders, so its lower point reads as the
-  // bubble's tail; its fill hides the bubble's bottom border where they meet.
-  tail: {
-    position: 'absolute',
-    bottom: -8,
-    width: 14,
-    height: 14,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: colors.charcoal,
-    backgroundColor: colors.surface,
-    transform: [{ rotate: '45deg' }],
-  },
-  tailLeft: { left: 20 },
-  tailRight: { right: 20 },
-  tailBlue: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   logo: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: spacing.sm },
 }));
