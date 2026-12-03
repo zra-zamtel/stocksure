@@ -325,10 +325,15 @@ Target (can be the estimate: `POST /api/taxpot/targets/from-estimate/`), suggest
 payment preparation checklist and a simulated payment. No real money moves; every response says so.
 
 ### Phase 5: TaxMate (`taxmate`)
-Answers come only from `ReviewedAnswer` rows that a person has marked reviewed in the admin; there is no free-text generation,
-so it cannot invent a tax rule. `POST /api/taxmate/ask/`, `GET /api/taxmate/topics/`, `GET /api/taxmate/explain-estimate/{id}/`.
-Every answer carries "general guidance, not official tax advice" and the ZRA pointer. Unanswered questions are logged so the team
-knows what to write next. Nyanja is served only once `answer_ny` is filled in and reviewed. `seed_taxmate` loads starter text (unreviewed).
+`POST /api/taxmate/ask/`, `GET /api/taxmate/topics/`, and `GET /api/taxmate/explain-estimate/{id}/` are owner-only and shop-scoped.
+
+**Every word of a reply is grounded.** The reply is built on the server (`taxmate/services.py`, `answer_question`) from two sources only: a `ReviewedAnswer` a person has marked reviewed, used word for word, and sentences built from figures the server computed from that owner's synced records (sales for this month, last month, a named month, today or this year; low stock; the last cash count; payments; tax paid and the planning estimate). No model writes reply text, so TaxMate cannot invent a tax rule, a date or a figure. With no reviewed answer and no figures asked for, it says so and points to ZRA. Every answer carries "general guidance, not official tax advice" and the ZRA pointer. The figures card in the app (`shop_context`) is chosen by the server, so a follow-up gets the right card.
+
+**The AI only reads the question** (`taxmate/ai.py`, optional). With a key set on the backend, the model reads the message and recent chat and returns, through a strict JSON schema, which reviewed topic answers it, which shop figures it asks for and the period (so "what about last month?" works, and Nyanja questions can reach an English reviewed answer). The server keeps only topic ids and figure names it knows. The model sees the question, the recent chat and the reviewed topic titles; it never sees shop records, identity details or tax figures. Without a key, or when the provider fails, keyword matching decides instead and the reply is built the same way.
+
+**Which model reads the question.** With `AI_GATEWAY_API_KEY` set (deployment parameter `AiGatewayApiKey`), TaxMate uses Vercel AI Gateway and `anthropic/claude-haiku-5.5` (`TAXMATE_AI_MODEL` / `TaxmateAiModel`). In a 22-question English and Nyanja comparison it chose the right topic, figures and period 21 times out of 22 in repeated runs, including 7/7 Nyanja, at about $0.0001 a question; Groq's `openai/gpt-oss-120b` scored between 15 and 21 and misread Nyanja more often. Without a gateway key it falls back to Groq (`GROQ_API_KEY`, `TAXMATE_GROQ_MODEL`). Any OpenAI-compatible provider works through `TAXMATE_AI_URL`, `TAXMATE_AI_API_KEY` and `TAXMATE_AI_MODEL`.
+
+Reply quality depends on the reviewed answers: add and review `ReviewedAnswer` rows (and their `answer_ny`) for the questions owners ask; unanswered questions are logged in `TaxMateQuery`. Nyanja text is shown only once `answer_ny` is reviewed; shop figure sentences are English until their Nyanja wording is reviewed. `seed_taxmate` loads starter text unreviewed; review it before use.
 
 ### Phase 6: Reminders, USSD, dashboards (`notifications`, `ussd`, `analytics`)
 - SMS log doubles as the SMS preview (`/api/notifications/`). `python manage.py send_reminders` (run daily) sends missing-close, savings and due-date reminders.
