@@ -527,7 +527,6 @@
   "auth.google.error.failed": "Google sign-in did not work. Try again, or use email.",
   "auth.google.error.server": "Google could not be checked just now. Try again, or use email.",
   "auth.google.error.unavailable": "Google sign-in is not available here. Use email.",
-  "auth.google.error.popupBlocked": "The browser blocked Google's window. Allow pop-ups for this site, then try again.",
   "auth.google.error.misconfigured": "Google sign-in is not set up for this address yet. Use email.",
 
   "auth.email.error.verifyNotSent": "Your email isn't confirmed yet and we couldn't send the code. Try again in a minute.",

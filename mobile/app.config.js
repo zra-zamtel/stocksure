@@ -10,6 +10,9 @@
 // StockSure ships Android only, so the reversed Web client ID stands in; when
 // iOS ships, create an iOS OAuth client in the StockSure Google Cloud project
 // and put its reversed client ID here instead.
+//
+// Web hosting: WEB_OUTPUT=single builds a static single-page site (Cloudflare
+// Pages) instead of app.json's server output.
 const GOOGLE_IOS_URL_SCHEME = 'com.googleusercontent.apps.710665168517-gs513tk7g35370l41pk9giu3ct27gcfa';
 
 module.exports = ({ config }) => {
@@ -17,7 +20,8 @@ module.exports = ({ config }) => {
     ...(config.plugins ?? []),
     ['react-native-nitro-google-signin', { iosUrlScheme: GOOGLE_IOS_URL_SCHEME }],
   ];
+  const web = process.env.WEB_OUTPUT ? { ...config.web, output: process.env.WEB_OUTPUT } : config.web;
   const versionCode = Number.parseInt(process.env.APP_VERSION_CODE ?? '', 10);
-  if (!Number.isInteger(versionCode) || versionCode < 1) return { ...config, plugins };
-  return { ...config, plugins, android: { ...config.android, versionCode } };
+  if (!Number.isInteger(versionCode) || versionCode < 1) return { ...config, plugins, web };
+  return { ...config, plugins, web, android: { ...config.android, versionCode } };
 };

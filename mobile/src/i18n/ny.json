@@ -504,7 +504,6 @@
   "auth.google.error.failed": "Kulowa ndi Google sikunagwire. Yesaninso, kapena gwiritsani ntchito email.",
   "auth.google.error.server": "Google sinathe kufufuza pakali pano. Yesaninso, kapena gwiritsani ntchito email.",
   "auth.google.error.unavailable": "Kulowa ndi Google sikupezeka pano. Gwiritsani ntchito email.",
-  "auth.google.error.popupBlocked": "Msakatuli watseka zenera la Google. Lolezani ma pop-up pa tsamba ili, kenako yesaninso.",
   "auth.google.error.misconfigured": "Kulowa ndi Google sikunakonzedwe pa adilesi iyi. Gwiritsani ntchito email.",
 
   "auth.email.error.verifyNotSent": "Imelo yanu sinatsimikizidwe ndipo sitinathe kutumiza nambala. Yesaninso pakapita mphindi.",

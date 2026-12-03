@@ -1,13 +1,13 @@
 import { isRunningInExpoGo } from 'expo';
-import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { googleAuthUrl, googleRedirectUri, randomToken, readGoogleRedirect } from './google-web';
+import { type ApiErrorCode, ApiError } from './api';
+import { startGoogleRedirect, type GoogleIntent } from './google-web';
 
 /**
  * "Continue with Google": saving the shop online, or signing in to a saved
  * one. On Android, Credential Manager (through react-native-nitro-google-signin)
- * shows the account picker; in the browser, Google's page opens in a popup
- * (see google-web.ts). Both hand back a Google ID token whose audience is the
+ * shows the account picker; in the browser the whole page goes to Google and
+ * comes back (see google-web.ts). Both hand back a Google ID token whose audience is the
  * Web client ID, and the server checks it the same way.
  *
  * Android needs a development or EAS build: the native module is not in Expo
@@ -30,8 +30,6 @@ export const GOOGLE_SIGN_IN_AVAILABLE =
 export type GoogleSignInProblem =
   /** Not on this build (Expo Go, iOS for now). */
   | 'unavailable'
-  /** The browser blocked Google's popup. */
-  | 'popup-blocked'
   /** Google Play services missing or out of date. */
   | 'no-play-services'
   /** Package name, SHA-1 or client ID do not match the Google Cloud setup. */
@@ -67,12 +65,23 @@ function load(): Module {
   return loaded;
 }
 
+/** The browser left for Google's page; the result arrives after it comes back. */
+export const GOOGLE_REDIRECTING = Symbol('google-redirecting');
+
 /**
  * Asks the owner to pick a Google account. Returns its ID token, or null when
- * they close the picker. Throws GoogleSignInFailure for anything else.
+ * they close the picker. In the browser the page goes to Google instead and
+ * this returns GOOGLE_REDIRECTING. Throws GoogleSignInFailure for anything else.
  */
-export async function pickGoogleAccount(): Promise<string | null> {
-  if (Platform.OS === 'web') return pickGoogleAccountInBrowser();
+export async function pickGoogleAccount(intent: GoogleIntent): Promise<string | null | typeof GOOGLE_REDIRECTING> {
+  if (Platform.OS === 'web') {
+    try {
+      startGoogleRedirect(intent, GOOGLE_WEB_CLIENT_ID);
+    } catch {
+      throw new GoogleSignInFailure('unavailable');
+    }
+    return GOOGLE_REDIRECTING;
+  }
   const google = load();
   const { GoogleOneTapSignIn, isCancelledResponse, isErrorWithCode, isNoSavedCredentialFoundResponse, isSuccessResponse, statusCodes } =
     google;
@@ -96,29 +105,31 @@ export async function pickGoogleAccount(): Promise<string | null> {
   }
 }
 
-async function pickGoogleAccountInBrowser(): Promise<string | null> {
-  if (typeof window === 'undefined') throw new GoogleSignInFailure('unavailable');
-  const redirectUri = googleRedirectUri(window.location.origin);
-  const state = randomToken();
-  const url = googleAuthUrl({ clientId: GOOGLE_WEB_CLIENT_ID, redirectUri, state, nonce: randomToken() });
-  let result: WebBrowser.WebBrowserAuthSessionResult;
-  try {
-    result = await WebBrowser.openAuthSessionAsync(url, redirectUri);
-  } catch (cause) {
-    if ((cause as { code?: string })?.code === 'ERR_WEB_BROWSER_BLOCKED') throw new GoogleSignInFailure('popup-blocked');
-    throw new GoogleSignInFailure('failed', cause instanceof Error ? cause.message : undefined);
-  }
-  if (result.type !== 'success') return null;
-  const redirect = readGoogleRedirect(result.url, state);
-  if (redirect.type === 'cancelled') return null;
-  if (redirect.type === 'error') {
-    // redirect_uri_mismatch and origin errors mean Google Cloud does not list this site yet.
-    throw new GoogleSignInFailure(
-      /redirect|origin|unauthorized_client|invalid_client/.test(redirect.error) ? 'misconfigured' : 'failed',
-      redirect.error
-    );
-  }
-  return redirect.idToken;
+/** Turns Google's error from the redirect into the failure the screens explain. */
+export function googleRedirectFailure(error: string): GoogleSignInFailure {
+  // redirect_uri_mismatch and origin errors mean Google Cloud does not list this site yet.
+  return new GoogleSignInFailure(
+    /redirect|origin|unauthorized_client|invalid_client/.test(error) ? 'misconfigured' : 'failed',
+    error
+  );
+}
+
+const PROBLEMS: readonly GoogleSignInProblem[] = ['unavailable', 'no-play-services', 'misconfigured', 'failed'];
+
+/**
+ * A Google result that failed after the browser came back is shown on the
+ * screen it started from, which gets the error as a route parameter.
+ */
+export function googleErrorParam(cause: unknown): string {
+  if (cause instanceof GoogleSignInFailure) return cause.problem;
+  if (cause instanceof ApiError) return cause.code;
+  return 'failed';
+}
+
+export function googleErrorFromParam(param: string): GoogleSignInFailure | ApiError {
+  return (PROBLEMS as readonly string[]).includes(param)
+    ? new GoogleSignInFailure(param as GoogleSignInProblem)
+    : new ApiError(param as ApiErrorCode, '');
 }
 
 /** Forgets the picked account on this phone, so the next save asks again. */

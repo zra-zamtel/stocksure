@@ -68,7 +68,7 @@ import {
   type OwnerSession,
   type PinResetRequestResult,
 } from '@/lib/api';
-import { pickGoogleAccount } from '@/lib/google-signin';
+import { GOOGLE_REDIRECTING, pickGoogleAccount } from '@/lib/google-signin';
 import { hashPin, verifyPin } from '@/lib/pin';
 import { forgetPinLengths, rememberPinLength, renamePinLength } from '@/lib/pin-length';
 import { clearPinGuard, pinGuardStatus, recordWrongPin, type GuardStatus } from '@/lib/pin-guard';
@@ -169,7 +169,8 @@ type AuthValue = {
    */
   saveShopOnline: (input: { email: string; password: string }) => Promise<void>;
   /** "Save your shop" with Google. 'cancelled' when the owner closed the account picker. */
-  saveShopWithGoogle: () => Promise<'saved' | 'cancelled'>;
+  /** In the browser the page goes to Google ('redirecting'); the root layout finishes with the returned token. */
+  saveShopWithGoogle: (returnedToken?: string) => Promise<'saved' | 'cancelled' | 'redirecting'>;
   /** Before the shop is saved: gives the owner another phone number. */
   changeUnsavedPhone: (phone: string) => Promise<void>;
   /**
@@ -189,9 +190,10 @@ type AuthValue = {
   beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
   /**
    * Signs in with Google to a shop already saved online with that address;
-   * this phone then needs a PIN. 'cancelled' when the account picker closed.
+   * this phone then needs a PIN. 'cancelled' when the account picker closed;
+   * 'redirecting' when the browser went to Google (see GoogleReturn).
    */
-  beginOwnerGoogleLogin: () => Promise<'signed-in' | 'cancelled'>;
+  beginOwnerGoogleLogin: (returnedToken?: string) => Promise<'signed-in' | 'cancelled' | 'redirecting'>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
   beginOwnerEmailCode: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   /** Confirms the email of the owner already signed in on this phone. */
@@ -489,10 +491,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [adoptOnlineAccount, db]
   );
 
-  const saveShopWithGoogle = useCallback(async (): Promise<'saved' | 'cancelled'> => {
+  const saveShopWithGoogle = useCallback(async (returnedToken?: string): Promise<'saved' | 'cancelled' | 'redirecting'> => {
     const owner = await getOwner(db);
     if (!owner) throw new Error('No owner account is stored on this phone');
-    const idToken = await pickGoogleAccount();
+    const idToken = returnedToken ?? (await pickGoogleAccount('save-shop'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
     if (!idToken) return 'cancelled';
     const session = await signInWithGoogleOnServer({
       idToken,
@@ -667,8 +670,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
-  const beginOwnerGoogleLogin = useCallback(async (): Promise<'signed-in' | 'cancelled'> => {
-    const idToken = await pickGoogleAccount();
+  const beginOwnerGoogleLogin = useCallback(async (returnedToken?: string): Promise<'signed-in' | 'cancelled' | 'redirecting'> => {
+    const idToken = returnedToken ?? (await pickGoogleAccount('login'));
+    if (idToken === GOOGLE_REDIRECTING) return 'redirecting';
     if (!idToken) return 'cancelled';
     startOwnerSession(await loginWithGoogleOnServer(idToken));
     return 'signed-in';

@@ -1,9 +1,17 @@
 import { MaterialSymbols_400Regular } from '@expo-google-fonts/material-symbols/400Regular';
 import { SpaceGrotesk_700Bold, useFonts } from '@expo-google-fonts/space-grotesk';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname, type Href } from 'expo-router';
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider,
+  router,
+  usePathname,
+  useRootNavigationState,
+  type Href,
+} from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as WebBrowser from 'expo-web-browser';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useGateRoute } from '@/auth/gate';
@@ -13,20 +21,19 @@ import { Button } from '@/components/ui';
 import { canAccessScreen } from '@/core';
 import { DatabaseProvider } from '@/db/provider';
 import { I18nProvider, useI18n } from '@/i18n';
+import { googleErrorParam, googleRedirectFailure } from '@/lib/google-signin';
+import { captureGoogleReturn, clearGoogleReturn, peekGoogleReturn } from '@/lib/google-web';
 import { NotificationsProvider } from '@/notifications/provider';
 import { colors, spacing, themed, typeScale, useScheme } from '@/theme/tokens';
 
 // The database is initialised once here, before any screen renders, so screens
 // can read real data on their very first paint instead of a loading flicker.
-// "Continue with Google" in the browser: Google sends its popup back to this
-// site's root. Hand the result to the window that opened it, which closes the
-// popup. The popup must not start the app, or two windows would open the
-// same local database.
-const GOOGLE_POPUP_RETURN =
-  Platform.OS === 'web' && WebBrowser.maybeCompleteAuthSession().type === 'success';
+// "Continue with Google" in the browser: Google sends the page back here with
+// a token in the address. Keep it before the router reads the address, and
+// take it out of the address bar. GoogleReturn finishes the job.
+if (Platform.OS === 'web') captureGoogleReturn();
 
 export default function RootLayout() {
-  if (GOOGLE_POPUP_RETURN) return null;
   return (
     <SafeAreaProvider>
       <DatabaseProvider>
@@ -98,8 +105,58 @@ function ThemedNavigator() {
   );
 }
 
+/**
+ * Finishes "Continue with Google" after the browser comes back from Google.
+ * Signing in goes on to choosing a PIN. Saving the shop waits until the owner
+ * has unlocked with their PIN (a reload locks the app), then saves and opens
+ * Home. A refusal goes back to the screen it started from, which explains it.
+ */
+function useGoogleReturn() {
+  const { status, user, beginOwnerGoogleLogin, saveShopWithGoogle } = useAuth();
+  const navigationReady = Boolean(useRootNavigationState()?.key);
+  const running = useRef(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || status === 'loading' || !navigationReady || running.current) return;
+    const result = peekGoogleReturn();
+    if (!result) return;
+    if (result.intent === 'save-shop' && !user) return;
+    running.current = true;
+    clearGoogleReturn();
+    const from = result.intent === 'login' ? '/email-sign-in' : '/save-shop';
+    const fail = (cause: unknown) => router.replace({ pathname: from, params: { googleError: googleErrorParam(cause) } });
+
+    if (result.type === 'cancelled') {
+      router.replace(from);
+      running.current = false;
+      return;
+    }
+    if (result.type === 'error') {
+      fail(googleRedirectFailure(result.error));
+      running.current = false;
+      return;
+    }
+    void (async () => {
+      try {
+        if (result.intent === 'login') {
+          await beginOwnerGoogleLogin(result.idToken);
+          router.replace('/set-phone-pin');
+        } else {
+          await saveShopWithGoogle(result.idToken);
+          router.replace('/');
+        }
+      } catch (cause) {
+        fail(cause);
+      } finally {
+        running.current = false;
+      }
+    })();
+  }, [status, user, navigationReady, beginOwnerGoogleLogin, saveShopWithGoogle]);
+}
+
 function AppShell() {
   const { status } = useAuth();
+  useGoogleReturn();
   // Re-render on a theme change so the shell's own background follows it.
   useScheme();
   // Both fonts load before the splash lifts, so no icon or heading paints blank.
