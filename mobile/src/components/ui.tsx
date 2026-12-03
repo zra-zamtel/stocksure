@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
+import { goBack } from '../lib/go-back';
 import { BottomTabBarHeightContext } from 'expo-router/tabs';
 import { useI18n } from '../i18n';
 import {
@@ -186,7 +187,8 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
   // Pushed screens (Add product, Record sale…) get a visible way back, not
   // only Android's back gesture. Tabs in the bar are top level, so they never
   // show it; tab routes kept off the bar (offBar) do.
-  const showBack = (offBar || (back && tabBarHeight === 0)) && router.canGoBack();
+  // With no history (a reload or a link) it still shows, and goes Home.
+  const showBack = offBar || (back && tabBarHeight === 0);
   // The keyboard covers the tab bar and the phone's nav bar, so while it is up
   // the footer drops that space and sits straight on top of the keyboard.
   const keyboardVisible = useKeyboardVisible();
@@ -212,7 +214,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => goBack(router)}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.iconButtonPressed]}
         >

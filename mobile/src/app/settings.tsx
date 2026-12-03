@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { goBack } from '@/lib/go-back';
 import Storage from 'expo-sqlite/kv-store';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState, type ReactNode } from 'react';
@@ -111,7 +112,7 @@ export default function SettingsScreen() {
     <Screen
       title={t('settings.title')}
       subtitle={shop?.name ?? t('app.name')}
-      action={<IconButton name="close" label={t('common.back')} onPress={() => router.back()} />}
+      action={<IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />}
     >
       <View style={styles.group}>
         <SectionTitle>{t('settings.language')}</SectionTitle>
