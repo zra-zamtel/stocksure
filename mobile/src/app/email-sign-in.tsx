@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
+import { GoogleMark } from '@/components/google-mark';
 import { CODE_LENGTH, CodeBoxes, Notice, successBeat } from '@/components/auth';
 import { SetupStep } from '@/components/onboarding';
 import { Button, Field, TextLink } from '@/components/ui';
@@ -300,7 +301,7 @@ export default function EmailSignInScreen() {
         <>
           <Button
             label={t('saveShop.google.action')}
-            icon="account_circle"
+            leading={<GoogleMark />}
             variant="secondary"
             disabled={busy}
             onPress={handleGoogleSignIn}

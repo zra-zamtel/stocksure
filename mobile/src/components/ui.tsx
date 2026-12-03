@@ -596,6 +596,8 @@ type ButtonProps = {
   loading?: boolean;
   /** A symbol before the label. */
   icon?: AndroidSymbol;
+  /** A picture before the label instead of a symbol, such as a brand mark. */
+  leading?: ReactNode;
 };
 
 export function Button({
@@ -606,6 +608,7 @@ export function Button({
   disabledOpacity,
   loading,
   icon,
+  leading,
 }: ButtonProps) {
   const ink = variant === 'secondary' ? colors.text : colors.primaryText;
   return (
@@ -626,6 +629,8 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator size="small" color={ink} />
+      ) : leading ? (
+        leading
       ) : icon ? (
         <Icon name={icon} size={iconSize.md} color={ink} />
       ) : null}
