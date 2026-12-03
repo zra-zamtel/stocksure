@@ -1506,5 +1506,7 @@
   "taxmate.starter.due": "When is my tax due?",
   "taxmate.error.offline": "TaxMate could not be reached. Check your connection and try again.",
   "taxmate.error.signIn": "Reconnect your account above, then ask again.",
-  "taxmate.error.server": "TaxMate could not answer right now. Try again."
+  "taxmate.error.server": "TaxMate could not answer right now. Try again.",
+  "taxmate.progress.reading": "Reading your question…",
+  "taxmate.progress.working": "Checking your records and the guidance…"
 }

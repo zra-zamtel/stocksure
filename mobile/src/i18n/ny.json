@@ -1489,5 +1489,7 @@
   "taxmate.starter.due": "Kodi msonkho wanga ndiyenera kulipira liti?",
   "taxmate.error.offline": "TaxMate sinapezeke. Onani intaneti yanu ndipo yesaninso.",
   "taxmate.error.signIn": "Lumikizaninso akaunti yanu pamwambapa, kenako funsaninso.",
-  "taxmate.error.server": "TaxMate sinathe kuyankha pakali pano. Yesaninso."
+  "taxmate.error.server": "TaxMate sinathe kuyankha pakali pano. Yesaninso.",
+  "taxmate.progress.reading": "Tikuwerenga funso lanu…",
+  "taxmate.progress.working": "Tikuyang'ana zolemba zanu ndi malangizo…"
 }

@@ -15,6 +15,7 @@ import {
 import { useI18n } from '@/i18n';
 import { ApiError, askTaxMateOnServer, withDeviceTokenRetry, type TaxMateReply } from '@/lib/api';
 import { taxMatePreviewReply } from '@/lib/taxmate-preview';
+import { TAXMATE_STEP_DELAY_MS, type TaxMateStep } from '@/lib/taxmate-progress';
 import { colors, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 /**
@@ -51,6 +52,7 @@ export default function TaxMateScreen() {
   const [ready, setReady] = useState(false);
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
+  const [step, setStep] = useState<TaxMateStep>('reading');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [about, setAbout] = useState<About | null>(null);
@@ -123,6 +125,8 @@ export default function TaxMateScreen() {
     if (!prompt || sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
+    setStep('reading');
+    const stepTimer = setTimeout(() => setStep('working'), TAXMATE_STEP_DELAY_MS);
     const history = messages.slice(-8).map(({ role, content }) => ({ role, content }));
     const asked: ChatMessage = { role: 'user', content: prompt };
     setMessages((current) => [...current, asked]);
@@ -152,6 +156,7 @@ export default function TaxMateScreen() {
       // A failed send is shown but not saved: the question can simply be asked again.
       setMessages((current) => [...current, { role: 'assistant', content: failure, ...(canRetry ? { retryQuestion: prompt } : {}) }]);
     } finally {
+      clearTimeout(stepTimer);
       sendingRef.current = false;
       setSending(false);
       requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -221,6 +226,15 @@ export default function TaxMateScreen() {
             ) : null}
           </View>
         ))}
+
+        {sending ? (
+          <View style={styles.progress} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={colors.primaryInk} />
+            <Text style={styles.progressText}>
+              {t(step === 'reading' ? 'taxmate.progress.reading' : 'taxmate.progress.working')}
+            </Text>
+          </View>
+        ) : null}
 
         {messages.length === 0 ? (
           <View style={styles.chips}>
@@ -331,6 +345,8 @@ function Sheet({
 const styles = themed(() =>
   StyleSheet.create({
     preview: { color: colors.textMuted, fontSize: typeScale.label, marginBottom: spacing.sm },
+    progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
+    progressText: { color: colors.textMuted, fontSize: typeScale.label },
     thread: { gap: spacing.md, paddingBottom: spacing.lg },
     row: { alignItems: 'flex-start', gap: spacing.xs },
     userRow: { alignItems: 'flex-end' },
