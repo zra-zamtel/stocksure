@@ -3,7 +3,8 @@ import { SpaceGrotesk_700Bold, useFonts } from '@expo-google-fonts/space-grotesk
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useGateRoute } from '@/auth/gate';
 import { AuthProvider, useAuth } from '@/auth/session';
@@ -17,7 +18,15 @@ import { colors, spacing, themed, typeScale, useScheme } from '@/theme/tokens';
 
 // The database is initialised once here, before any screen renders, so screens
 // can read real data on their very first paint instead of a loading flicker.
+// "Continue with Google" in the browser: Google sends its popup back to this
+// site's root. Hand the result to the window that opened it, which closes the
+// popup. The popup must not start the app, or two windows would open the
+// same local database.
+const GOOGLE_POPUP_RETURN =
+  Platform.OS === 'web' && WebBrowser.maybeCompleteAuthSession().type === 'success';
+
 export default function RootLayout() {
+  if (GOOGLE_POPUP_RETURN) return null;
   return (
     <SafeAreaProvider>
       <DatabaseProvider>

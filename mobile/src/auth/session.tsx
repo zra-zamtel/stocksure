@@ -60,6 +60,7 @@ import {
   requestPinResetOnServer,
   setOwnerDevicePinOnServer,
   signInWithGoogleOnServer,
+  loginWithGoogleOnServer,
   verifyEmailCodeOnServer,
   verifyStaffSignInOnServer,
   type EmailChangeResult,
@@ -186,6 +187,11 @@ type AuthValue = {
   staffPinChange: StaffPinChange | null;
   cancelStaffPinChange: () => void;
   beginOwnerLogin: (input: { email: string; password: string }) => Promise<void>;
+  /**
+   * Signs in with Google to a shop already saved online with that address;
+   * this phone then needs a PIN. 'cancelled' when the account picker closed.
+   */
+  beginOwnerGoogleLogin: () => Promise<'signed-in' | 'cancelled'>;
   /** Signs in with the emailed confirmation code; this phone then needs a PIN. */
   beginOwnerEmailCode: (input: { email: string; code: string }, options?: Verified) => Promise<void>;
   /** Confirms the email of the owner already signed in on this phone. */
@@ -661,6 +667,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
+  const beginOwnerGoogleLogin = useCallback(async (): Promise<'signed-in' | 'cancelled'> => {
+    const idToken = await pickGoogleAccount();
+    if (!idToken) return 'cancelled';
+    startOwnerSession(await loginWithGoogleOnServer(idToken));
+    return 'signed-in';
+  }, [startOwnerSession]);
+
   const requestOwnerEmailCode = useCallback(
     async (email: string, phone?: string) =>
       requestEmailCodeOnServer(email.trim().toLowerCase(), phone),
@@ -961,6 +974,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       staffPinChange,
       cancelStaffPinChange: () => setStaffPinChange(null),
       beginOwnerLogin,
+      beginOwnerGoogleLogin,
       beginOwnerEmailCode,
       confirmOwnerEmail,
       connectOwnerDevice,
@@ -981,6 +995,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     handOverPhone,
     renewDeviceToken,
     beginOwnerLogin,
+    beginOwnerGoogleLogin,
     beginOwnerEmailCode,
     beginOwnerPasswordReset,
     cancelOwnerLogin,

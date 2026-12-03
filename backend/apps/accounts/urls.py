@@ -6,6 +6,7 @@ from .views import (
     ConfirmPasswordResetView,
     ConfirmPinResetView,
     ConfirmStaffSignInView,
+    GoogleLoginView,
     GoogleSignInView,
     LoginView,
     LogoutView,
@@ -23,6 +24,8 @@ from .views import (
 # Both spellings are registered because the mobile app uses no trailing slash
 # and the domain clients use one. APPEND_SLASH cannot help POST bodies.
 urlpatterns = [
+    path("google/login", GoogleLoginView.as_view(), name="owner-google-login"),
+    path("google/login/", GoogleLoginView.as_view(), name="owner-google-login-slash"),
     path("google", GoogleSignInView.as_view(), name="owner-google"),
     path("google/", GoogleSignInView.as_view(), name="owner-google-slash"),
     path("register", RegisterOwnerView.as_view(), name="owner-register"),

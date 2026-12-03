@@ -17,8 +17,9 @@ import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
 const GOOGLE_PROBLEM_KEYS: Record<GoogleSignInProblem, string> = {
   unavailable: 'saveShop.google.error.unavailable',
+  'popup-blocked': 'auth.google.error.popupBlocked',
   'no-play-services': 'saveShop.google.error.playServices',
-  misconfigured: 'saveShop.google.error.failed',
+  misconfigured: 'auth.google.error.misconfigured',
   failed: 'saveShop.google.error.failed',
 };
 

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 const REGISTER_PATH = '/api/v1/auth/register';
 const GOOGLE_PATH = '/api/v1/auth/google';
+const GOOGLE_LOGIN_PATH = '/api/v1/auth/google/login';
 const LOGIN_PATH = '/api/v1/auth/login';
 const EMAIL_CODE_REQUEST_PATH = '/api/v1/auth/email-code/request';
 const EMAIL_CODE_VERIFY_PATH = '/api/v1/auth/email-code/verify';
@@ -70,6 +71,8 @@ export type ApiErrorCode =
   | 'validation'
   /** The Google account already belongs to another shop. */
   | 'google-taken'
+  /** No shop is saved with this Google account yet. */
+  | 'google-no-account'
   /** Google did not accept the sign-in, or it was meant for another app. */
   | 'google-invalid'
   /** Google could not be reached, or sign-in with Google is off on the server. */
@@ -237,6 +240,28 @@ export async function signInWithGoogleOnServer(input: {
     throw new ApiError('google-unavailable', detail ?? 'Google could not check the sign-in.');
   }
   throw new ApiError('server', detail ?? 'The account service could not save this shop.');
+}
+
+/**
+ * Sign in with Google on a new phone or in the browser: an owner whose shop
+ * is already saved online with this Google address.
+ */
+export async function loginWithGoogleOnServer(idToken: string): Promise<OwnerSession> {
+  const response = await postJson(GOOGLE_LOGIN_PATH, { idToken });
+  if (response.ok) return (await response.json()) as OwnerSession;
+
+  const payload = await readErrorPayload(response);
+  const detail = payload?.detail;
+  if (response.status === 404 && payload?.code === 'google_no_account') {
+    throw new ApiError('google-no-account', detail ?? 'No shop is saved with that Google account yet.');
+  }
+  if (response.status === 400 && payload?.code === 'google_invalid') {
+    throw new ApiError('google-invalid', detail ?? 'Google did not accept this sign-in.');
+  }
+  if (response.status === 503) {
+    throw new ApiError('google-unavailable', detail ?? 'Google could not check the sign-in.');
+  }
+  throw new ApiError('server', detail ?? 'The account service could not sign you in.');
 }
 
 /** Email + password sign-in on a new phone or after a forgotten PIN. */

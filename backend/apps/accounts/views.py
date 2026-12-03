@@ -26,6 +26,7 @@ from .serializers import (
     EmailChangeSerializer,
     EmailCodeRequestSerializer,
     EmailCodeVerifySerializer,
+    GoogleLoginSerializer,
     GoogleSignInSerializer,
     LoginSerializer,
     MeSerializer,
@@ -290,6 +291,54 @@ def create_mobile_owner(
         updated_at=now,
     )
     return user
+
+
+class GoogleLoginView(APIView):
+    """POST /api/v1/auth/google/login
+
+    Sign in with Google on a new phone or in the browser. The Google address
+    must belong to an owner whose email is confirmed (a Google-made account,
+    or one confirmed by code). There is no account to create here: a new owner
+    sets up the shop first and saves it with Google from "Save your shop".
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        serializer = GoogleLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            identity = verify_google_id_token(serializer.validated_data["idToken"])
+        except GoogleUnavailable:
+            return error(
+                "google_unavailable",
+                "Google could not check the sign-in. Try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except GoogleTokenError as exc:
+            return error("google_invalid", str(exc), status.HTTP_400_BAD_REQUEST)
+
+        user = (
+            User.objects.filter(
+                email__iexact=identity.email,
+                email_verified_at__isnull=False,
+                is_active=True,
+                memberships__role=Membership.Role.OWNER,
+                memberships__is_active=True,
+            )
+            .distinct()
+            .first()
+        )
+        if user is None:
+            return error(
+                "google_no_account",
+                "No shop is saved with that Google account yet.",
+                status.HTTP_404_NOT_FOUND,
+            )
+        return Response(auth_payload(user), status=status.HTTP_200_OK)
 
 
 class GoogleSignInView(APIView):

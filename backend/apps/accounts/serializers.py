@@ -101,6 +101,12 @@ class OwnerRegistrationSerializer(serializers.Serializer):
         return validate_pin_hash_value(value) if value else ""
 
 
+class GoogleLoginSerializer(serializers.Serializer):
+    """Sign in with Google: an owner who already has an online account."""
+
+    idToken = serializers.CharField(max_length=4096)
+
+
 class GoogleSignInSerializer(serializers.Serializer):
     """"Save your shop" with Google: the owner already on the phone."""
 
