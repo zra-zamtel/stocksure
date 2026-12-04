@@ -28,6 +28,9 @@ export const taxRules: TaxRules = {
   periodDays: 30,
   dueDaysAfterPeriod: 14,
   reminderDaysBefore: [7, 3, 0],
+  // VAT registration from K800,000 a year (third-party guides, Dec 2026; not
+  // yet confirmed with ZRA). Only used to suggest checking with ZRA.
+  vatThreshold: 80_000_000,
 };
 
 export const shop: Shop = {

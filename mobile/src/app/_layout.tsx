@@ -352,6 +352,7 @@ function RootNavigator() {
       <Stack.Protected redirectTo={gate} guard={ownerOnly && canAccessScreen(user?.role, 'taxPot')}>
         <Stack.Screen name="tax/pot" />
         <Stack.Screen name="tax/pay" />
+        <Stack.Screen name="tax/register" />
       </Stack.Protected>
     </Stack>
   );

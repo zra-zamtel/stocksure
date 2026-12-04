@@ -3,6 +3,7 @@ export * from './money';
 export * from './pricing';
 export * from './stock';
 export * from './tax';
+export * from './tax-standing';
 export * from './reconcile';
 export * from './money-day';
 export * from './barcode';
