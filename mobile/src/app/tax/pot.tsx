@@ -32,6 +32,7 @@ export default function TaxPotScreen() {
 
   // null means "show the suggestion"; the owner's typing replaces it.
   const [draft, setDraft] = useState<string | null>(null);
+  const [keypadOpen, setKeypadOpen] = useState(false);
   const [asking, setAsking] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -97,6 +98,7 @@ export default function TaxPotScreen() {
   }
 
   const suggestion = shortfall > 0 ? String(shortfall / 100) : '';
+  const showKeypad = shortfall > 0 || keypadOpen;
   const value = draft ?? suggestion;
   const typed = Number.parseFloat(value.replace(',', '.'));
   const amountToSetAside = Number.isFinite(typed) ? toNgwee(typed) : 0;
@@ -123,37 +125,39 @@ export default function TaxPotScreen() {
       {actionError ? <Notice tone="error">{actionError}</Notice> : null}
 
       <TaxJar saved={data.potBalance} owed={estimate.estimatedTax} state={pot.state} />
-      {/* The pot is a record of money the owner keeps aside; the app never moves money. */}
-      <View style={styles.recordOnly}>
-        <Icon name="info" size={iconSize.lg} color={colors.primaryInk} />
-        <Text style={styles.recordOnlyText}>{t('tax.pot.recordOnly')}</Text>
-      </View>
 
-      <SectionTitle>{t('tax.pot.topUp')}</SectionTitle>
-      <MoneyKeypad value={value} onChange={setDraft} label={t('tax.pot.amount')} disabled={busy} />
-      <Button
-        label={t('tax.pot.putAsideAmount', { amount: formatKwacha(amountToSetAside) })}
-        icon="savings"
-        loading={busy}
-        disabled={busy || amountToSetAside <= 0}
-        onPress={() =>
-          void perform(async () => {
-            await topUpTaxPot(db, period.id, amountToSetAside);
-            setMessage(t('tax.pot.topUpDone', { amount: formatKwacha(amountToSetAside) }));
-            setDraft(null);
-          })
-        }
-      />
+      {/* The keypad is the main thing only while money is still missing;
+          otherwise Pay ZRA leads and putting more aside is one tap away. */}
+      {showKeypad ? (
+        <>
+          <MoneyKeypad value={value} onChange={setDraft} label={t('tax.pot.amount')} disabled={busy} />
+          <Button
+            label={t('tax.pot.putAsideAmount', { amount: formatKwacha(amountToSetAside) })}
+            icon="savings"
+            loading={busy}
+            disabled={busy || amountToSetAside <= 0}
+            onPress={() =>
+              void perform(async () => {
+                await topUpTaxPot(db, period.id, amountToSetAside);
+                setMessage(t('tax.pot.topUpDone', { amount: formatKwacha(amountToSetAside) }));
+                setDraft(null);
+                setKeypadOpen(false);
+              })
+            }
+          />
+        </>
+      ) : null}
 
-      <SectionTitle>{t('tax.pot.payZra')}</SectionTitle>
-      <Text style={styles.caption}>{t('tax.pot.payZraHint')}</Text>
       <Button
         label={t('tax.pot.payZra')}
         icon="account_balance"
-        variant={amountToSetAside > 0 ? 'secondary' : 'primary'}
+        variant={showKeypad ? 'secondary' : 'primary'}
         disabled={busy || data.potBalance <= 0}
         onPress={() => router.push('/tax/pay')}
       />
+      {showKeypad ? null : (
+        <TextLink label={t('tax.pot.putMoreAside')} disabled={busy} onPress={() => setKeypadOpen(true)} />
+      )}
       {data.potBalance > 0 ? (
         <TextLink label={t('tax.pot.paidElsewhere')} disabled={busy} onPress={confirmPay} />
       ) : null}
@@ -191,9 +195,6 @@ export default function TaxPotScreen() {
 }
 
 const styles = themed(() => StyleSheet.create({
-  caption: { fontSize: typeScale.caption, color: colors.textMuted, marginBottom: spacing.xs },
-  recordOnly: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  recordOnlyText: { flex: 1, fontSize: typeScale.body, color: colors.text },
   entry: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.big },
   entryText: { flex: 1, gap: spacing.xxs },
   entryKind: { fontSize: typeScale.body, color: colors.text, fontWeight: '600' },

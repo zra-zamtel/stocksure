@@ -22,7 +22,9 @@ export function TaxJar({ saved, owed, state }: { saved: number; owed: number; st
   const { t } = useI18n();
   const fill = jarFill(saved, owed);
   const look: { icon: AndroidSymbol; color: string; text: string } =
-    state === 'covered'
+    owed <= 0
+      ? { icon: 'info', color: colors.textMuted, text: t('tax.jar.nothingDue') }
+      : state === 'covered'
       ? { icon: 'check_circle', color: colors.success, text: t('tax.jar.covered') }
       : state === 'over'
         ? { icon: 'info', color: colors.primaryInk, text: t('tax.jar.over', { amount: formatKwacha(saved - owed) }) }
@@ -45,7 +47,7 @@ export function TaxJar({ saved, owed, state }: { saved: number; owed: number; st
       </View>
       <View style={styles.text}>
         <Text style={styles.saved}>{formatKwacha(saved)}</Text>
-        <Text style={styles.of}>{t('tax.jar.of', { owed: formatKwacha(owed) })}</Text>
+        {owed > 0 ? <Text style={styles.of}>{t('tax.jar.of', { owed: formatKwacha(owed) })}</Text> : null}
         <View style={styles.state}>
           <Icon name={look.icon} size={iconSize.lg} color={look.color} />
           <Text style={[styles.stateText, { color: look.color }]}>{look.text}</Text>

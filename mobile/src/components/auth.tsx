@@ -292,10 +292,13 @@ export function Notice({
   tone,
   children,
   action,
+  icon,
 }: {
   tone: keyof typeof NOTICE;
   children: ReactNode;
   action?: ReactNode;
+  /** Replaces the tone's own icon, e.g. a flask for practice mode. */
+  icon?: AndroidSymbol;
 }) {
   const look = NOTICE[tone];
   return (
@@ -305,7 +308,7 @@ export function Notice({
       accessibilityLiveRegion="polite"
     >
       <View style={styles.noticeRow}>
-        <Icon name={look.icon} size={20} color={look.ink} />
+        <Icon name={icon ?? look.icon} size={20} color={look.ink} />
         <Text style={[styles.noticeText, { color: tone === 'info' ? colors.text : look.ink }]}>{children}</Text>
       </View>
       {action}

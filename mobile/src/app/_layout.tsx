@@ -174,8 +174,8 @@ function AppShell() {
 }
 
 /**
- * A first run sees the three setup screens: what you sell, your shop, and tap
- * what you sell. No account or internet is needed for any of them. Once an account exists the app is
+ * A first run sees the two setup screens: what you sell and your shop. Items
+ * are added later. No account or internet is needed for any of them. Once an account exists the app is
  * always locked on a cold start, and the setup screens stay open until the shop
  * is finished. Owner-only screens are protected here, so a staff member cannot
  * reach one by deep link, while the same permission matrix hides their controls.
@@ -261,7 +261,7 @@ function RootNavigator() {
         guard={signedIn && isOwner && !onboardingComplete && !shopRestorePending}
       >
         <Stack.Screen name="onboarding/shop" />
-        <Stack.Screen name="onboarding/starter-items" />
+        <Stack.Screen name="onboarding/finish" />
       </Stack.Protected>
 
       <Stack.Protected

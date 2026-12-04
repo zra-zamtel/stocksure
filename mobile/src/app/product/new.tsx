@@ -44,9 +44,8 @@ export default function NewProductScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const guard = usePermissionGuard();
-  const { barcode: scannedBarcode, from } = useLocalSearchParams<{ barcode?: string; from?: string }>();
+  const { barcode: scannedBarcode } = useLocalSearchParams<{ barcode?: string }>();
   const { data: shop } = useShop();
-  const onboarding = from === 'onboarding';
   // The trade decides which variant fields and category suggestions show.
   const profile = profileForShop(shop);
 
@@ -213,13 +212,7 @@ export default function NewProductScreen() {
         photoUri: photoUri ?? undefined,
         variants: result.variants,
       });
-      if (onboarding) {
-        // Return to the setup screen that opened this form, dismissing any
-        // intermediate scan/form screens and refreshing its product count.
-        router.dismissTo('/onboarding/starter-items');
-      } else {
-        router.replace(`/product/${created.productId}`);
-      }
+      router.replace(`/product/${created.productId}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the product');
     } finally {
@@ -314,7 +307,7 @@ export default function NewProductScreen() {
               label={t('products.scanBarcode')}
               icon="barcode_scanner"
               variant="secondary"
-              onPress={() => router.push(from ? { pathname: '/scan', params: { from } } : '/scan')}
+              onPress={() => router.push('/scan')}
             />
           ) : null}
         </>
