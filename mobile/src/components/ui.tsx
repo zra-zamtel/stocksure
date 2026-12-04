@@ -1316,6 +1316,7 @@ const styles = themed(() => StyleSheet.create({
     paddingHorizontal: spacing.md,
     fontSize: typeScale.body,
     color: colors.text,
+    outlineWidth: 0,
   },
   inputAfterLead: { paddingLeft: spacing.sm },
   inputIcon: { justifyContent: 'center', paddingLeft: spacing.md },

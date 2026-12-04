@@ -212,13 +212,13 @@ function TabIcon({ name, color, focused }: { name: AndroidSymbol; color: ColorVa
 
 const styles = themed(() => StyleSheet.create({
   sellSlot: { flex: 1 },
-  sellPress: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs },
+  sellPress: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4, gap: spacing.xxs },
   // A dark pill with a blue icon, wider than the other tab icons, so Sell reads
   // as the one action in the bar. It is never blue-filled: blue marks only the
   // tab you are on, and Sell is an action, not a place.
   sellButton: {
     width: touch.big + spacing.lg,
-    height: touch.minHeight - spacing.sm,
+    height: 34,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',

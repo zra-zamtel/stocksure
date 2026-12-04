@@ -162,7 +162,7 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
   const reduceMotion = useReducedMotion();
   const [timing] = useState<Timing>(() => (readSeen() ? TIMINGS.short : TIMINGS.full));
   const [played, setPlayed] = useState(false);
-  const [wordWidth, setWordWidth] = useState(210);
+  const [wordWidth, setWordWidth] = useState(240);
   const exiting = useRef(false);
 
   const frame = useSplashTimeline(timing, reduceMotion);
@@ -227,19 +227,25 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
             importantForAccessibility="no-hide-descendants"
             style={styles.wordGhost}
             onLayout={(event) => {
-              const measured = Math.ceil(event.nativeEvent.layout.width);
-              if (measured > 0 && measured !== wordWidth) setWordWidth(measured);
+              const measured = Math.ceil(event.nativeEvent.layout.width) + 16;
+              if (measured > 16 && measured !== wordWidth) setWordWidth(measured);
             }}
           >
             <Wordmark size={40} />
           </View>
-          <View style={[styles.wordMaskWrap, { width: wordWidth }]}>
-            <View style={[styles.wordMask, { width: revealWidth }]}>
-              <View style={{ width: wordWidth }}>
-                <Wordmark size={40} />
+          {reduceMotion || frame.glide >= 0.99 ? (
+            <View style={styles.wordFull}>
+              <Wordmark size={40} />
+            </View>
+          ) : (
+            <View style={[styles.wordMaskWrap, { width: wordWidth }]}>
+              <View style={[styles.wordMask, { width: revealWidth }]}>
+                <View style={{ width: wordWidth, alignItems: 'center' }}>
+                  <Wordmark size={40} />
+                </View>
               </View>
             </View>
-          </View>
+          )}
         </View>
 
         {/* Piggy bank + falling silver Kwacha coins. */}
@@ -460,6 +466,11 @@ const styles = themed(() =>
     },
     wordGhost: {
       opacity: 0,
+    },
+    wordFull: {
+      position: 'absolute',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     wordMaskWrap: {
       position: 'absolute',

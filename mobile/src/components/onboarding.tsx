@@ -244,9 +244,10 @@ const styles = themed(() => StyleSheet.create({
     color: colors.text,
     marginBottom: -spacing.sm,
   },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: spacing.md },
   optionWrap: { flexBasis: '47%', flexGrow: 1 },
   option: {
+    flex: 1,
     minHeight: 132,
     borderRadius: radii.lg,
     borderWidth: 1.5,
