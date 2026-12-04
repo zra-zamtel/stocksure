@@ -5,14 +5,16 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
-import { Button, Card, EmptyState, ErrorState, Field, LoadingList, Pill, Row, Screen, SectionTitle } from '@/components/ui';
+import { Button, Card, Choice, EmptyState, ErrorState, Field, LoadingList, Pill, Row, Screen, SectionTitle } from '@/components/ui';
 import { useSaleDetail } from '@/db/hooks';
-import { voidSale } from '@/db/repos';
+import { voidSale, type VoidCode } from '@/db/repos';
 import { SmartInvoiceCard } from '@/components/smart-invoice-card';
 import { useI18n } from '@/i18n';
 import { formatDateTime, formatKwacha } from '@/lib/format';
 import { saleStatusView } from '@/lib/sale-status';
-import { colors, themed, typeScale } from '@/theme/tokens';
+import { colors, spacing, themed, typeScale } from '@/theme/tokens';
+
+const VOID_CODES: VoidCode[] = ['wrong_amount', 'wrong_items', 'other'];
 
 export default function SaleScreen() {
   const { t } = useI18n();
@@ -25,6 +27,7 @@ export default function SaleScreen() {
   const canVoid = can('sales.void');
 
   const [reason, setReason] = useState('');
+  const [voidCode, setVoidCode] = useState<VoidCode | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -73,8 +76,11 @@ export default function SaleScreen() {
     }
     setSubmitting(true);
     try {
-      await voidSale(db, sale!.id, reason.trim() || 'No reason given');
+      const picked = voidCode ? t(`sales.voidCode.${voidCode}`) : '';
+      const said = [picked, reason.trim()].filter(Boolean).join(': ');
+      await voidSale(db, sale!.id, said || 'No reason given', voidCode ?? undefined);
       setReason('');
+      setVoidCode(null);
       reload();
     } catch (cause) {
       setSubmitError(cause instanceof Error ? cause.message : 'Could not void the sale');
@@ -143,8 +149,21 @@ export default function SaleScreen() {
         <>
           <SectionTitle>{t('sales.void')}</SectionTitle>
           <Card>
+            {/* The choice becomes ZRA's refund reason when Smart Invoice is on. */}
+            <Text style={styles.muted}>{t('sales.voidReason')}</Text>
+            <View style={styles.codes}>
+              {VOID_CODES.map((code) => (
+                <Choice
+                  key={code}
+                  fit
+                  label={t(`sales.voidCode.${code}`)}
+                  selected={voidCode === code}
+                  onPress={() => setVoidCode(voidCode === code ? null : code)}
+                />
+              ))}
+            </View>
             <Field
-              label={t('sales.voidReason')}
+              label={t('sales.voidNote')}
               value={reason}
               onChangeText={setReason}
               placeholder={t('common.optional')}
@@ -165,6 +184,7 @@ export default function SaleScreen() {
 }
 
 const styles = themed(() => StyleSheet.create({
+  codes: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   muted: { fontSize: typeScale.label, color: colors.textMuted },
   error: { fontSize: typeScale.label, color: colors.danger, fontWeight: '600' },

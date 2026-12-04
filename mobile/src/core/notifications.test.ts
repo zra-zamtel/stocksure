@@ -136,6 +136,10 @@ describe('lowStockMessage', () => {
 describe('taxReminderMessage', () => {
   const facts = { dueDay: '14 Dec', estimate: 'K50', pot: 'K20', shortBy: 'K30', short: true, incomeTax: false };
 
+  it('opens Pay ZRA on the due day, so paying is one tap away', () => {
+    expect(taxReminderMessage({ kind: 'due', daysBefore: 0 }, facts, t).url).toBe('/tax/pay');
+  });
+
   it('opens the window, gives the figures and the shortfall', () => {
     const message = taxReminderMessage({ kind: 'open', daysBefore: 7 }, facts, t);
     expect(message.title).toBe('notify.tax.openTitle');

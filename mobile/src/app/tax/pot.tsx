@@ -7,7 +7,7 @@ import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { MoneyKeypad } from '@/components/money-keypad';
 import { TaxJar } from '@/components/tax-jar';
-import { Button, EmptyState, ErrorState, Icon, LoadingList, Screen, SectionTitle } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Icon, LoadingList, Screen, SectionTitle, TextLink } from '@/components/ui';
 import { estimateTurnoverTax, potStatus, toNgwee } from '@/core';
 import { useTaxPot } from '@/db/hooks';
 import { payTaxPot, topUpTaxPot } from '@/db/repos';
@@ -20,7 +20,8 @@ import { colors, fonts, iconSize, spacing, themed, touch, typeScale } from '@/th
 
 /**
  * The tax jar, a keypad pre-filled with what is missing, one big button to put
- * it aside, and (after asking first) one to record a payment to ZRA.
+ * it aside, and Pay ZRA, which pays the pot from Zamtel Money (tax/pay). An
+ * owner who paid another way (at the bank, say) can record that instead.
  */
 export default function TaxPotScreen() {
   const { t } = useI18n();
@@ -140,14 +141,16 @@ export default function TaxPotScreen() {
       />
 
       <SectionTitle>{t('tax.pot.payZra')}</SectionTitle>
-      <Text style={styles.caption}>{t('tax.pot.noMoneyMoves')}</Text>
+      <Text style={styles.caption}>{t('tax.pot.payZraHint')}</Text>
       <Button
         label={t('tax.pot.payZra')}
         icon="account_balance"
-        variant="danger"
         disabled={busy || data.potBalance <= 0}
-        onPress={confirmPay}
+        onPress={() => router.push('/tax/pay')}
       />
+      {data.potBalance > 0 ? (
+        <TextLink label={t('tax.pot.paidElsewhere')} onPress={confirmPay} />
+      ) : null}
 
       {/* What went in and out of the pot, newest first as the repo returns it. */}
       {data.entries.length > 0 ? (
@@ -162,7 +165,11 @@ export default function TaxPotScreen() {
               />
               <View style={styles.entryText}>
                 <Text style={styles.entryKind}>{t(`tax.pot.kind.${entry.kind}`)}</Text>
-                <Text style={styles.entryDate}>{formatDay(entry.createdAt)}</Text>
+                <Text style={styles.entryDate}>
+                  {entry.reference
+                    ? `${formatDay(entry.createdAt)} · ${t('pay.prn')} ${entry.reference}`
+                    : formatDay(entry.createdAt)}
+                </Text>
               </View>
               <Text style={styles.entryAmount}>
                 {formatKwacha(entry.kind === 'paid' ? -entry.amount : entry.amount)}

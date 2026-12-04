@@ -371,6 +371,7 @@ function mapTaxPotEntry(p: JsonRecord): JsonRecord {
     kind: text(p.kind),
     period_id: text(p.periodId),
     sale_id: text(p.saleId),
+    reference: text(p.reference),
     created_at: text(p.createdAt),
     updated_at: text(p.updatedAt),
   };
@@ -470,6 +471,22 @@ export async function applyPulledChange(
     default:
       throw new Error(`Unknown sync entity '${change.entity}'.`);
   }
+}
+
+/**
+ * Records the server just wrote for this phone (a ZRA payment, say), applied
+ * now instead of on the next pull. The pull brings the same rows again, and
+ * applying them twice changes nothing.
+ */
+export async function applyServerChanges(
+  db: SQLiteDatabase,
+  changes: Pick<SyncPullChange, 'entity' | 'entityId' | 'operation' | 'payload'>[]
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    for (const change of changes) {
+      await applyPulledChange(db, { ...change, cursor: '', clientCreatedAt: '' });
+    }
+  });
 }
 
 export async function pendingCount(db: SQLiteDatabase): Promise<number> {

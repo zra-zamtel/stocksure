@@ -179,5 +179,6 @@ export function taxReminderMessage(
     parts.push(t('notify.tax.figures', { estimate: facts.estimate, pot: facts.pot }));
     if (facts.short) parts.push(t('notify.tax.short', { amount: facts.shortBy }));
   }
-  return { title, body: parts.join(' '), url: '/(tabs)/tax' };
+  // On the day itself the reminder opens Pay ZRA: one tap from the message to paying.
+  return { title, body: parts.join(' '), url: slot.kind === 'due' ? '/tax/pay' : '/(tabs)/tax' };
 }

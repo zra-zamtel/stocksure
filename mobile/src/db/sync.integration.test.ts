@@ -5,13 +5,21 @@ import {
   createOwnerDrawing,
   enqueueSync,
   getSmartInvoiceLink,
+  listTaxPotEntries,
   listSmartInvoiceReceipts,
   reopenDay,
   resolveReconciliationItem,
   reviewExpense,
   saveCashCount,
 } from './repos';
-import { applyPulledChange, pullChanges, pushOutbox, rememberShopOwnerId, shopOwnerId } from './sync';
+import {
+  applyPulledChange,
+  applyServerChanges,
+  pullChanges,
+  pushOutbox,
+  rememberShopOwnerId,
+  shopOwnerId,
+} from './sync';
 import { count, openTestDb, type TestDb } from '@/test/sqlite';
 
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
@@ -673,5 +681,32 @@ describe('IT-SYNC one shop per phone', () => {
     expect(await shopOwnerId(db)).toBeNull();
     await rememberShopOwnerId(db, 'owner_1');
     expect(await shopOwnerId(db)).toBe('owner_1');
+  });
+});
+
+describe('IT-SYNC a ZRA payment from the server', () => {
+  it('lands at once with its PRN, and the same rows pulled again change nothing', async () => {
+    const period = {
+      id: 'tax_1', startsOn: '2026-11-01', endsOn: '2026-11-30', turnover: 45000, rateUsed: 0.05,
+      estimatedTax: 2250, dueOn: '2026-12-14', paid: false, createdAt: NOW, updatedAt: NOW,
+    };
+    const paid = {
+      id: 'pot_zra_212310068614', periodId: 'tax_1', amount: 2250, kind: 'paid',
+      reference: '212310068614', createdAt: NOW, updatedAt: NOW,
+    };
+    const changes = [
+      { entity: 'tax_period', entityId: 'tax_1', operation: 'create' as const, payload: period },
+      { entity: 'tax_pot_entry', entityId: paid.id, operation: 'create' as const, payload: paid },
+      { entity: 'tax_period', entityId: 'tax_1', operation: 'update' as const, payload: { ...period, paid: true } },
+    ];
+
+    await applyServerChanges(db, changes);
+    await applyServerChanges(db, changes);
+
+    const entries = await listTaxPotEntries(db, 'tax_1');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ kind: 'paid', amount: 2250, reference: '212310068614' });
+    const row = await db.getFirstAsync<{ paid: number }>('SELECT paid FROM tax_period WHERE id = ?', 'tax_1');
+    expect(row?.paid).toBe(1);
   });
 });

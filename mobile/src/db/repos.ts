@@ -570,13 +570,30 @@ export async function recordSale(db: SQLiteDatabase, input: RecordSaleInput): Pr
  * The status flip is the guard: it only succeeds while the sale is active, so a
  * second void (double tap, replay) changes nothing and restores nothing.
  */
-export async function voidSale(db: SQLiteDatabase, saleId: string, reason: string): Promise<void> {
+/**
+ * Why a sale was cancelled, from the choices the sale screen offers. The server
+ * turns it into ZRA's refund reason code (09, 11 or 13) for Smart Invoice.
+ */
+export type VoidCode = 'wrong_amount' | 'wrong_items' | 'other';
+
+export async function voidSale(
+  db: SQLiteDatabase,
+  saleId: string,
+  reason: string,
+  code?: VoidCode
+): Promise<void> {
   const stamp = nowIso();
-  await db.withTransactionAsync(() => voidSaleIn(db, saleId, reason, stamp));
+  await db.withTransactionAsync(() => voidSaleIn(db, saleId, reason, stamp, code));
 }
 
 /** The writes of a void, for a caller that already holds a transaction. */
-async function voidSaleIn(db: SQLiteDatabase, saleId: string, reason: string, stamp: string): Promise<void> {
+async function voidSaleIn(
+  db: SQLiteDatabase,
+  saleId: string,
+  reason: string,
+  stamp: string,
+  code?: VoidCode
+): Promise<void> {
   const flipped = await db.runAsync(
     `UPDATE sale SET status = 'void', void_reason = ?, updated_at = ? WHERE id = ? AND status = 'active'`,
     reason,
@@ -612,7 +629,7 @@ async function voidSaleIn(db: SQLiteDatabase, saleId: string, reason: string, st
   }
 
   await enqueueSync(db, 'sale', saleId, 'update', {
-    sale: { id: saleId, status: 'void', voidReason: reason, updatedAt: stamp },
+    sale: { id: saleId, status: 'void', voidReason: reason, ...(code ? { voidCode: code } : {}), updatedAt: stamp },
     stockMovements: reversals,
   });
 }
@@ -2068,6 +2085,8 @@ export interface TaxPotEntryRow {
   kind: string;
   createdAt: string;
   saleId?: string;
+  /** For a payment to ZRA: the PRN it was paid against. */
+  reference?: string | null;
 }
 
 export interface TaxPotView extends TaxSnapshot {
@@ -2079,7 +2098,7 @@ export async function listTaxPotEntries(
   periodId: string
 ): Promise<TaxPotEntryRow[]> {
   return db.getAllAsync<TaxPotEntryRow>(
-    `SELECT id, amount, kind, created_at AS createdAt, sale_id AS saleId
+    `SELECT id, amount, kind, created_at AS createdAt, sale_id AS saleId, reference
        FROM tax_pot_entry
       WHERE period_id = ?
       ORDER BY created_at DESC, id DESC`,
