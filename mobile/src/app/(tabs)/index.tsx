@@ -2,14 +2,17 @@ import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { BackupStatusButton } from '@/components/backup-status';
 import { PressScale, ProductTile } from '@/components/big-ui';
+import { Highlights, type HighlightSlide } from '@/components/highlights';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
 import { SaveShopCard, useSaveShopCard } from '@/components/save-shop-card';
+import { SkyBanner } from '@/components/sky-banner';
 import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
 import { profileForShop, todayLocal } from '@/core';
 import {
@@ -26,6 +29,7 @@ import { useI18n } from '@/i18n';
 import { TourTarget } from '@/tour/registry';
 import { takeOpenSellOnce } from '@/lib/first-sale';
 import { formatDay, formatKwacha } from '@/lib/format';
+import { useNow } from '@/lib/use-now';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type Tile = { key: string; icon: AndroidSymbol; label: string; onPress: () => void };
@@ -65,7 +69,8 @@ export default function HomeScreen() {
     if (takeOpenSellOnce()) router.push('/sale/new');
   }, [router]);
 
-  const hour = new Date().getHours();
+  const now = useNow();
+  const hour = now.getHours();
   const greeting = t(
     hour < 12 ? 'home.greeting.morning' : hour < 17 ? 'home.greeting.afternoon' : 'home.greeting.evening',
   );
@@ -98,85 +103,67 @@ export default function HomeScreen() {
   const urgentStock = alerts[0];
   const productById = new Map(products.map((product) => [product.id, product]));
 
-  return (
-    <Screen
-      // The greeting sits small above the name: in one line of big type it broke into three.
-      eyebrow={firstName ? greeting : undefined}
-      title={firstName || greeting}
-      subtitle={shopRecord?.name ?? t('app.name')}
-      action={
-        <View style={styles.headerActions}>
-          <BackupStatusButton />
-          <ProfileMenu />
-        </View>
-      }
-    >
-      <TourTarget id="home.today">
-      <PressScale
-        onPress={() => router.push('/sales')}
-        accessibilityLabel={[
-          `${t('home.today.salesToday')}: ${formatKwacha(totals.salesTotal)}`,
-          t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', { count: totals.saleCount }),
-          seesProfit
-            ? profitKnown
-              ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}`
-              : t('home.today.profitUnknown')
-            : null,
+  // Rotating cards: where money, stock and tax stand right now.
+  const slides: HighlightSlide[] = [
+    {
+      key: 'money',
+      kicker: t('nav.money'),
+      title: waitingLines[0] ?? t('money.phone.allMatched'),
+      icon: 'payments',
+      tone: waitingLines.length > 0 ? 'sun' : 'green',
+      cta: t('nav.money'),
+      onPress: () => router.push('/(tabs)/reconcile'),
+    },
+    {
+      key: 'stock',
+      kicker: t('home.alerts.title'),
+      title: urgentExpiry
+        ? urgentExpiry.label
+        : urgentStock
+          ? urgentStock.label
+          : t('home.alert.allGood'),
+      sub: urgentExpiry
+        ? undefined
+        : urgentStock
+          ? urgentStock.quantity <= 0
+            ? t('home.alerts.out')
+            : t('home.alerts.left', { count: urgentStock.quantity })
+          : undefined,
+      icon: 'inventory_2',
+      tone: urgentExpiry || urgentStock ? 'sun' : 'green',
+      cta: t('nav.stock'),
+      onPress: () => router.push('/(tabs)/products'),
+    },
+    ...(can('tax.view')
+      ? [
+          {
+            key: 'tax',
+            kicker: t('nav.tax'),
+            title: t('nav.tax'),
+            icon: 'account_balance' as AndroidSymbol,
+            tone: 'blue' as const,
+            cta: t('nav.tax'),
+            onPress: () => router.push('/(tabs)/tax'),
+          },
         ]
-          .filter(Boolean)
-          .join('. ')}
-        accessibilityHint={t('home.today.seeSales')}
-        style={styles.hero}
-      >
-        <View style={styles.heroTop}>
-          <Icon name="today" size={iconSize.lg} color={colors.onInkMuted} />
-          <Text style={styles.heroLabel}>{t('home.today.title')}</Text>
-          <Icon name="chevron_right" size={iconSize.lg} color={colors.onInkMuted} />
-        </View>
-        {totalsLoading ? (
-          <View style={styles.heroLoading} accessible accessibilityLabel={t('state.loading')}>
-            <View style={styles.heroSkeleton} />
-            <View style={[styles.heroSkeleton, styles.heroSkeletonSmall]} />
+      : []),
+  ];
+
+  return (
+    <Screen>
+      <SkyBanner
+        now={now}
+        greeting={greeting}
+        name={firstName || t('app.name')}
+        shop={shopRecord?.name ?? t('app.name')}
+        dateLine={formatDay(today)}
+        action={
+          <View style={styles.headerActions}>
+            <BackupStatusButton />
+            <ProfileMenu />
           </View>
-        ) : (
-          <>
-            <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-              {formatKwacha(totals.salesTotal)}
-            </Text>
-            {totals.saleCount === 0 && can('sales.record') ? (
-              <View style={styles.heroStat}>
-                <Icon name="south" size={iconSize.md} color={colors.blueOnInk} />
-                <Text style={styles.heroPrompt}>{t('home.today.firstSale')}</Text>
-              </View>
-            ) : null}
-            <View style={styles.heroFoot}>
-              <View style={styles.heroStat}>
-                <Icon name="receipt_long" size={iconSize.md} color={colors.onInkMuted} />
-                <Text style={styles.heroMeta}>
-                  {t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', {
-                    count: totals.saleCount,
-                  })}
-                </Text>
-              </View>
-              {seesProfit && !profitKnown ? (
-                <Text style={styles.heroMeta}>{t('home.today.profitUnknown')}</Text>
-              ) : seesProfit ? (
-                <View style={styles.heroStat}>
-                  <Icon
-                    name="trending_up"
-                    size={iconSize.md}
-                    color={totals.grossProfit > 0 ? colors.successOnInk : colors.onInkMuted}
-                  />
-                  <Text style={[styles.heroProfit, totals.grossProfit <= 0 && styles.heroProfitNone]}>
-                    {formatKwacha(totals.grossProfit)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          </>
-        )}
-      </PressScale>
-      </TourTarget>
+        }
+      />
 
       {/* Shortcuts, one slim row right under the money, so they are always in the same place. */}
       <View style={styles.strip}>
@@ -189,6 +176,8 @@ export default function HomeScreen() {
           </PressScale>
         ))}
       </View>
+
+      <Highlights slides={slides} />
 
       <NotificationPrompt />
 
@@ -300,6 +289,75 @@ export default function HomeScreen() {
         </PressScale>
       ) : null}
 
+      {/* Last on the page: the day's number, once the things to do are out of the way. */}
+      <TourTarget id="home.today">
+      <PressScale
+        onPress={() => router.push('/sales')}
+        accessibilityLabel={[
+          `${t('home.today.salesToday')}: ${formatKwacha(totals.salesTotal)}`,
+          t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', { count: totals.saleCount }),
+          seesProfit
+            ? profitKnown
+              ? `${t('home.today.profitShort')}: ${formatKwacha(totals.grossProfit)}`
+              : t('home.today.profitUnknown')
+            : null,
+        ]
+          .filter(Boolean)
+          .join('. ')}
+        accessibilityHint={t('home.today.seeSales')}
+        style={styles.hero}
+      >
+        <TodayBackdrop />
+        <View style={styles.heroTop}>
+          <Icon name="today" size={iconSize.lg} color={colors.onInkMuted} />
+          <Text style={styles.heroLabel}>{t('home.today.title')}</Text>
+          <Icon name="chevron_right" size={iconSize.lg} color={colors.onInkMuted} />
+        </View>
+        {totalsLoading ? (
+          <View style={styles.heroLoading} accessible accessibilityLabel={t('state.loading')}>
+            <View style={styles.heroSkeleton} />
+            <View style={[styles.heroSkeleton, styles.heroSkeletonSmall]} />
+          </View>
+        ) : (
+          <>
+            <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
+              {formatKwacha(totals.salesTotal)}
+            </Text>
+            {totals.saleCount === 0 && can('sales.record') ? (
+              <View style={styles.heroStat}>
+                <Icon name="south" size={iconSize.md} color={colors.blueOnInk} />
+                <Text style={styles.heroPrompt}>{t('home.today.firstSale')}</Text>
+              </View>
+            ) : null}
+            <View style={styles.heroFoot}>
+              <View style={styles.heroStat}>
+                <Icon name="receipt_long" size={iconSize.md} color={colors.onInkMuted} />
+                <Text style={styles.heroMeta}>
+                  {t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', {
+                    count: totals.saleCount,
+                  })}
+                </Text>
+              </View>
+              {seesProfit && !profitKnown ? (
+                <Text style={styles.heroMeta}>{t('home.today.profitUnknown')}</Text>
+              ) : seesProfit ? (
+                <View style={styles.heroStat}>
+                  <Icon
+                    name="trending_up"
+                    size={iconSize.md}
+                    color={totals.grossProfit > 0 ? colors.successOnInk : colors.onInkMuted}
+                  />
+                  <Text style={[styles.heroProfit, totals.grossProfit <= 0 && styles.heroProfitNone]}>
+                    {formatKwacha(totals.grossProfit)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </>
+        )}
+      </PressScale>
+      </TourTarget>
+
       <RestockSheet
         product={restocking?.product ?? null}
         initialVariantId={restocking?.variantId}
@@ -311,6 +369,22 @@ export default function HomeScreen() {
         }}
       />
     </Screen>
+  );
+}
+
+/** Blue gradient with one lighter slanted shape, behind the Today card. */
+function TodayBackdrop() {
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100" pointerEvents="none">
+      <Defs>
+        <LinearGradient id="today" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#1F5FE0" />
+          <Stop offset="1" stopColor="#0E2C5E" />
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100" height="100" fill="url(#today)" />
+      <Polygon points="58,0 100,0 100,100 38,100" fill="#FFFFFF" opacity={0.07} />
+    </Svg>
   );
 }
 
@@ -361,7 +435,7 @@ const styles = themed(() => StyleSheet.create({
   // Wide apart, so a thumb aiming at the cloud never opens the profile menu.
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xl },
   hero: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.ink, // behind the gradient, for the first frame
     borderRadius: radii.xl,
     padding: spacing.lg,
     gap: spacing.sm,
