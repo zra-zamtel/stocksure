@@ -8,7 +8,14 @@ from apps.sync.models import Sale
 from apps.sync.services import is_owner, resolve_shop
 
 from .models import SmartInvoiceReceipt
-from .services import SmartInvoiceError, connect, phone_payload, send_waiting, set_zra_offline, status_for
+from .services import (
+    SmartInvoiceError,
+    connect,
+    phone_payload,
+    send_waiting,
+    set_zra_offline,
+    status_for,
+)
 
 
 def _owner_shop(request, shop_id):
