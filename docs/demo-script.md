@@ -1,278 +1,231 @@
-# StockSure demo script
+# StockSure demo video script
 
-For the ZRA–Zamtel Innovation Challenge 2026, Theme 2. Runs about 8 minutes:
-problem, who it affects, the two ways in (app and USSD), then the app one part at
-a time, with the reason behind each part.
+For the ZRA–Zamtel Innovation Challenge 2026, Theme 2. Target length: about
+4 minutes (around 600 words of voiceover). If the challenge sets a different
+limit, cut scene 9 first, then scene 10.
 
-**How to read this.** **SAY** is spoken. **DO** is what the person at the phone
-does. **WHY** is the reason for our approach: say it in one sentence, or keep it
-back for questions if time is short.
+**How to read this.** Each scene has:
 
-**Before going on stage**
+- **Visual:** what the viewer sees. "Screen" means a phone screen recording;
+  "Shot" means camera footage.
+- **Voiceover:** read word for word.
+- **On-screen text:** a caption or label added in editing.
 
-- Seed the demo shop: `python manage.py seed_demo --reset` (owner 0970000001 / demo1234, assistant 0970000002 / 1234).
-- Sync the phone once while online, so the USSD menus have today's data.
-- Open the Africa's Talking simulator in a browser tab.
-- Have the sample mobile money messages ready to paste.
-- Check the phone shows Nyanja or English as planned.
+The story follows one shop owner, Mary, through one day.
 
 ---
 
-## 1. The problem (about 1 minute)
+## Recording checklist
 
-**SAY**
-
-> Meet Mary. She runs a small shoe shop in Kabwe. Every sale goes into an
-> exercise book, and once a week she counts what is on the shelf by hand.
->
-> Mary works hard, but she cannot answer three simple questions:
->
-> 1. **What is about to run out?** She finds out when a customer asks for size
->    42 and the box is empty.
-> 2. **What did I really earn?** Her book shows what she sold. It does not show
->    what the shoes cost her or the discounts she gave.
-> 3. **Does my mobile money match my book?** Customers pay by MTN, Airtel and
->    Zamtel. The messages pile up on her phone and nobody checks them against
->    the sales.
->
-> Then the turnover tax bill comes, and it is a surprise. She has not set money
-> aside, she is not sure the figure is right, and she has no records to show if
-> ZRA asks.
-
-## 2. Who it affects (about 30 seconds)
-
-**SAY**
-
-> - **Shop owners** like Mary lose stock, profit and sleep. Many pay penalties
->   because they file late or cannot back up their numbers.
-> - **Shop assistants** handle money with no clear record of who sold what, so
->   when cash is short, there is no way to clear their name.
-> - **ZRA** cannot see what small shops really sell. ZRA told us its biggest
->   worry is understated turnover, and that stock records are a weak spot.
-> - **Lenders** cannot give these shops credit, because there is no trading
->   history to look at.
-
-> _Pitch lead: add one real figure here if we have a source (for example, the
-> number of turnover tax businesses in Zambia). Do not use a number we cannot
-> back up in front of ZRA._
-
-## 3. Introducing StockSure (about 30 seconds)
-
-**SAY**
-
-> StockSure is a stock, sales and tax companion for small shops. It works with
-> no internet, in English and Nyanja, and it reaches every owner in two ways:
->
-> - **The mobile app**, on an ordinary Android phone, for the shop owner and
->   staff at the counter.
-> - **USSD**, by dialling a short code, for owners who have a basic phone and
->   no smartphone at all.
->
-> Both read the same shop records and use the same tax rules, so the numbers
-> always agree.
-
-**WHY two channels:** many owners still use basic phones. USSD means nobody is
-left out because of the phone in their pocket.
+- Seed the demo shop: `python manage.py seed_demo --reset`
+  (owner 0970000001 / demo1234, assistant 0970000002 / 1234).
+- Record the phone at full resolution with a clean status bar: full battery, no
+  personal notifications, Do Not Disturb on.
+- The airplane mode icon must be visible in the status bar during scene 5.
+- Sync once while online before recording scene 11, so USSD shows today's data.
+- Have the sample mobile money messages ready to paste for scene 6.
+- Record the Africa's Talking simulator as a separate screen capture.
+- Record each scene separately; the voiceover is recorded afterwards and laid
+  over the footage.
+- Decide the language: record in Nyanja with English subtitles, or English
+  with Nyanja shown in scene 4. Get the Nyanja wording checked by a native
+  speaker first.
 
 ---
 
-## 4. Walking through the app (about 5 minutes)
+## Part 1: The problem
 
-Follow one day in Mary's shop. Each step below is a part of the app.
+### Scene 1. Mary's shop (0:00–0:20)
 
-### 4.1 Setting up the shop (Today tab)
+**Visual:** Shot of a small shoe shop. Mary writes a sale in an exercise book.
+Close-up of messy handwritten pages. A customer asks for a size; Mary searches
+an empty box.
 
-**DO** Show the three setup screens: language, the shop, then starter items.
-Tap two or three starter item pictures, type a price and a count. Land on
-**Today**.
+**Voiceover:**
+> This is Mary. She runs a small shoe shop in Kabwe. Every sale goes into an
+> exercise book, and she counts her stock by hand.
 
-**SAY**
+**On-screen text:** _Mary, shoe shop owner, Kabwe_
 
-> Setup is three short screens. Mary picks Nyanja, says she sells shoes, and
-> taps the items she already stocks from pictures. She is selling within a few
-> minutes. A short tour on the first visit shows her where everything is.
+### Scene 2. Three questions she can't answer (0:20–0:45)
 
-**WHY:** owners give up on apps that ask for everything at once. We ask only
-what is needed to make the first sale, and the rest can wait.
+**Visual:** Shot of Mary looking at her book, then her phone full of mobile
+money messages. Each question appears as text over the footage.
 
-### 4.2 Products and stock (Stock tab)
+**Voiceover:**
+> But Mary can't answer three simple questions. What is about to run out? What
+> did she really earn, after costs and discounts? And does the mobile money on
+> her phone match her sales book?
 
-**DO** Add a product by scanning its barcode. Enter buy price, sell price and
-quantity. Turn on a discount. For an item with no barcode, tap **Generate
-barcode** and show the label.
+**On-screen text** (one at a time):
+1. _What is running out?_
+2. _What did I really earn?_
+3. _Does my mobile money add up?_
 
-**SAY**
+### Scene 3. The tax surprise, and who it affects (0:45–1:05)
 
-> Every product knows what it cost Mary, what she sells it for, how many are on
-> the shelf and when to warn her. No barcode on a pair of shoes? The app makes
-> one she can print and stick on.
+**Visual:** Shot of Mary reading a tax notice with a worried face. Then four
+quick icons or short shots: an owner, a shop assistant, the ZRA logo, a bank.
 
-**WHY:** stock is never typed over. Each sale, restock or correction is a
-separate entry, and the count is the total of those entries. Two phones in the
-same shop can never wipe out each other's numbers, and every change can be
-traced.
+**Voiceover:**
+> Then turnover tax is due, and it comes as a surprise. Thousands of small
+> shops are in the same place. Owners lose stock and money. Staff have no
+> record to clear their name when cash is short. ZRA can't see what small
+> shops really sell. And lenders can't give credit to a shop with no records.
 
-### 4.3 Selling with no signal (Sell tab)
+**On-screen text:** _Shop owners · Staff · ZRA · Lenders_
 
-**DO** Turn on **airplane mode** and say so out loud. Record three sales: one
-cash, one mobile money, one with a discount. Show the stock count drop and a
-**low-stock alert** appear.
-
-**SAY**
-
-> The signal in the market is gone, and it does not matter. Mary sells, stock
-> goes down, and the phone warns her that size 42 is running low, all with no
-> internet. Each sale also saves who made it, the cost price and the discount,
-> so profit is worked out for her.
-
-**WHY offline-first:** connections in many shops are weak or data is expensive.
-All the business logic, pricing, stock, profit and tax, runs on the phone
-itself. The internet is only used for backup and sync. A shop cannot stop
-selling because the network is down.
-
-### 4.4 Checking the money (Money tab, our MerchantMatch feature)
-
-**DO** Paste the sample mobile money messages. Open the **Money** tab: one sale
-matched, one sale with no payment, one payment with no sale. Answer each, then
-count the cash in the drawer.
-
-**SAY**
-
-> At the end of the day, StockSure reads the "you have received" messages from
-> MTN, Airtel and Zamtel and checks them against the sales book. This one
-> matches. This sale says mobile money, but no money came. This money came in,
-> but nobody recorded a sale. Mary answers each one, counts her cash, and the
-> day is closed.
-
-**WHY:** the payment message is already on Mary's phone, so we read it there,
-and it works offline. We match on amount, network and time, because cashiers
-cannot copy a long reference from a customer's phone while a queue is waiting.
-When two payments could fit one sale, the app asks Mary instead of guessing,
-because a wrong match changes her tax.
-
-### 4.5 Tax and the TaxPot (Tax tab)
-
-**DO** Open **Tax**: show turnover so far, the estimate at 5%, the due date
-(the 14th) and the warning about unanswered items. Open the **TaxPot**, put
-money aside, and show the reminder.
-
-**SAY**
-
-> Now the surprise is gone. StockSure shows Mary the turnover tax she will
-> likely owe this month, worked out from sales she has checked. She puts the
-> money aside in her TaxPot as she goes, and the phone reminds her before the
-> 14th, when the return is due.
-
-**WHY:**
-
-- The rules (5% rate, the K5 million yearly limit, the 1st–14th filing window)
-  come from ZRA staff we spoke with on 18 November 2026. They live in a rules
-  file, not in the code, so ZRA can change a rate without a new app release.
-- The tax figure is built only from checked sales. If something is still
-  unanswered, the app says so, rather than quietly showing a wrong number.
-- Sales are never deleted. A cancelled sale keeps its record, reason and who
-  did it, which answers ZRA's concern about understated turnover.
-- The screen says clearly it is an estimate, not a tax return. Payments to ZRA
-  are simulated in this prototype.
-
-### 4.6 TaxMate, the AI helper
-
-**DO** Tap the TaxMate button. Ask, in Nyanja or English: "How much tax do I owe
-this month?" then "When do I file?"
-
-**SAY**
-
-> Not every owner is comfortable with tax words. TaxMate lets Mary ask in plain
-> language and get an answer that uses her own shop's numbers.
-
-**WHY:** a chatbot that makes up tax advice is dangerous. TaxMate answers from
-tax guidance our team reviewed, plus the shop's own synced records. When it
-cannot answer, it says so and offers topics instead of guessing. It needs a
-connection; the rest of the app does not.
-
-### 4.7 Records that open doors (Insights, Smart Invoice, Trading Record)
-
-**DO** Briefly show **Insights** (best sellers, busy hours), then the **Smart
-Invoice** and **Trading Record** screens. Keep this under 45 seconds.
-
-**SAY**
-
-> Because every sale is recorded properly, Mary gets more than a tax figure.
-> Insights shows what sells and when. Her sales can feed ZRA's Smart Invoice.
-> And a Trading Record gives her a sealed summary of her sales to show a bank or
-> microfinance lender, which she controls and can withdraw.
-
-**WHY:** good records should pay the owner back. If keeping books only helps
-the tax office, owners stop. When it helps them get a loan or restock the right
-shoes, they keep going, and ZRA gets better data as a result.
-
-### 4.8 Staff and roles
-
-**DO** Sign in as the assistant (0970000002 / PIN 1234). Show that buy prices,
-profit and the Tax tab are hidden.
-
-**SAY**
-
-> Mary's assistant signs in with their own PIN. They can sell and count cash,
-> but they cannot see what Mary paid for stock or cancel a sale. Every sale
-> shows who made it.
-
-**WHY:** clear records protect honest staff as well as the owner.
+> _Pitch lead: swap "thousands" for a real, sourced figure if we have one. Do
+> not use a number we cannot back up._
 
 ---
 
-## 5. The basic phone: USSD (about 1 minute)
+## Part 2: Introducing StockSure
 
-**DO** In the Africa's Talking simulator, dial the short code. Enter the USSD
-PIN. Choose **Check stock**, then **Today's summary**, then **Tax estimate**.
+### Scene 4. One shop, two ways in (1:05–1:25)
 
-**SAY**
+**Visual:** StockSure logo. Split screen: an Android phone showing the
+**Today** screen on the left, a basic keypad phone showing a USSD menu on the
+right.
 
-> Now picture an owner with a basic phone. They dial a short code, enter their
-> PIN, and get the same numbers: what is in stock, today's sales and the tax
-> estimate. They can record a sale and save to the TaxPot too.
+**Voiceover:**
+> Meet StockSure. It tracks stock, sales and tax for small shops, in English
+> and Nyanja, with or without internet. Owners with a smartphone use the app.
+> Owners with a basic phone dial a short code. Both use the same records and
+> the same tax rules, so the numbers always match.
 
-**WHY:** USSD needs no app and no data bundle, and it runs on any phone.
-Because it uses the same records and the same tax rules file as the app, the
-answers match what the smartphone shows.
-
-## 6. Back online (about 15 seconds)
-
-**DO** Turn off airplane mode. Show the sync indicator change to **synced**.
-
-**SAY**
-
-> Mary's signal comes back. Everything she did today is backed up on its own.
-> If her phone is lost or stolen, her shop is not.
-
-**WHY:** every change waits in a queue on the phone and is sent when there is a
-connection. Each record has an ID made on the phone, so sending it twice does
-no harm and nothing is duplicated.
-
-## 7. Close (about 30 seconds)
-
-**SAY**
-
-> Mary started the day with an exercise book and a tax surprise. She ends it
-> knowing what to restock, what she earned, that her mobile money adds up, and
-> how much to set aside for ZRA, on any phone, with or without internet.
->
-> For ZRA, that means honest, complete records from shops that were invisible
-> before. For Zamtel, it means a service that reaches every subscriber, from
-> smartphones to basic phones.
->
-> **StockSure: know your stock, trust your money, be ready for tax.**
+**On-screen text:** _Mobile app · USSD for any phone_
 
 ---
 
-## Quick answers for judges
+## Part 3: The app, step by step
 
-| Question | Short answer |
-| --- | --- |
-| What if there is no internet? | Selling, stock, alerts, money checks and the tax estimate all work offline. Only sign-up, backup, USSD and TaxMate need a connection. |
-| Is the tax figure official? | No. It is an estimate based on ZRA's rules, clearly labelled. Filing and payment are simulated in the prototype. |
-| What if ZRA changes the rate? | It is in a rules file. We update the file and phones pick it up next time they are online. |
-| Can the owner hide sales? | Sales cannot be deleted. A cancelled sale keeps its record, its reason and who did it. |
-| How do you get mobile money data? | From the payment confirmation messages already on the shop phone, with the owner's permission. No provider integration is needed for the prototype. |
-| Why not just use Smart Invoice? | StockSure covers the daily work Smart Invoice does not: stock alerts, profit, matching mobile money and saving for tax. Its records can feed Smart Invoice. |
-| Can TaxMate give wrong advice? | It answers from reviewed guidance and the shop's own figures, and says when it does not know. |
+### Scene 5. Set up and sell, with no signal (1:25–2:05)
+
+**Visual (screen):**
+1. Setup: language, shop type, then tap shoe pictures and type a price and a
+   count. Land on **Today**. (Speed up to about 8 seconds.)
+2. **Stock** tab: scan a barcode on a shoe box; tap **Generate barcode** for a
+   pair without one.
+3. Zoom in on the status bar as airplane mode turns on.
+4. **Sell** tab: three sales, one cash, one mobile money, one with a discount.
+5. The stock count drops and a **low-stock alert** appears.
+
+**Voiceover:**
+> Mary sets up her shop in a few minutes by tapping the items she already
+> sells. She scans barcodes, or makes one for shoes that have none.
+>
+> Now the signal is gone. It doesn't matter. Mary keeps selling, stock goes
+> down, and StockSure warns her that size 42 is running low. Everything runs on
+> the phone itself, because a shop can't stop selling when the network drops.
+
+**On-screen text:** _Airplane mode on_ → _Works with no internet_
+
+### Scene 6. Checking the money (2:05–2:35)
+
+**Visual (screen):** Paste a sample "you have received" message. Open the
+**Money** tab: one sale matched (green), one sale with no payment, one payment
+with no sale. Mary answers each, then types the cash she counted. The day
+closes.
+
+**Voiceover:**
+> At closing time, StockSure reads the mobile money messages from MTN, Airtel
+> and Zamtel, right there on the phone, and checks them against her sales. This
+> one matches. This sale was never paid. This money came in with no sale
+> recorded. Mary answers each one and counts her cash. When the app isn't sure,
+> it asks her instead of guessing, because a wrong match would change her tax.
+
+**On-screen text:** _Matched · Not paid · No sale recorded_
+
+### Scene 7. Tax with no surprises (2:35–3:05)
+
+**Visual (screen):** **Tax** tab: turnover this month, the estimate at 5%, the
+due date of the 14th. Open the **TaxPot**, put money aside, the balance turns
+to covered. Show the reminder notification.
+
+**Voiceover:**
+> Now Mary sees the turnover tax she will likely owe this month, worked out
+> from the sales she has checked. She puts money aside in her TaxPot as she
+> goes, and gets a reminder before the 14th. The rules come from ZRA and live
+> in a file, so a rate change doesn't need a new app. And sales are never
+> deleted, so her records stay complete and honest.
+
+**On-screen text:** _5% turnover tax · Due on the 14th · Estimate, not a tax return_
+
+### Scene 8. TaxMate, the AI helper (3:05–3:20)
+
+**Visual (screen):** Tap the TaxMate button. Type "How much tax do I owe this
+month?" The answer appears, using the shop's own figures.
+
+**Voiceover:**
+> Not sure about a tax word? Mary asks TaxMate in plain language. It answers
+> from reviewed tax guidance and her own shop figures, and it says so when it
+> doesn't know.
+
+**On-screen text:** _Answers from reviewed guidance, not guesses_
+
+### Scene 9. Staff and records that open doors (3:20–3:35)
+
+**Visual (screen):** Quick cuts: the assistant signs in with a PIN and the
+profit figures are hidden; **Insights** showing best sellers; the **Trading
+Record** screen.
+
+**Voiceover:**
+> Staff sign in with their own PIN, so every sale shows who made it. And good
+> records pay Mary back: she sees what sells best, and can share a trading
+> record with a lender.
+
+---
+
+## Part 4: Any phone, always backed up
+
+### Scene 10. USSD on a basic phone (3:35–3:50)
+
+**Visual (screen):** Africa's Talking simulator. Dial the short code, enter
+the PIN, choose **Check stock**, then **Tax estimate**. The figures match the
+app.
+
+**Voiceover:**
+> No smartphone? Dial the short code on any phone. No app and no data bundle,
+> and the same stock and tax figures as the app.
+
+**On-screen text:** _Works on any phone_
+
+### Scene 11. Back online (3:50–3:58)
+
+**Visual (screen):** Airplane mode off. The sync indicator moves from
+**offline** to **synced**.
+
+**Voiceover:**
+> When the signal returns, everything backs up on its own.
+
+### Scene 12. Close (3:58–4:15)
+
+**Visual:** Shot of Mary smiling at the counter, phone in hand, a full shelf
+behind her. Fade to the StockSure logo and the team name.
+
+**Voiceover:**
+> Mary knows what to restock, what she earned, that her money adds up, and
+> what to set aside for tax. For ZRA, honest records from shops that were
+> invisible. For Zamtel, a service for every subscriber.
+>
+> StockSure. Know your stock, trust your money, be ready for tax.
+
+**On-screen text:** _StockSure_ · _ZRA–Zamtel Innovation Challenge 2026_
+
+---
+
+## Why we built it this way (for captions or the pitch deck)
+
+If a scene needs a longer reason than the voiceover gives, use these.
+
+| Part | Approach | Why |
+| --- | --- | --- |
+| Whole app | Offline-first: all logic runs on the phone | Signal in many shops is weak and data is costly. Selling must never wait on the network. |
+| Stock | Each change is its own entry, never typed over | Two phones can't overwrite each other's counts, and every change can be traced. |
+| Money check | Reads payment messages on the phone; matches on amount, network and time | No provider integration needed, works offline, and cashiers don't have to copy long references. |
+| Tax | Rules in a file, built from checked sales only | ZRA can change a rate without a new app, and the estimate isn't built on unchecked sales. |
+| Sales records | Never deleted, only cancelled with a reason | Answers ZRA's concern about understated turnover. |
+| TaxMate | Reviewed answers plus shop data | An AI that makes up tax advice is dangerous. |
+| USSD | Same records and rules as the app | Owners with basic phones get the same answers. |
+| Sync | Queue on the phone with IDs made on the phone | Nothing is lost or duplicated when the connection comes and goes. |
