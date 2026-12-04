@@ -114,7 +114,7 @@ export function GettingStarted() {
               >
                 <View style={[styles.badge, step.done && styles.badgeDone, isNext && styles.badgeNext]}>
                   {step.done ? (
-                    <Icon name="check" size={18} color={colors.primaryText} />
+                    <Icon name="check" size={18} color={colors.onInverse} />
                   ) : (
                     <Text style={[styles.badgeText, isNext && styles.badgeTextNext]}>{index + 1}</Text>
                   )}

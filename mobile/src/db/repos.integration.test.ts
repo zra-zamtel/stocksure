@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initializeDatabase } from './migrate';
 import { migrations } from './schema';
 import {
+  homePulse,
   closeDay,
   createExpense,
   createOwnerDrawing,
@@ -977,6 +978,28 @@ describe('IT-EXP expiring stock', () => {
     // Once sold out it drops off the list.
     await recordSale(db, cashSale(variantIds[1], 2));
     expect((await expiringVariants(db, today)).map((row) => row.variantId)).toEqual([variantIds[0]]);
+  });
+});
+
+describe('IT-HOME home pulse', () => {
+  it('IT-HOME-01 totals yesterday and finds the best seller of the week, skipping voided sales', async () => {
+    const shirt = await product(20);
+    const shoes = await createProduct(db, { name: 'School shoes', buyPrice: 9000, sellPrice: 15000, openingQuantity: 20 });
+    await recordSale(db, cashSale(shirt.variantId, 1, at('2026-11-16', '09:00')));
+    await recordSale(db, cashSale(shirt.variantId, 1, at('2026-11-16', '23:30')));
+    await recordSale(db, cashSale(shoes.variantId, 3, at(DAY, '10:00')));
+    // Older than seven days: not this week's best seller.
+    await recordSale(db, cashSale(shirt.variantId, 9, at('2026-11-10', '10:00')));
+    const voided = await recordSale(db, cashSale(shirt.variantId, 5, at(DAY, '11:00')));
+    await voidSale(db, voided.saleId, 'Mistake');
+
+    const pulse = await homePulse(db, DAY);
+    expect(pulse.yesterdayTotal).toBe(16000);
+    expect(pulse.hot).toMatchObject({ productId: shoes.productId, name: 'School shoes', units: 3 });
+  });
+
+  it('IT-HOME-02 has nothing to show before the first sale', async () => {
+    expect(await homePulse(db, DAY)).toEqual({ yesterdayTotal: 0, hot: null });
   });
 });
 

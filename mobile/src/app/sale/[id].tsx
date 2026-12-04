@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { Button, Card, Choice, EmptyState, ErrorState, Field, LoadingList, Pill, Row, Screen, SectionTitle } from '@/components/ui';
 import { useSaleDetail } from '@/db/hooks';
 import { voidSale, type VoidCode } from '@/db/repos';
@@ -30,6 +31,8 @@ export default function SaleScreen() {
   const [voidCode, setVoidCode] = useState<VoidCode | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const submittingRef = useRef(false);
 
   if (loading && !sale) {
     return (
@@ -67,6 +70,7 @@ export default function SaleScreen() {
   }
 
   async function handleVoid() {
+    if (submittingRef.current || submitting) return;
     setSubmitError(null);
     try {
       guard('sales.void');
@@ -74,6 +78,7 @@ export default function SaleScreen() {
       setSubmitError(t('permission.denied'));
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const picked = voidCode ? t(`sales.voidCode.${voidCode}`) : '';
@@ -85,8 +90,26 @@ export default function SaleScreen() {
     } catch (cause) {
       setSubmitError(cause instanceof Error ? cause.message : 'Could not void the sale');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+  }
+
+  function askVoid() {
+    if (submittingRef.current || submitting || !sale) return;
+    const picked = voidCode ? t(`sales.voidCode.${voidCode}`) : '';
+    const detail = [picked, reason.trim()].filter(Boolean).join(': ') || formatDateTime(sale.createdAt);
+    setConfirm({
+      title: t('sales.voidConfirm.title'),
+      message: t('sales.voidConfirm.message'),
+      amount: formatKwacha(sale.total),
+      detail,
+      icon: 'cancel',
+      tone: 'danger',
+      confirmLabel: t('sales.voidConfirm.confirm'),
+      keepLabel: t('sales.voidConfirm.keep'),
+      onConfirm: () => void handleVoid(),
+    });
   }
 
   const status = saleStatusView({
@@ -173,12 +196,13 @@ export default function SaleScreen() {
               variant="danger"
               disabled={submitting}
               loading={submitting}
-              onPress={handleVoid}
+              onPress={askVoid}
             />
             {submitError ? <Text style={styles.error}>{submitError}</Text> : null}
           </Card>
         </>
       ) : null}
+      <ConfirmSheet request={confirm} onClose={() => setConfirm(null)} />
     </Screen>
   );
 }

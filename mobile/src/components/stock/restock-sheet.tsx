@@ -2,7 +2,7 @@
 // buttons only change a draft count, so a wrong tap is undone by tapping again.
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { BottomSheet, PressScale, ProductTile } from '@/components/big-ui';
@@ -41,6 +41,7 @@ export function RestockSheet({
   const [variantId, setVariantId] = useState<string | undefined>();
   const [draft, setDraft] = useState(0);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // The sheet animates out after `product` goes null; keep the last one so it
   // does not empty while sliding away.
@@ -75,7 +76,7 @@ export function RestockSheet({
   }
 
   async function save() {
-    if (!variant || draft <= 0) return;
+    if (!variant || draft <= 0 || savingRef.current || saving) return;
     setError(null);
     try {
       guard('products.manage');
@@ -83,6 +84,7 @@ export function RestockSheet({
       setError(t('permission.denied'));
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const result = await restockVariant(db, { variantId: variant.id, quantity: draft });
@@ -92,6 +94,7 @@ export function RestockSheet({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

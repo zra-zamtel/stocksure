@@ -1,7 +1,7 @@
 import { useMemo, type ComponentRef, type RefObject } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { encodeEan13 } from '@/core';
-import { colors, themed, typeScale } from '@/theme/tokens';
+import { themed, typeScale } from '@/theme/tokens';
 
 type ViewRef = ComponentRef<typeof View>;
 
@@ -22,8 +22,18 @@ export function BarcodeLabel({ code, height = 88, moduleWidth = 2, viewRef }: Pr
   const quiet = moduleWidth * 10;
 
   return (
-    <View ref={viewRef} collapsable={false} style={styles.wrap}>
-      <View style={[styles.bars, { height }]}>
+    <View
+      ref={viewRef}
+      collapsable={false}
+      accessible
+      accessibilityLabel={`Barcode ${code}`}
+      style={styles.wrap}
+    >
+      <View
+        style={[styles.bars, { height }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={{ width: quiet, backgroundColor: '#FFFFFF' }} />
         {bits.split('').map((bit, index) => (
           <View
@@ -53,5 +63,5 @@ const styles = themed(() => StyleSheet.create({
     gap: 4,
   },
   bars: { flexDirection: 'row', alignItems: 'stretch' },
-  digits: { color: colors.text, fontSize: typeScale.caption, letterSpacing: 2 },
+  digits: { color: '#1E1E1C', fontSize: typeScale.caption, letterSpacing: 2 },
 }));

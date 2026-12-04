@@ -1,6 +1,7 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/session';
 import { ConnectNotice } from '@/components/connect-device';
 import { Icon, IconButton, Screen } from '@/components/ui';
@@ -131,6 +132,7 @@ export default function TaxMateScreen() {
     const asked: ChatMessage = { role: 'user', content: prompt };
     setMessages((current) => [...current, asked]);
     setQuestion('');
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     void remember(asked);
     try {
       const reply = PREVIEW_MODE
@@ -192,6 +194,7 @@ export default function TaxMateScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('taxmate.send')}
+            accessibilityState={{ disabled: !canSend, busy: sending }}
             disabled={!canSend}
             onPress={() => void send()}
             style={({ pressed }) => [styles.send, (pressed || !canSend) && styles.sendMuted]}
@@ -206,7 +209,11 @@ export default function TaxMateScreen() {
       <ScrollView ref={scrollRef} contentContainerStyle={styles.thread} keyboardShouldPersistTaps="handled">
         {shown.map((message, index) => (
           <View key={`${index}-${message.role}`} style={[styles.row, message.role === 'user' && styles.userRow]}>
-            <View style={[styles.bubble, message.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
+            <View
+              accessible
+              accessibilityLabel={`${message.role === 'user' ? t('ussd.you') : t('taxmate.title')}: ${message.content}`}
+              style={[styles.bubble, message.role === 'user' ? styles.userBubble : styles.assistantBubble]}
+            >
               <Text style={[styles.text, message.role === 'user' && styles.userText]}>{message.content}</Text>
             </View>
             {message.retryQuestion && index === shown.length - 1 && !sending ? (
@@ -260,6 +267,7 @@ export default function TaxMateScreen() {
           <Pressable
             key={item.id}
             accessibilityRole="button"
+            accessibilityState={{ selected: item.id === conversationId }}
             onPress={() => void openConversation(item.id)}
             style={styles.historyItem}
           >
@@ -324,13 +332,31 @@ function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
       <View style={styles.overlay}>
-        <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={closeLabel} />
-        <View style={styles.sheet}>
+        <Pressable
+          style={styles.scrim}
+          onPress={onClose}
+          accessible={false}
+          importantForAccessibility="no"
+        />
+        <View
+          accessibilityViewIsModal
+          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg }]}
+        >
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>{title}</Text>
+            <Text style={styles.sheetTitle} accessibilityRole="header">
+              {title}
+            </Text>
             <IconButton name="close" label={closeLabel} onPress={onClose} />
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
@@ -357,7 +383,7 @@ const styles = themed(() =>
     userText: { color: colors.primaryText },
     chips: { gap: spacing.xs, alignItems: 'flex-start', maxWidth: '88%' },
     chip: {
-      minHeight: touch.minHeight - 8,
+      minHeight: touch.minHeight,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,

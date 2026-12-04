@@ -1,8 +1,9 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName, Hint, Notice, PinBoxes } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectDevice } from '@/components/connect-device';
 import { Button, Icon, Screen, SectionTitle, TextLink } from '@/components/ui';
 import { formatPhone, isValidPin } from '@/core';
@@ -43,6 +44,8 @@ export default function UssdPinScreen() {
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const busyRef = useRef(false);
   const [shakeKey, setShakeKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [needsConnect, setNeedsConnect] = useState(false);
@@ -169,7 +172,8 @@ export default function UssdPinScreen() {
   }
 
   async function turnOff() {
-    if (!editing || busy) return;
+    if (!editing || busy || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const done = await withKey((key) => removeUssdPinOnServer({ deviceToken: key, userId: serverId(editing) }));
@@ -180,8 +184,24 @@ export default function UssdPinScreen() {
     } catch (cause) {
       setError(describe(cause));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  function askTurnOff() {
+    if (!editing || busy || busyRef.current) return;
+    const personName = editing.isOwner ? t('ussd.you') : displayName(editing.name);
+    setConfirm({
+      title: t('ussd.turnOffConfirm.title'),
+      message: t('ussd.turnOffConfirm.message', { name: personName }),
+      detail: formatPhone(editing.phone),
+      icon: 'dialpad',
+      tone: 'danger',
+      confirmLabel: t('ussd.turnOffConfirm.confirm'),
+      keepLabel: t('ussd.turnOffConfirm.keep'),
+      onConfirm: () => void turnOff(),
+    });
   }
 
   const editingStatus = editing ? statusFor(editing) : null;
@@ -189,13 +209,14 @@ export default function UssdPinScreen() {
   return (
     <Screen
       back
+      onBack={editing ? close : undefined}
       title={editing ? t('ussd.form.title', { name: editing.isOwner ? t('ussd.you') : displayName(editing.name) }) : t('ussd.title')}
       subtitle={editing ? undefined : t('ussd.subtitle')}
       footer={
         editing ? (
           <View style={styles.pair}>
             <View style={styles.pairItem}>
-              <Button label={t('common.cancel')} variant="secondary" onPress={close} />
+              <Button label={t('common.cancel')} variant="secondary" disabled={busy} onPress={close} />
             </View>
             <View style={styles.pairItem}>
               <Button
@@ -227,6 +248,7 @@ export default function UssdPinScreen() {
           <PinBoxes
             label={t('ussd.form.pin')}
             value={pin}
+            maxLength={4}
             onChange={(value) => {
               setPin(value.slice(0, 4));
               if (pinError) setPinError(null);
@@ -237,6 +259,7 @@ export default function UssdPinScreen() {
           <PinBoxes
             label={t('ussd.form.confirm')}
             value={confirmPin}
+            maxLength={4}
             onChange={(value) => {
               setConfirmPin(value.slice(0, 4));
               if (confirmError) setConfirmError(null);
@@ -249,7 +272,7 @@ export default function UssdPinScreen() {
           <Hint icon="lock">{t('ussd.form.different')}</Hint>
           {editingStatus?.isSet ? (
             <View style={styles.centre}>
-              <TextLink label={t('ussd.turnOff')} onPress={() => void turnOff()} />
+              <TextLink label={t('ussd.turnOff')} onPress={askTurnOff} />
             </View>
           ) : null}
         </View>
@@ -275,15 +298,19 @@ export default function UssdPinScreen() {
                     : status?.isSet
                       ? t('ussd.status.on')
                       : t('ussd.status.off');
+              const loadingStatus = statuses === null && Boolean(deviceToken);
               return (
                 <Pressable
                   key={person.id}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: loadingStatus }}
+                  disabled={loadingStatus}
                   onPress={() => open(person)}
                   style={({ pressed }) => [
                     styles.row,
                     index === people.length - 1 && styles.rowLast,
                     pressed && styles.pressed,
+                    loadingStatus && styles.rowLoading,
                   ]}
                 >
                   <Icon
@@ -299,7 +326,9 @@ export default function UssdPinScreen() {
                       {value}
                     </Text>
                   </View>
-                  <Text style={styles.rowAction}>{status?.isSet ? t('ussd.change') : t('ussd.set')}</Text>
+                  <Text style={styles.rowAction}>
+                    {loadingStatus ? '…' : status?.isSet ? t('ussd.change') : t('ussd.set')}
+                  </Text>
                   <Icon name="chevron_right" color={colors.textMuted} />
                 </Pressable>
               );
@@ -308,6 +337,7 @@ export default function UssdPinScreen() {
           <Hint icon="info">{t('ussd.staffNote')}</Hint>
         </>
       )}
+      <ConfirmSheet request={confirm} onClose={() => setConfirm(null)} />
     </Screen>
   );
 }
@@ -345,6 +375,7 @@ const styles = themed(() =>
       paddingVertical: spacing.sm,
     },
     rowLast: { paddingBottom: spacing.md },
+    rowLoading: { opacity: 0.6 },
     pressed: { backgroundColor: colors.surfaceAlt },
     rowText: { flex: 1, gap: 2 },
     rowName: { fontSize: typeScale.body, fontWeight: '600', color: colors.text },

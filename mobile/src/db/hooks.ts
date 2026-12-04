@@ -27,6 +27,8 @@ import {
   type Expense,
   type OwnerDrawing,
   getSaleDetail,
+  homePulse,
+  type HomePulse,
   getShop,
   getTaxPotView,
   insightRows,
@@ -186,6 +188,11 @@ export function useDayTotals() {
     { salesTotal: 0, saleCount: 0, discounts: 0, cost: 0, grossProfit: 0, unknownCostLines: 0 },
     (db) => totalsForDay(db, todayLocal())
   );
+}
+
+/** Yesterday's total and this week's best seller, for the Home sky and highlights. */
+export function useHomePulse() {
+  return useQuery<HomePulse>({ yesterdayTotal: 0, hot: null }, (db) => homePulse(db, todayLocal()));
 }
 
 export function useLowStock() {

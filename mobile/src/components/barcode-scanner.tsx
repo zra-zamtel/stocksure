@@ -88,7 +88,11 @@ export function BarcodeScanner({ onScanned, onClose }: Props) {
 
         <View style={styles.frame} />
 
-        <Text style={styles.hintLight}>{handled ? t('scan.scanning') : t('scan.hint')}</Text>
+        <View style={styles.hintPill}>
+          <Text style={styles.hintLight} accessibilityLiveRegion="polite">
+            {handled ? t('scan.scanning') : t('scan.hint')}
+          </Text>
+        </View>
       </SafeAreaView>
     </View>
   );
@@ -107,7 +111,14 @@ const styles = themed(() => StyleSheet.create({
     borderColor: '#FFFFFF',
     borderRadius: 12,
   },
-  hintLight: { color: '#FFFFFF', fontSize: typeScale.body, textAlign: 'center' },
+  hintPill: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(20, 19, 18, 0.72)',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: 999,
+  },
+  hintLight: { color: '#FFFFFF', fontSize: typeScale.body, textAlign: 'center', fontWeight: '600' },
   fallback: {
     flex: 1,
     backgroundColor: colors.bg,

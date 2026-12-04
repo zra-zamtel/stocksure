@@ -281,6 +281,54 @@ export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<Day
   };
 }
 
+export interface HotProduct {
+  productId: string;
+  name: string;
+  category: string | null;
+  photoUri: string | null;
+  units: number;
+}
+
+export interface HomePulse {
+  /** Active sales on the local day before `day`. */
+  yesterdayTotal: number;
+  /** The product with the most units sold over the seven days ending `day`. */
+  hot: HotProduct | null;
+}
+
+/** The day before a local YYYY-MM-DD day, also local. */
+export function dayBefore(day: string, days = 1): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return todayLocal(new Date(year, month - 1, date - days, 12));
+}
+
+/** What Home needs to feel alive: yesterday to compare with, and what is selling. */
+export async function homePulse(db: SQLiteDatabase, day: string): Promise<HomePulse> {
+  const [yStart, yEnd] = localDayBounds(dayBefore(day));
+  const yesterday = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(total), 0) AS total FROM sale WHERE status = 'active' AND ${inRange('created_at')}`,
+    yStart,
+    yEnd
+  );
+  const [weekStart] = localDayBounds(dayBefore(day, 6));
+  const [, todayEnd] = localDayBounds(day);
+  const hot = await db.getFirstAsync<HotProduct>(
+    `SELECT p.id AS productId, p.name AS name, p.category AS category, p.photo_uri AS photoUri,
+            SUM(l.quantity) AS units
+       FROM sale_line l
+       JOIN sale s ON s.id = l.sale_id
+       JOIN product_variant v ON v.id = l.variant_id
+       JOIN product p ON p.id = v.product_id
+      WHERE s.status = 'active' AND ${inRange('s.created_at')}
+      GROUP BY p.id
+      ORDER BY units DESC, p.name ASC
+      LIMIT 1`,
+    weekStart,
+    todayEnd
+  );
+  return { yesterdayTotal: yesterday?.total ?? 0, hot: hot ?? null };
+}
+
 export interface LowStockRow {
   variantId: string;
   productId: string;

@@ -308,9 +308,13 @@ export default function StaffScreen() {
       <Button label={t('staff.add')} icon="person_add" onPress={startAdd} />
     );
 
+  const clearFieldError = (field: 'name' | 'phone' | 'pin' | 'confirm') =>
+    setFieldErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+
   return (
     <Screen
       back
+      onBack={mode.kind !== 'list' ? backToList : undefined}
       title={
         mode.kind === 'add'
           ? t('staff.form.addTitle')
@@ -330,7 +334,10 @@ export default function StaffScreen() {
             label={t('staff.name')}
             icon="person"
             value={name}
-            onChangeText={setName}
+            onChangeText={(value) => {
+              setName(value);
+              clearFieldError('name');
+            }}
             placeholder="Given Phiri"
             autoCapitalize="words"
             autoFocus
@@ -341,7 +348,10 @@ export default function StaffScreen() {
             label={t('staff.phone')}
             icon="call"
             value={phone}
-            onChangeText={setPhone}
+            onChangeText={(value) => {
+              setPhone(value);
+              clearFieldError('phone');
+            }}
             placeholder="096 555 1122"
             keyboardType="phone-pad"
             required
@@ -352,7 +362,10 @@ export default function StaffScreen() {
             label={t('staff.form.pin')}
             icon="lock"
             value={pin}
-            onChangeText={(value) => setPin(normalisePin(value))}
+            onChangeText={(value) => {
+              setPin(normalisePin(value));
+              clearFieldError('pin');
+            }}
             placeholder="••••"
             keyboardType="numeric"
             secureTextEntry
@@ -366,7 +379,10 @@ export default function StaffScreen() {
             label={t('staff.confirmPin')}
             icon="lock"
             value={confirmPin}
-            onChangeText={(value) => setConfirmPin(normalisePin(value))}
+            onChangeText={(value) => {
+              setConfirmPin(normalisePin(value));
+              clearFieldError('confirm');
+            }}
             placeholder="••••"
             keyboardType="numeric"
             secureTextEntry
@@ -392,7 +408,10 @@ export default function StaffScreen() {
             label={t('staff.form.newPin')}
             icon="lock"
             value={newPin}
-            onChangeText={(value) => setNewPin(normalisePin(value))}
+            onChangeText={(value) => {
+              setNewPin(normalisePin(value));
+              clearFieldError('pin');
+            }}
             placeholder="••••"
             keyboardType="numeric"
             secureTextEntry
@@ -407,7 +426,10 @@ export default function StaffScreen() {
             label={t('staff.confirmNewPin')}
             icon="lock"
             value={confirmNewPin}
-            onChangeText={(value) => setConfirmNewPin(normalisePin(value))}
+            onChangeText={(value) => {
+              setConfirmNewPin(normalisePin(value));
+              clearFieldError('confirm');
+            }}
             placeholder="••••"
             keyboardType="numeric"
             secureTextEntry

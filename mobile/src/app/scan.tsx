@@ -2,13 +2,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BarcodeScanner } from '@/components/barcode-scanner';
 import { findVariantByBarcode } from '@/db/repos';
+import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
 
 export default function ScanScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
+  const insets = useSafeAreaInsets();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +34,29 @@ export default function ScanScreen() {
   return (
     <>
       <BarcodeScanner onScanned={handleScanned} onClose={() => goBack(router)} />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.errorWrap, { bottom: Math.max(insets.bottom, spacing.md) + spacing.xl }]}
+        >
+          <Text style={styles.error}>{error}</Text>
+        </View>
+      ) : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  error: { position: 'absolute', bottom: 24, left: 24, right: 24, color: '#FFB4AB' },
-});
+const styles = themed(() =>
+  StyleSheet.create({
+    errorWrap: {
+      position: 'absolute',
+      left: spacing.xl,
+      right: spacing.xl,
+      backgroundColor: colors.dangerSoft,
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    error: { color: colors.danger, fontSize: typeScale.label, fontWeight: '700', textAlign: 'center' },
+  })
+);

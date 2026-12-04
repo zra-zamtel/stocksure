@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
@@ -34,6 +34,7 @@ export default function TaxPotScreen() {
   const [draft, setDraft] = useState<string | null>(null);
   const [asking, setAsking] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   // "Done" notices fade on their own; errors stay until dealt with.
   const [message, setMessage] = useFlash();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -44,6 +45,8 @@ export default function TaxPotScreen() {
   const shortfall = Math.max(0, estimate.estimatedTax - data.potBalance);
 
   async function perform(action: () => Promise<void>) {
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setActionError(null);
     setMessage(null);
@@ -53,8 +56,9 @@ export default function TaxPotScreen() {
       afterTaxChange();
       reload();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Something went wrong');
+      setActionError(cause instanceof Error ? cause.message : t('state.error.message'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -130,6 +134,7 @@ export default function TaxPotScreen() {
       <Button
         label={t('tax.pot.putAsideAmount', { amount: formatKwacha(amountToSetAside) })}
         icon="savings"
+        loading={busy}
         disabled={busy || amountToSetAside <= 0}
         onPress={() =>
           void perform(async () => {
@@ -145,11 +150,12 @@ export default function TaxPotScreen() {
       <Button
         label={t('tax.pot.payZra')}
         icon="account_balance"
+        variant={amountToSetAside > 0 ? 'secondary' : 'primary'}
         disabled={busy || data.potBalance <= 0}
         onPress={() => router.push('/tax/pay')}
       />
       {data.potBalance > 0 ? (
-        <TextLink label={t('tax.pot.paidElsewhere')} onPress={confirmPay} />
+        <TextLink label={t('tax.pot.paidElsewhere')} disabled={busy} onPress={confirmPay} />
       ) : null}
 
       {/* What went in and out of the pot, newest first as the repo returns it. */}

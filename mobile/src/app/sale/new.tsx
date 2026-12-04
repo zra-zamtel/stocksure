@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -102,6 +102,7 @@ export default function NewSaleScreen() {
   // A tap that added nothing (the item is out of stock) says why, then fades.
   const [toast, setToast] = useFlash();
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [paid, setPaid] = useState<PaidRequest | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -342,7 +343,7 @@ export default function NewSaleScreen() {
   }
 
   async function submit(approved: StockShortfall[] | null, via: Via) {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
     if (!user) {
       setError(t('sale.new.signInRequired'));
       setSheetOpen(true);
@@ -359,6 +360,7 @@ export default function NewSaleScreen() {
     setError(null);
     setShortfalls(null);
     setLastVia(via);
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payments = via.paid
@@ -420,6 +422,7 @@ export default function NewSaleScreen() {
       }
       setSheetOpen(true);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -612,8 +615,8 @@ export default function NewSaleScreen() {
         ) : (
           <>
             <View style={styles.payRow}>
-              <BigTile icon="payments" label={t('sale.pay.cash')} tone="primary" onPress={payCash} />
-              <BigTile icon="phone_iphone" label={t('sale.pay.mobile')} onPress={payMobile} />
+              <BigTile icon="payments" label={t('sale.pay.cash')} tone="primary" disabled={submitting} onPress={payCash} />
+              <BigTile icon="phone_iphone" label={t('sale.pay.mobile')} disabled={submitting} onPress={payMobile} />
             </View>
             <Pressable
               accessibilityRole="button"

@@ -26,6 +26,10 @@ import { colors, iconSize, radii, spacing, themed, typeScale } from '@/theme/tok
 
 /** How often the screen asks whether the owner has approved yet. */
 const POLL_MS = 2000;
+/** Stop spinning and offer retry/change-number options if approval takes too long. */
+const WAIT_TIMEOUT_MS = 90_000;
+/** Show an offline notice after this many consecutive failed status checks. */
+const POLL_ERROR_LIMIT = 3;
 
 const ZRA_TAX_ONLINE_URL = 'https://portal.zra.org.zm';
 
@@ -73,11 +77,17 @@ export default function PayZraScreen() {
   const [payment, setPayment] = useState<ZraPayment | null>(null);
   const [serverTpin, setServerTpin] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [serverCheckFailed, setServerCheckFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [phone, setPhone] = useState('');
   const [tpin, setTpin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pollErrors, setPollErrors] = useState(0);
+  const [timedOut, setTimedOut] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
   const applied = useRef<string | null>(null);
+  const busyRef = useRef(false);
 
   const describe = useCallback(
     (cause: unknown) => {
@@ -124,43 +134,72 @@ export default function PayZraScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!deviceToken || !shop || !period) return;
+      void reloadTick;
       let live = true;
+      setServerCheckFailed(false);
       withKey((key) => getZraPaymentOnServer({ deviceToken: key, shopId: shop.id, periodId: period.id }))
         .then(async (found) => {
           if (!live) return;
+          setServerCheckFailed(false);
           setServerTpin(found.tpin || null);
           if (found.payment) await settle(found.payment);
           setPhone((current) => current || localNumber(found.payment?.phone ?? user?.phone));
         })
         .catch(() => {
-          // Not synced yet or offline: the form still works and says why on Pay.
-          if (live) setPhone((current) => current || localNumber(user?.phone));
+          // Offline or unreachable: remember the failure so we do not falsely
+          // tell an already-registered owner to register with PACRA.
+          if (live) {
+            setServerCheckFailed(true);
+            setPhone((current) => current || localNumber(user?.phone));
+          }
         })
         .finally(() => live && setLoaded(true));
       return () => {
         live = false;
       };
-    }, [deviceToken, period, settle, shop, user?.phone, withKey])
+    }, [deviceToken, period, reloadTick, settle, shop, user?.phone, withKey])
   );
 
-  // While the prompt is open on the owner's phone, keep asking.
+  // While the prompt is open on the owner's phone, keep asking until it settles or times out.
   const waitingPrn = payment?.status === 'waiting' ? payment.prn : null;
   useEffect(() => {
-    if (!waitingPrn) return;
-    const timer = setInterval(() => {
+    if (!waitingPrn || timedOut) return;
+    let stopped = false;
+
+    const checkOnce = () => {
       withKey((key) => checkZraPaymentOnServer({ deviceToken: key, prn: waitingPrn }))
-        .then(settle)
-        .catch(() => undefined); // a dropped poll is tried again on the next tick
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [settle, waitingPrn, withKey]);
+        .then((next) => {
+          if (stopped) return;
+          setPollErrors(0);
+          return settle(next);
+        })
+        .catch(() => {
+          if (!stopped) setPollErrors((count) => count + 1);
+        });
+    };
+
+    const timer = setInterval(checkOnce, POLL_MS);
+    const timeout = setTimeout(() => {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      setTimedOut(true);
+    }, WAIT_TIMEOUT_MS);
+    if (pollAttempt > 0) checkOnce();
+
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      clearTimeout(timeout);
+    };
+  }, [pollAttempt, settle, timedOut, waitingPrn, withKey]);
 
   const knownTpin = (serverTpin || shop?.tpin || '').replace(/\D/g, '');
   const needsTpin = knownTpin.length !== 10;
   const standing = taxStanding({ tpin: knownTpin, yearToDate: pot.yearToDate, rules: taxRules });
 
   async function pay() {
-    if (busy || !shop || !period) return;
+    if (busyRef.current || busy || !shop || !period) return;
     const number = localNumber(phone);
     if (!isZamtel(number)) {
       setError(t('pay.error.zamtel'));
@@ -171,8 +210,12 @@ export default function PayZraScreen() {
       setError(t('si.error.tpin'));
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setPollErrors(0);
+    setTimedOut(false);
+    setPollAttempt(0);
     try {
       // The server pays what is in the pot, so it needs every top-up first.
       if (deviceToken) await syncRenewing(deviceToken).catch(() => undefined);
@@ -189,6 +232,7 @@ export default function PayZraScreen() {
     } catch (cause) {
       setError(describe(cause));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -255,17 +299,58 @@ export default function PayZraScreen() {
   // The prompt is open on the owner's phone.
   if (payment?.status === 'waiting') {
     return (
-      <Screen back title={title} subtitle={subtitle}>
+      <Screen
+        back
+        title={title}
+        subtitle={subtitle}
+        footer={
+          <View style={styles.waitActions}>
+            {timedOut ? (
+              <Button
+                label={t('pay.checkAgain')}
+                icon="refresh"
+                onPress={() => {
+                  setPollErrors(0);
+                  setTimedOut(false);
+                  setPollAttempt((count) => count + 1);
+                }}
+              />
+            ) : null}
+            <Button
+              label={t('pay.startAgain')}
+              variant="secondary"
+              onPress={() => {
+                setPayment(null);
+                setPollErrors(0);
+                setTimedOut(false);
+              }}
+            />
+          </View>
+        }
+      >
         <Card style={styles.waiting}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.waitingTitle}>{t('pay.approveTitle')}</Text>
-          <Text style={styles.waitingBody}>
-            {t('pay.approveBody', {
-              amount: formatKwacha(payment.amount),
-              phone: spaced(localNumber(payment.phone)),
-            })}
+          {timedOut ? (
+            <Icon name="schedule" size={iconSize.xl} color={colors.warning} />
+          ) : (
+            <ActivityIndicator size="large" color={colors.primary} />
+          )}
+          <Text style={styles.waitingTitle} accessibilityLiveRegion="polite">
+            {timedOut ? t('pay.timeoutTitle') : t('pay.approveTitle')}
           </Text>
+          <Text style={styles.waitingBody}>
+            {timedOut
+              ? t('pay.timeoutBody', {
+                  amount: formatKwacha(payment.amount),
+                  phone: spaced(localNumber(payment.phone)),
+                })
+              : t('pay.approveBody', {
+                  amount: formatKwacha(payment.amount),
+                  phone: spaced(localNumber(payment.phone)),
+                })}
+          </Text>
+          <Text style={styles.caption}>{t('pay.cancelWarning')}</Text>
         </Card>
+        {!timedOut && pollErrors >= POLL_ERROR_LIMIT ? <Notice tone="error">{t('pay.waitingOffline')}</Notice> : null}
         <Card>
           <Row label={t('pay.prn')} value={grouped(payment.prn)} />
           <Row label={t('pay.prnValid')} value={formatDay(payment.prnExpiresAt)} />
@@ -295,7 +380,7 @@ export default function PayZraScreen() {
           <Button
             label={t('standing.openZra')}
             icon="open_in_new"
-            onPress={() => void Linking.openURL(ZRA_TAX_ONLINE_URL)}
+            onPress={() => void Linking.openURL(ZRA_TAX_ONLINE_URL).catch(() => undefined)}
           />
         }
       >
@@ -310,6 +395,35 @@ export default function PayZraScreen() {
             <Text style={styles.stepText}>{t(`standing.income.${n}`)}</Text>
           </View>
         ))}
+      </Screen>
+    );
+  }
+
+  // Could not reach the server to check whether this shop already has a TPIN.
+  if (serverCheckFailed && needsTpin && !haveTpin) {
+    return (
+      <Screen
+        back
+        title={title}
+        subtitle={subtitle}
+        footer={
+          <Button
+            label={t('common.retry')}
+            icon="refresh"
+            onPress={() => {
+              setLoaded(false);
+              setReloadTick((tick) => tick + 1);
+            }}
+          />
+        }
+      >
+        <Notice tone="error">{t('pay.error.offline')}</Notice>
+        <Button
+          label={t('standing.haveTpin')}
+          variant="secondary"
+          icon="edit"
+          onPress={() => setHaveTpin(true)}
+        />
       </Screen>
     );
   }
@@ -357,7 +471,7 @@ export default function PayZraScreen() {
             label={failed ? t('pay.tryAgain') : t('pay.payAmount', { amount: formatKwacha(amount) })}
             icon="account_balance"
             loading={busy}
-            disabled={!loaded && Boolean(deviceToken)}
+            disabled={!deviceToken || !loaded}
             onPress={() => void pay()}
           />
         ) : undefined
@@ -365,6 +479,7 @@ export default function PayZraScreen() {
     >
       {deviceToken ? null : <ConnectNotice title={t('pay.connect')} />}
       {failed ? <Notice tone="error">{failed}</Notice> : null}
+      {amount > 0 ? practice : null}
 
       {amount > 0 ? (
         <>
@@ -399,7 +514,6 @@ export default function PayZraScreen() {
           ) : null}
           <Text style={styles.caption}>{t('pay.howItWorks')}</Text>
           {standing.checkVat ? <Notice tone="info">{t('standing.checkVat')}</Notice> : null}
-          {practice}
         </>
       ) : (
         <EmptyState
@@ -431,6 +545,7 @@ const styles = themed(() => StyleSheet.create({
   stepNo: { width: 24, fontSize: typeScale.body, fontWeight: '800', color: colors.primaryInk },
   stepText: { flex: 1, fontSize: typeScale.body, color: colors.text },
   waiting: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
+  waitActions: { gap: spacing.sm },
   waitingTitle: { fontSize: typeScale.heading, fontWeight: '800', color: colors.text, textAlign: 'center' },
   waitingBody: { fontSize: typeScale.body, color: colors.text, textAlign: 'center' },
 }));

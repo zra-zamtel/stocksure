@@ -100,7 +100,7 @@ export default function StartScreen() {
 
 const styles = themed(() =>
   StyleSheet.create({
-    hero: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+    hero: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     languages: {
       flexDirection: 'row',
       backgroundColor: colors.surfaceAlt,
@@ -108,7 +108,7 @@ const styles = themed(() =>
       padding: 3,
     },
     language: {
-      minHeight: touch.minHeight - 8,
+      minHeight: touch.minHeight,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
       alignItems: 'center',

@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -93,6 +93,7 @@ export default function ReconcileScreen() {
   const [showDays, setShowDays] = useState(false);
   const { data: history, reload: reloadHistory } = useDayHistory(seesMoney);
   const [asking, setAsking] = useState<Confirm | null>(null);
+  const busyRef = useRef(false);
   const [reasoning, setReasoning] = useState<ReasonRequest | null>(null);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [queue] = useState(() => createUndoQueue(setWaiting));
@@ -102,6 +103,8 @@ export default function ReconcileScreen() {
   useFocusEffect(useCallback(() => () => void queue.flush(), [queue]));
 
   async function perform(action: () => Promise<unknown>, success?: string): Promise<boolean> {
+    if (busyRef.current || busy) return false;
+    busyRef.current = true;
     setBusy(true);
     setActionError(null);
     setMessage(null);
@@ -123,6 +126,7 @@ export default function ReconcileScreen() {
       );
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -440,6 +444,7 @@ export default function ReconcileScreen() {
       {rest.length > ROWS_SHOWN ? (
         <TextLink
           accent
+          expanded={showAll}
           label={showAll ? t('money.phone.showFewer') : t('money.phone.showAll', { count: rest.length })}
           onPress={() => setShowAll((value) => !value)}
         />
@@ -450,6 +455,7 @@ export default function ReconcileScreen() {
           {questions.length === 0 ? <Notice tone="success">{t('money.phone.allMatched')}</Notice> : null}
           <TextLink
             accent
+            expanded={showMatched}
             label={showMatched ? t('reconcile.hideMatched') : t('reconcile.showMatched', { count: data.matched.length })}
             onPress={() => setShowMatched((value) => !value)}
           />

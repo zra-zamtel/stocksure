@@ -128,6 +128,7 @@ export default function TabsLayout() {
             tabBarButton: (props) => <TourTabButton target="money" {...props} />,
             tabBarIcon: ({ color, focused }) => <TabIcon name="payments" color={color} focused={focused} />,
             tabBarBadge: waiting > 0 ? waiting : undefined,
+            tabBarBadgeStyle: { backgroundColor: colors.warningFill, color: colors.onWarningFill, fontWeight: '700' },
           }}
         />
       {/*

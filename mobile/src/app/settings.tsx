@@ -112,7 +112,13 @@ export default function SettingsScreen() {
     <Screen
       title={t('settings.title')}
       subtitle={shop?.name ?? t('app.name')}
-      action={<IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />}
+      action={
+        <IconButton
+          name="close"
+          label={editing ? t('common.cancel') : t('common.back')}
+          onPress={() => (editing ? setEditing(false) : goBack(router))}
+        />
+      }
     >
       <View style={styles.group}>
         <SectionTitle>{t('settings.language')}</SectionTitle>
@@ -170,6 +176,7 @@ export default function SettingsScreen() {
                 <View key={provider} style={styles.pairItem}>
                   <Choice
                     label={provider}
+                    kind="checkbox"
                     selected={providers.includes(provider)}
                     onPress={() => toggleProvider(provider)}
                   />
