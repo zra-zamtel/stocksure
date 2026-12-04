@@ -32,6 +32,13 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
     reference = serializers.CharField(source="provider_reference")
     createdAt = serializers.DateTimeField(source="created_at")
     completedAt = serializers.DateTimeField(source="completed_at")
+    # Practice mode: no real wallet is asked, so the app shows the prompt itself.
+    simulated = serializers.SerializerMethodField()
+
+    def get_simulated(self, obj) -> bool:
+        from .providers import SimulatedProvider, get_provider
+
+        return isinstance(get_provider(), SimulatedProvider)
 
     class Meta:
         model = PaymentRequest
@@ -47,4 +54,5 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
             "reason",
             "createdAt",
             "completedAt",
+            "simulated",
         ]

@@ -33,6 +33,9 @@ class RequestToPayTests(BaseTestCase):
     def poll(self, request_id="req_0000001"):
         return self.client.get(f"{URL}/{request_id}")
 
+    def answer(self, approve=True, request_id="req_0000001"):
+        return self.client.post(f"{URL}/{request_id}/practice", {"approve": approve}, format="json")
+
     def test_staff_can_ask_and_it_starts_pending(self):
         response = self.ask()
 
@@ -42,13 +45,15 @@ class RequestToPayTests(BaseTestCase):
         self.assertEqual(body["phone"], "260971234567")
         self.assertEqual(body["amount"], 25000)
         self.assertEqual(body["reference"], "")
+        self.assertTrue(body["simulated"])
 
-    def test_the_customer_approves_after_a_moment(self):
+    def test_it_waits_for_the_practice_prompt_then_the_customer_approves(self):
         self.ask()
+        # Time alone never approves a request from the app.
+        age("req_0000001", 60)
         self.assertEqual(self.poll().json()["status"], "pending")
 
-        age("req_0000001", 6)
-        body = self.poll().json()
+        body = self.answer().json()
 
         self.assertEqual(body["status"], "successful")
         self.assertTrue(body["reference"].startswith("MPSIM"))
@@ -56,17 +61,25 @@ class RequestToPayTests(BaseTestCase):
         # The answer is stored: a later poll returns the same reference.
         self.assertEqual(self.poll().json()["reference"], body["reference"])
 
-    def test_a_number_ending_000_is_declined(self):
-        self.ask(phone="0971234000")
-        age("req_0000001", 6)
+    def test_the_customer_can_decline(self):
+        self.ask()
 
-        body = self.poll().json()
+        body = self.answer(approve=False).json()
 
         self.assertEqual(body["status"], "failed")
         self.assertIn("declined", body["reason"])
 
+    def test_answering_after_it_settled_changes_nothing(self):
+        self.ask()
+        self.answer()
+        self.assertEqual(self.answer(approve=False).json()["status"], "successful")
+
+    @override_settings(COLLECTIONS_PROVIDER="apps.collections.providers.LipilaProvider")
+    def test_a_real_provider_refuses_practice_answers(self):
+        self.assertEqual(self.answer().status_code, 400)
+
     def test_no_answer_expires(self):
-        self.ask(phone="0971234111")
+        self.ask()
         age("req_0000001", 60)
         self.assertEqual(self.poll().json()["status"], "pending")
 

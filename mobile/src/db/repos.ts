@@ -2050,13 +2050,14 @@ export interface TaxPeriodRef {
   startsOn: string;
   endsOn: string;
   dueOn: string;
+  /** Paid to ZRA, through Pay ZRA or recorded by the owner. */
+  paid: boolean;
 }
 
 export interface TaxSnapshot {
   turnover: Ngwee;
   /** Active sales from 1 January of the period's year to the period end: the ZRA threshold basis. */
   yearToDate: Ngwee;
-  potBalance: Ngwee;
   period: TaxPeriodRef | null;
   /** Active sales in this period that the owner has not reconciled yet. */
   unresolvedSales: number;
@@ -2065,19 +2066,20 @@ export interface TaxSnapshot {
 }
 
 /**
- * Turnover and pot for the current tax period only: the one covering today, or
+ * Turnover for the current tax period only: the one covering today, or
  * the latest one if none does. Turnover tax is assessed per period, so an
  * all-time sum would eventually cross the threshold and hide the estimate.
  */
 export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal()): Promise<TaxSnapshot> {
-  const period = await db.getFirstAsync<TaxPeriodRef>(
-    `SELECT id, starts_on AS startsOn, ends_on AS endsOn, due_on AS dueOn
+  const found = await db.getFirstAsync<Omit<TaxPeriodRef, 'paid'> & { paid: number }>(
+    `SELECT id, starts_on AS startsOn, ends_on AS endsOn, due_on AS dueOn, paid
        FROM tax_period
       ORDER BY (? BETWEEN starts_on AND ends_on) DESC, starts_on DESC
       LIMIT 1`,
     today
   );
-  if (!period) return { turnover: 0, yearToDate: 0, potBalance: 0, period: null, unresolvedSales: 0, atRisk: 0 };
+  if (!found) return { turnover: 0, yearToDate: 0, period: null, unresolvedSales: 0, atRisk: 0 };
+  const period: TaxPeriodRef = { ...found, paid: found.paid === 1 };
 
   const [start] = localDayBounds(period.startsOn);
   const [, end] = localDayBounds(period.endsOn);
@@ -2085,7 +2087,6 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
   const row = await db.getFirstAsync<{
     turnover: number;
     yearToDate: number;
-    potBalance: number;
     unresolvedSales: number;
     atRisk: number;
   }>(
@@ -2103,10 +2104,7 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
        COALESCE((SELECT SUM(p.amount) FROM payment p JOIN sale s ON s.id = p.sale_id
                   WHERE s.status = 'active' AND s.reconcile_status <> 'matched'
                     AND p.method = 'mobile_money' AND p.confirmed_at IS NULL AND ${unanswered('p.id')}
-                    AND ${inRange('s.created_at')}), 0) AS atRisk,
-       COALESCE((SELECT SUM(CASE WHEN kind = 'paid' THEN -amount ELSE amount END)
-                   FROM tax_pot_entry
-                  WHERE period_id = ?), 0) AS potBalance`,
+                    AND ${inRange('s.created_at')}), 0) AS atRisk`,
     start,
     end,
     yearStart,
@@ -2114,13 +2112,11 @@ export async function taxSnapshot(db: SQLiteDatabase, today: string = todayLocal
     start,
     end,
     start,
-    end,
-    period.id
+    end
   );
   return {
     turnover: row?.turnover ?? 0,
     yearToDate: row?.yearToDate ?? 0,
-    potBalance: row?.potBalance ?? 0,
     period,
     unresolvedSales: row?.unresolvedSales ?? 0,
     atRisk: row?.atRisk ?? 0,
@@ -2137,10 +2133,6 @@ export interface TaxPotEntryRow {
   reference?: string | null;
 }
 
-export interface TaxPotView extends TaxSnapshot {
-  entries: TaxPotEntryRow[];
-}
-
 export async function listTaxPotEntries(
   db: SQLiteDatabase,
   periodId: string
@@ -2154,99 +2146,28 @@ export async function listTaxPotEntries(
   );
 }
 
-export async function getTaxPotView(
-  db: SQLiteDatabase,
-  today: string = todayLocal()
-): Promise<TaxPotView> {
-  const snapshot = await taxSnapshot(db, today);
-  const entries = snapshot.period ? await listTaxPotEntries(db, snapshot.period.id) : [];
-  return { ...snapshot, entries };
-}
-
-/** Money the owner sets aside by hand. The app never moves real money. */
-export async function topUpTaxPot(
+/**
+ * The owner paid ZRA some other way (at the bank, say) and says so. The period
+ * is marked paid so the reminders stop; the Trading Record shows it as
+ * self-reported, never as proof.
+ */
+export async function recordTaxPaidElsewhere(
   db: SQLiteDatabase,
   periodId: string,
   amount: Ngwee
-): Promise<void> {
-  if (!Number.isFinite(amount) || !Number.isInteger(amount)) {
-    throw new Error('Amount must be a whole number of ngwee');
-  }
-  if (amount <= 0) throw new Error('Amount must be greater than zero');
-
-  const stamp = nowIso();
-  const entryId = newId('pot');
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `INSERT INTO tax_pot_entry (id, amount, kind, period_id, created_at, updated_at)
-       VALUES (?, ?, 'top_up', ?, ?, ?)`,
-      entryId,
-      amount,
-      periodId,
-      stamp,
-      stamp
-    );
-    await enqueueSync(db, 'tax_pot_entry', entryId, 'create', {
-      id: entryId,
-      periodId,
-      amount,
-      kind: 'top_up',
-      createdAt: stamp,
-      updatedAt: stamp,
-    });
-  });
-}
-
-/**
- * Simulated ZRA payment. The full balance is marked paid with a negative entry,
- * which zeroes the pot without deleting history, and the period is flagged paid
- * so the due-date nag stops.
- */
-export async function payTaxPot(
-  db: SQLiteDatabase,
-  periodId: string
 ): Promise<{ amount: Ngwee; paidAt: string }> {
+  if (!Number.isInteger(amount) || amount <= 0) throw new Error('Amount must be greater than zero');
   const stamp = nowIso();
-  const entryId = newId('pot');
-  let balance = 0;
-  // The balance is read inside the transaction, so two overlapping payments
-  // cannot both pay the same money.
   await db.withTransactionAsync(async () => {
-    const row = await db.getFirstAsync<{ balance: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN kind = 'paid' THEN -amount ELSE amount END), 0) AS balance
-         FROM tax_pot_entry WHERE period_id = ?`,
-      periodId
-    );
-    balance = row?.balance ?? 0;
-    if (balance <= 0) throw new Error('There is nothing set aside to pay');
-
-    await db.runAsync(
-      `INSERT INTO tax_pot_entry (id, amount, kind, period_id, created_at, updated_at)
-       VALUES (?, ?, 'paid', ?, ?, ?)`,
-      entryId,
-      balance,
-      periodId,
-      stamp,
-      stamp
-    );
-    await enqueueSync(db, 'tax_pot_entry', entryId, 'create', {
-      id: entryId,
-      periodId,
-      amount: balance,
-      kind: 'paid',
-      createdAt: stamp,
-      updatedAt: stamp,
-    });
     await db.runAsync('UPDATE tax_period SET paid = 1, updated_at = ? WHERE id = ?', stamp, periodId);
     await enqueueSync(db, 'tax_period', periodId, 'update', {
       id: periodId,
       paid: true,
-      amountPaid: balance,
+      amountPaid: amount,
       paidAt: stamp,
     });
   });
-
-  return { amount: balance, paidAt: stamp };
+  return { amount, paidAt: stamp };
 }
 
 /** One record per shop per day, with the same id on every phone, so two phones' rows are one row. */

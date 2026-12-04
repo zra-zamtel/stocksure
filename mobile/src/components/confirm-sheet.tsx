@@ -17,10 +17,11 @@ export interface Confirm {
   /** Which thing this is about, such as the sale's network and time. */
   detail?: string;
   icon: AndroidSymbol;
-  /** 'danger' for what cannot be taken back. */
-  tone: 'danger' | 'warning';
+  /** 'danger' for what cannot be taken back; 'success' for a result to acknowledge. */
+  tone: 'danger' | 'warning' | 'success';
   confirmLabel: string;
-  keepLabel: string;
+  /** Leave out for a result with one button. */
+  keepLabel?: string;
   onConfirm: () => void;
 }
 
@@ -34,6 +35,7 @@ export function ConfirmSheet({ request, onClose }: { request: Confirm | null; on
   // Run once the sheet has left, so whatever opens next does not overlap it.
   const confirmed = useRef<(() => void) | null>(null);
   const danger = view?.tone === 'danger';
+  const success = view?.tone === 'success';
 
   return (
     <BottomSheet
@@ -50,8 +52,12 @@ export function ConfirmSheet({ request, onClose }: { request: Confirm | null; on
       {view ? (
         <View style={styles.body}>
           <View style={styles.head}>
-            <View style={[styles.icon, danger ? styles.iconDanger : styles.iconWarning]}>
-              <Icon name={view.icon} size={iconSize.xl} color={danger ? colors.danger : colors.warning} />
+            <View style={[styles.icon, danger ? styles.iconDanger : success ? styles.iconSuccess : styles.iconWarning]}>
+              <Icon
+                name={view.icon}
+                size={iconSize.xl}
+                color={danger ? colors.danger : success ? colors.success : colors.warning}
+              />
             </View>
             <View style={styles.figures}>
               {view.amount ? <Text style={styles.amount}>{view.amount}</Text> : null}
@@ -68,7 +74,7 @@ export function ConfirmSheet({ request, onClose }: { request: Confirm | null; on
               onClose();
             }}
           />
-          <Button label={view.keepLabel} variant="secondary" onPress={onClose} />
+          {view.keepLabel ? <Button label={view.keepLabel} variant="secondary" onPress={onClose} /> : null}
         </View>
       ) : null}
     </BottomSheet>
@@ -82,6 +88,7 @@ const styles = themed(() =>
     icon: { width: touch.big, height: touch.big, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
     iconDanger: { backgroundColor: colors.dangerSoft },
     iconWarning: { backgroundColor: colors.warningSoft },
+    iconSuccess: { backgroundColor: colors.successSoft },
     figures: { flex: 1, gap: spacing.xxs },
     amount: { fontFamily: fonts.display, fontSize: typeScale.display, color: colors.text, fontVariant: ['tabular-nums'] },
     detail: { fontSize: typeScale.body, color: colors.textMuted },

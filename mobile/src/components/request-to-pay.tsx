@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
@@ -12,11 +12,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/session';
 import { isValidPhone, newId, normalisePhone, type Provider } from '@/core';
 import { useI18n } from '@/i18n';
-import { ApiError, feeQuoteOnServer, type PaymentRequest, paymentRequestStatusOnServer, requestToPayOnServer } from '@/lib/api';
+import { useShop } from '@/db/hooks';
+import {
+  answerPaymentRequestPracticeOnServer,
+  ApiError,
+  feeQuoteOnServer,
+  type PaymentRequest,
+  paymentRequestStatusOnServer,
+  requestToPayOnServer,
+} from '@/lib/api';
 import { formatKwacha } from '@/lib/format';
 import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
 import { ConnectNotice } from './connect-device';
 import { DetectedNetwork, NetworkOption, WALLET_NAMES } from './network-mark';
+import { PracticePrompt } from './practice-prompt';
 import { Button, Field, FormError, Icon, TextLink } from './ui';
 
 const POLL_MS = 2000;
@@ -101,6 +110,44 @@ export function RequestToPayDialog({
   // what the request will charge. Null until known (or with no internet).
   const [quote, setQuote] = useState<{ fee: number; charged: number; feePercent: string } | null>(null);
   const onPaidRef = useRef(onPaid);
+  const { data: shop } = useShop();
+  const [answering, setAnswering] = useState(false);
+
+  /** A settled request moves the dialog on; a pending one changes nothing. Returns true once settled. */
+  const settle = useCallback(
+    (next: PaymentRequest) => {
+      if (next.status === 'pending') return false;
+      if (next.status === 'successful') {
+        setPaidResult({
+          reference: next.reference,
+          phone: next.phone,
+          amount: next.amount,
+          fee: next.fee,
+          provider: next.provider,
+          at: next.completedAt ?? new Date().toISOString(),
+        });
+        setPhase('paid');
+      } else {
+        setFailure(next.status === 'expired' ? t('rtp.expired') : next.reason || t('rtp.failed'));
+        setPhase('failed');
+      }
+      return true;
+    },
+    [t]
+  );
+
+  /** Practice mode: the answer the customer would give on their own phone. */
+  async function answerPractice(approve: boolean) {
+    if (!request || !deviceToken || answering) return;
+    setAnswering(true);
+    try {
+      settle(await answerPaymentRequestPracticeOnServer({ id: request.id, approve, deviceToken }));
+    } catch {
+      setPollErrors((count) => count + 1);
+    } finally {
+      setAnswering(false);
+    }
+  }
 
   useEffect(() => {
     if (!deviceToken) return;
@@ -131,24 +178,10 @@ export function RequestToPayDialog({
         .then((next) => {
           if (stopped) return;
           setPollErrors(0);
-          if (next.status === 'pending') return;
+          if (!settle(next)) return;
           stopped = true;
           clearInterval(timer);
           clearTimeout(timeout);
-          if (next.status === 'successful') {
-            setPaidResult({
-              reference: next.reference,
-              phone: next.phone,
-              amount: next.amount,
-              fee: next.fee,
-              provider: next.provider,
-              at: next.completedAt ?? new Date().toISOString(),
-            });
-            setPhase('paid');
-          } else {
-            setFailure(next.status === 'expired' ? t('rtp.expired') : next.reason || t('rtp.failed'));
-            setPhase('failed');
-          }
         })
         .catch(() => {
           if (!stopped) setPollErrors((count) => count + 1);
@@ -169,7 +202,7 @@ export function RequestToPayDialog({
       clearInterval(timer);
       clearTimeout(timeout);
     };
-  }, [deviceToken, phase, pollAttempt, request, t, timedOut]);
+  }, [deviceToken, phase, pollAttempt, request, settle, timedOut]);
 
   // Paid: let the tick register, then hand the sale to the parent to save.
   // This lives in its own effect. Scheduled inside the polling effect above,
@@ -358,7 +391,17 @@ export function RequestToPayDialog({
                   : t('rtp.waitingBody', { phone: request?.phone ?? normalisePhone(phone) })}
               </Text>
               {!timedOut && pollErrors >= POLL_ERROR_LIMIT ? <FormError message={t('rtp.waitingOffline')} /> : null}
-              <Text style={styles.waitHint}>{t('rtp.cancelWarning')}</Text>
+              {request?.simulated && !timedOut ? (
+                <PracticePrompt
+                  provider={request.provider}
+                  amount={request.charged ?? request.amount}
+                  payee={shop?.name ?? t('practicePrompt.theShop')}
+                  busy={answering}
+                  onAnswer={(approve) => void answerPractice(approve)}
+                />
+              ) : (
+                <Text style={styles.waitHint}>{t('rtp.cancelWarning')}</Text>
+              )}
               <View style={styles.actions}>
                 {timedOut ? (
                   <Button

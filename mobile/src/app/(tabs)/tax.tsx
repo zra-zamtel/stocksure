@@ -2,9 +2,8 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
-import { TaxJar } from '@/components/tax-jar';
 import { Button, Card, ErrorState, HelpTip, Icon, ListRow, LoadingList, Row, Screen, TextLink } from '@/components/ui';
-import { estimateTurnoverTax, potStatus } from '@/core';
+import { estimateTurnoverTax } from '@/core';
 import { useSmartInvoiceLink, useTaxSnapshot } from '@/db/hooks';
 import { taxRules } from '@/data/fake';
 import { useI18n } from '@/i18n';
@@ -13,10 +12,10 @@ import { markVisited } from '@/lib/getting-started';
 import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 /**
- * Tax in one sentence: how much you may owe and by when, a jar that shows how
- * much is already set aside, and one button to put more aside. How the
- * estimate was worked out (turnover, rate) waits behind "How we got this",
- * and Smart Invoice is one row that opens its own screen.
+ * Tax in one sentence: how much you may owe and by when, and one button to
+ * pay it (Pay ZRA). How the estimate was worked out (turnover, rate) waits
+ * behind "How we got this", and Smart Invoice is one row that opens its own
+ * screen.
  */
 export default function TaxScreen() {
   const { t } = useI18n();
@@ -27,7 +26,6 @@ export default function TaxScreen() {
   // Opening this tab ticks "See your tax estimate" on the start list.
   useFocusEffect(useCallback(() => markVisited('tax'), []));
   const estimate = estimateTurnoverTax(snapshot.turnover, taxRules, snapshot.yearToDate);
-  const pot = potStatus(estimate.estimatedTax, snapshot.potBalance);
   const period = snapshot.period;
   // 0.05 → "5%", 0.015 → "1.5%".
   const ratePercent = `${Number((estimate.rate * 100).toFixed(2))}%`;
@@ -54,26 +52,18 @@ export default function TaxScreen() {
     );
   }
 
-  const readyToPay = snapshot.potBalance > 0 && pot.state === 'covered';
+  const paid = Boolean(period?.paid);
+  // Above the turnover tax ceiling Pay ZRA explains income tax instead, so it stays open.
+  const canPay = Boolean(period) && !paid && (estimate.estimatedTax > 0 || estimate.incomeTax);
 
   return (
     <Screen
       title={t('tax.title')}
       subtitle={period ? `${formatDay(period.startsOn)} – ${formatDay(period.endsOn)}` : undefined}
       footer={
-        readyToPay ? (
-          <View style={styles.footerActions}>
-            <Button label={t('tax.pot.payZra')} icon="account_balance" onPress={() => router.push('/tax/pay')} />
-            <Button
-              label={t('tax.putAside')}
-              icon="savings"
-              variant="secondary"
-              onPress={() => router.push('/tax/pot')}
-            />
-          </View>
-        ) : (
-          <Button label={t('tax.putAside')} icon="savings" onPress={() => router.push('/tax/pot')} />
-        )
+        canPay ? (
+          <Button label={t('tax.pot.payZra')} icon="account_balance" onPress={() => router.push('/tax/pay')} />
+        ) : undefined
       }
     >
       {estimate.turnover === 0 ? <HelpTip icon="info">{t('tax.empty.tip')}</HelpTip> : null}
@@ -101,9 +91,7 @@ export default function TaxScreen() {
         <Text style={styles.heroNote}>{t('tax.estimateNote')}</Text>
       </View>
 
-      <Card>
-        <TaxJar saved={snapshot.potBalance} owed={estimate.estimatedTax} state={pot.state} />
-      </Card>
+      {paid ? <Notice tone="success">{t('tax.paidNote')}</Notice> : null}
 
       {snapshot.unresolvedSales > 0 ? (
         <Notice
@@ -149,16 +137,6 @@ export default function TaxScreen() {
         </Card>
       ) : null}
 
-      {snapshot.potBalance > 0 && !readyToPay ? (
-        <ListRow
-          icon="account_balance"
-          iconTone="primary"
-          title={t('tax.pot.payZra')}
-          meta={t('tax.payReady', { amount: formatKwacha(snapshot.potBalance) })}
-          onPress={() => router.push('/tax/pay')}
-        />
-      ) : null}
-
       {/* Setting it up has its own screen, so this page keeps one blue button. */}
       <ListRow
         icon="receipt_long"
@@ -172,7 +150,6 @@ export default function TaxScreen() {
 }
 
 const styles = themed(() => StyleSheet.create({
-  footerActions: { gap: spacing.sm },
   hero: {
     backgroundColor: colors.ink,
     borderRadius: radii.xl,

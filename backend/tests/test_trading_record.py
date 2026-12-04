@@ -155,19 +155,11 @@ class EvidenceTests(TradingRecordTestCase):
         }
         return TaxPeriod.objects.create(**fields)
 
-    def test_the_taxpot_and_a_zra_payment_reach_the_record_with_their_evidence(self):
-        from apps.sync.models import TaxPotEntry
+    def test_a_zra_payment_reaches_the_record_with_its_evidence(self):
         from apps.zrapay.models import ZraPayment
 
         self.sale(at(DAY1), 10000, "cash")
         period = self.tax_period(paid=True)
-        TaxPotEntry.objects.create(
-            id="pot1", shop=self.shop, period=period, amount=500, kind="top_up", created_at=NOW, updated_at=NOW
-        )
-        TaxPotEntry.objects.create(
-            id="pot_zra_1", shop=self.shop, period=period, amount=500, kind="paid", reference="212310068614",
-            created_at=NOW, updated_at=NOW,
-        )
         ZraPayment.objects.create(
             shop=self.shop, period=period, tpin="1002003004", prn="212310068614", amount=500,
             prn_expires_at=at(date(2026, 10, 19)), phone="260955123456", status="paid",
@@ -178,7 +170,7 @@ class EvidenceTests(TradingRecordTestCase):
         record, _ = self.issue(include_tax=True)
 
         row = record.payload["tax"]["periods"][0]
-        self.assertEqual(row["set_aside"], 500)
+        self.assertNotIn("set_aside", row)
         self.assertEqual(row["estimated_tax"], 500)
         payment = row["payment"]
         self.assertEqual(payment["evidence"], "zra_payment_simulated")

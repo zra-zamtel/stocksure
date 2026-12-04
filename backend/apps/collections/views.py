@@ -14,7 +14,7 @@ from apps.core.shop_scope import ShopScopedMixin
 
 from .fees import customer_fee_ngwee, fee_percent
 from .models import PaymentRequest
-from .providers import ProviderError, ProviderStatus, get_provider
+from .providers import ProviderError, ProviderStatus, SimulatedProvider, get_provider
 from .serializers import (
     FeeQuoteSerializer,
     PaymentRequestCreateSerializer,
@@ -34,29 +34,34 @@ def refresh(payment: PaymentRequest) -> PaymentRequest:
         payment = PaymentRequest.objects.select_for_update().get(pk=payment.pk)
         if payment.is_final:
             return payment
-        now = timezone.now()
         try:
             result = get_provider().check(payment)
         except Exception as exc:  # noqa: BLE001 - a blip or 429 while polling must not fail the sale
             logger.warning("Request to pay %s status check failed: %s", payment.id, exc)
             # Still pending, so the timeout below still applies.
             result = ProviderStatus("pending")
-        if result.status == "successful":
-            payment.status = PaymentRequest.Status.SUCCESSFUL
-            # Keep the handle from start() if the provider sends no reference.
-            payment.provider_reference = result.reference or payment.provider_reference
-            payment.completed_at = now
-        elif result.status == "failed":
-            payment.status = PaymentRequest.Status.FAILED
-            payment.reason = result.reason[:200]
-            payment.completed_at = now
-        elif now - payment.created_at > timedelta(seconds=settings.COLLECTIONS_TIMEOUT_SECONDS):
-            payment.status = PaymentRequest.Status.EXPIRED
-            payment.reason = "The customer did not answer in time."
-            payment.completed_at = now
-        else:
-            return payment
-        payment.save()
+        return _settle(payment, result)
+
+
+def _settle(payment: PaymentRequest, result: ProviderStatus) -> PaymentRequest:
+    """Store a provider's answer on a locked, still pending request."""
+    now = timezone.now()
+    if result.status == "successful":
+        payment.status = PaymentRequest.Status.SUCCESSFUL
+        # Keep the handle from start() if the provider sends no reference.
+        payment.provider_reference = result.reference or payment.provider_reference
+        payment.completed_at = now
+    elif result.status == "failed":
+        payment.status = PaymentRequest.Status.FAILED
+        payment.reason = result.reason[:200]
+        payment.completed_at = now
+    elif now - payment.created_at > timedelta(seconds=settings.COLLECTIONS_TIMEOUT_SECONDS):
+        payment.status = PaymentRequest.Status.EXPIRED
+        payment.reason = "The customer did not answer in time."
+        payment.completed_at = now
+    else:
+        return payment
+    payment.save()
     return payment
 
 
@@ -120,6 +125,33 @@ class RequestToPayStatusView(ShopScopedMixin, APIView):
         if not payment:
             raise NotFound()
         return Response(PaymentRequestSerializer(refresh(payment)).data)
+
+
+class RequestToPayPracticeView(ShopScopedMixin, APIView):
+    """POST /api/v1/collections/request-to-pay/<id>/practice {approve: bool}
+
+    In practice mode the app shows the prompt the customer would see on their
+    phone and sends the answer here. Refused when a real provider is set up.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "collections_status"
+
+    def post(self, request, request_id):
+        provider = get_provider()
+        if not isinstance(provider, SimulatedProvider):
+            return Response(
+                {"code": "not_practice", "detail": "The customer approves on their own phone."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        payment = PaymentRequest.objects.filter(pk=request_id, shop=self.shop).first()
+        if not payment:
+            raise NotFound()
+        with transaction.atomic():
+            payment = PaymentRequest.objects.select_for_update().get(pk=payment.pk)
+            if not payment.is_final:
+                payment = _settle(payment, provider.answer(payment, approve=request.data.get("approve") is True))
+        return Response(PaymentRequestSerializer(payment).data)
 
 
 class FeeQuoteView(ShopScopedMixin, APIView):

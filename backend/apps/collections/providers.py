@@ -40,21 +40,31 @@ class BaseCollectionProvider:
 
 
 class SimulatedProvider(BaseCollectionProvider):
-    """Approves every request after a short delay, as if the customer typed
-    their PIN. Test numbers ending in 000 are declined; numbers ending in 111
-    never answer, so the request times out."""
+    """No real wallet is asked. A request sent from the app waits for the
+    practice prompt the app shows instead (answer()); nothing approves it by
+    itself, and with no answer it times out.
+
+    A request sent over USSD has no screen to show that prompt on, so it is
+    approved after a short delay, as if the customer typed their PIN. Test
+    numbers ending in 000 are declined; numbers ending in 111 never answer."""
 
     def start(self, request) -> None:
         return None
 
-    def check(self, request) -> ProviderStatus:
-        waited = (timezone.now() - request.created_at).total_seconds()
-        if waited < settings.COLLECTIONS_SIMULATED_DELAY_SECONDS or request.phone.endswith("111"):
-            return ProviderStatus("pending")
-        if request.phone.endswith("000"):
+    def answer(self, request, *, approve: bool) -> ProviderStatus:
+        """The practice prompt's Approve or Decline."""
+        if not approve:
             return ProviderStatus("failed", reason="The customer declined the payment.")
         prefix = {"MTN": "MP", "Airtel": "PP", "Zamtel": "ZK"}.get(request.provider, "SIM")
         return ProviderStatus("successful", reference=f"{prefix}SIM{secrets.token_hex(4).upper()}")
+
+    def check(self, request) -> ProviderStatus:
+        if not hasattr(request, "ussd"):
+            return ProviderStatus("pending")
+        waited = (timezone.now() - request.created_at).total_seconds()
+        if waited < settings.COLLECTIONS_SIMULATED_DELAY_SECONDS or request.phone.endswith("111"):
+            return ProviderStatus("pending")
+        return self.answer(request, approve=not request.phone.endswith("000"))
 
 
 class LipilaProvider(BaseCollectionProvider):

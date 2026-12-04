@@ -4,16 +4,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
+import { PracticePrompt } from '@/components/practice-prompt';
 import { providerForPhone } from '@/components/request-to-pay';
 import { Amount, Button, Card, EmptyState, Field, Icon, LoadingList, Pill, Row, Screen, SectionTitle, TextLink } from '@/components/ui';
-import { formatPhone, hasTpin, normalisePhone, taxStanding, ZRA_TAX_ONLINE_URL } from '@/core';
+import {
+  estimateTurnoverTax,
+  formatPhone,
+  hasTpin,
+  normalisePhone,
+  parsePrice,
+  taxStanding,
+  ZRA_TAX_ONLINE_URL,
+} from '@/core';
 import { taxRules } from '@/data/fake';
-import { useShop, useTaxPot } from '@/db/hooks';
+import { useShop, useTaxSnapshot } from '@/db/hooks';
+import { recordTaxPaidElsewhere } from '@/db/repos';
 import { applyServerChanges } from '@/db/sync';
 import { useSyncRenewing } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
 import {
+  answerZraPracticeOnServer,
   ApiError,
   checkZraPaymentOnServer,
   getZraPaymentOnServer,
@@ -56,9 +68,10 @@ export default function PayZraScreen() {
   const { deviceToken, renewDeviceToken, user } = useAuth();
   const syncRenewing = useSyncRenewing();
   const { data: shop } = useShop();
-  const { data: pot, loading: potLoading, reload } = useTaxPot();
+  const { data: snapshot, loading: snapshotLoading, reload } = useTaxSnapshot();
   const { afterTaxChange } = useNotifications();
-  const period = pot.period;
+  const period = snapshot.period;
+  const estimate = estimateTurnoverTax(snapshot.turnover, taxRules, snapshot.yearToDate);
   const params = useLocalSearchParams<{ haveTpin?: string }>();
 
   const [haveTpin, setHaveTpin] = useState(params.haveTpin === '1');
@@ -75,6 +88,12 @@ export default function PayZraScreen() {
   const [timedOut, setTimedOut] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
   const applied = useRef<string | null>(null);
+  // The amount starts at the estimate; the owner may change it.
+  const [amountText, setAmountText] = useState<string | null>(null);
+  // Paid or failed pops a dialog only for a payment started on this visit.
+  const watching = useRef(false);
+  const [dialog, setDialog] = useState<Confirm | null>(null);
+  const [answering, setAnswering] = useState(false);
   const busyRef = useRef(false);
 
   const describe = useCallback(
@@ -99,14 +118,50 @@ export default function PayZraScreen() {
   const settle = useCallback(
     async (next: ZraPayment) => {
       setPayment(next);
+      if (watching.current && next.status === 'failed') {
+        watching.current = false;
+        setDialog({
+          title: t('pay.failedTitle'),
+          message: next.failure || t('pay.error.server'),
+          icon: 'error',
+          tone: 'danger',
+          confirmLabel: t('common.close'),
+          onConfirm: () => undefined,
+        });
+      }
       if (next.status !== 'paid' || applied.current === next.prn) return;
+      if (watching.current) {
+        watching.current = false;
+        setDialog({
+          title: t('pay.paidTitle'),
+          message: t('pay.paid', { amount: formatKwacha(next.amount) }),
+          amount: formatKwacha(next.amount),
+          icon: 'check_circle',
+          tone: 'success',
+          confirmLabel: t('common.done'),
+          onConfirm: () => undefined,
+        });
+      }
       applied.current = next.prn;
       await applyServerChanges(db, next.changes);
       afterTaxChange();
       reload();
     },
-    [afterTaxChange, db, reload]
+    [afterTaxChange, db, reload, t]
   );
+
+  /** Practice mode: the owner's answer to the Zamtel Money prompt shown in the app. */
+  async function answerPractice(approve: boolean) {
+    if (!payment || answering) return;
+    setAnswering(true);
+    try {
+      await settle(await withKey((key) => answerZraPracticeOnServer({ deviceToken: key, prn: payment.prn, approve })));
+    } catch (cause) {
+      setError(describe(cause));
+    } finally {
+      setAnswering(false);
+    }
+  }
 
   // Pick up where the owner left off: a prompt still open, or a receipt.
   useFocusEffect(
@@ -174,10 +229,45 @@ export default function PayZraScreen() {
 
   const knownTpin = (serverTpin || shop?.tpin || '').replace(/\D/g, '');
   const needsTpin = !hasTpin(knownTpin);
-  const standing = taxStanding({ tpin: knownTpin, yearToDate: pot.yearToDate, rules: taxRules });
+  const standing = taxStanding({ tpin: knownTpin, yearToDate: snapshot.yearToDate, rules: taxRules });
+  const amountValue = amountText ?? (estimate.estimatedTax > 0 ? String(estimate.estimatedTax / 100) : '');
+  const parsedAmount = parsePrice(amountValue);
+  const amount = parsedAmount.ok ? parsedAmount.ngwee : 0;
+
+  function confirmPaidElsewhere() {
+    if (!period || amount <= 0) return;
+    setDialog({
+      title: t('tax.pot.confirmPayTitle'),
+      message: t('pay.elsewhereBody', { amount: formatKwacha(amount) }),
+      amount: formatKwacha(amount),
+      icon: 'account_balance',
+      tone: 'warning',
+      confirmLabel: t('tax.pot.confirmPay'),
+      keepLabel: t('common.cancel'),
+      onConfirm: () =>
+        void recordTaxPaidElsewhere(db, period.id, amount)
+          .then(() => {
+            afterTaxChange();
+            reload();
+            setDialog({
+              title: t('pay.recordedTitle'),
+              message: t('tax.pot.paidBody', { amount: formatKwacha(amount) }),
+              icon: 'check_circle',
+              tone: 'success',
+              confirmLabel: t('common.done'),
+              onConfirm: () => goBack(router),
+            });
+          })
+          .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t('state.error.message'))),
+    });
+  }
 
   async function pay() {
     if (busyRef.current || busy || !shop || !period) return;
+    if (amount <= 0) {
+      setError(t('pay.error.amount'));
+      return;
+    }
     const number = normalisePhone(phone);
     if (number.length !== 10 || providerForPhone(number) !== 'Zamtel') {
       setError(t('pay.error.zamtel'));
@@ -195,7 +285,7 @@ export default function PayZraScreen() {
     setTimedOut(false);
     setPollAttempt(0);
     try {
-      // The server pays what is in the pot, so it needs every top-up first.
+      // The server needs the tax period, so send anything not synced yet first.
       if (deviceToken) await syncRenewing(deviceToken).catch(() => undefined);
       const started = await withKey((key) =>
         startZraPaymentOnServer({
@@ -203,9 +293,11 @@ export default function PayZraScreen() {
           shopId: shop.id,
           periodId: period.id,
           phone: number,
+          amount,
           ...(needsTpin ? { tpin: typedTpin } : {}),
         })
       );
+      watching.current = true;
       await settle(started);
     } catch (cause) {
       setError(describe(cause));
@@ -218,7 +310,7 @@ export default function PayZraScreen() {
   const title = t('pay.title');
   const subtitle = period ? t('pay.subtitle', { due: formatDay(period.dueOn) }) : undefined;
 
-  if (potLoading && !period) {
+  if (snapshotLoading && !period) {
     return (
       <Screen back title={title}>
         <LoadingList label={t('state.loading')} hero count={2} />
@@ -242,6 +334,8 @@ export default function PayZraScreen() {
       {t('pay.practice')}
     </Notice>
   );
+
+  const resultDialog = <ConfirmSheet request={dialog} onClose={() => setDialog(null)} />;
 
   // Paid: the receipt is the whole screen.
   if (payment?.status === 'paid') {
@@ -269,6 +363,7 @@ export default function PayZraScreen() {
           onPress={() => router.push({ pathname: '/trading-record', params: { withTax: '1' } })}
         />
         {payment.simulated ? practice : null}
+        {resultDialog}
       </Screen>
     );
   }
@@ -325,14 +420,26 @@ export default function PayZraScreen() {
                   phone: formatPhone(payment.phone),
                 })}
           </Text>
-          <Text style={styles.caption}>{t('pay.cancelWarning')}</Text>
+          {payment.simulated ? null : <Text style={styles.caption}>{t('pay.cancelWarning')}</Text>}
         </Card>
         {!timedOut && pollErrors >= POLL_ERROR_LIMIT ? <Notice tone="error">{t('pay.waitingOffline')}</Notice> : null}
-        <Card>
-          <Row label={t('pay.prn')} value={grouped(payment.prn)} />
-          <Row label={t('pay.prnValid')} value={formatDay(payment.prnExpiresAt)} />
-        </Card>
-        {payment.simulated ? practice : null}
+        {payment.simulated && !timedOut ? (
+          <PracticePrompt
+            provider="Zamtel"
+            amount={payment.amount}
+            payee="ZRA"
+            detail={`${t('pay.prn')} ${grouped(payment.prn)}`}
+            busy={answering}
+            onAnswer={(approve) => void answerPractice(approve)}
+          />
+        ) : (
+          <Card>
+            <Row label={t('pay.prn')} value={grouped(payment.prn)} />
+            <Row label={t('pay.prnValid')} value={formatDay(payment.prnExpiresAt)} />
+          </Card>
+        )}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        {resultDialog}
       </Screen>
     );
   }
@@ -434,8 +541,8 @@ export default function PayZraScreen() {
     );
   }
 
-  const amount = pot.potBalance;
   const failed = payment?.status === 'failed' ? payment.failure : null;
+  const nothingDue = estimate.estimatedTax <= 0 && amountText === null;
 
   return (
     <Screen
@@ -443,28 +550,42 @@ export default function PayZraScreen() {
       title={title}
       subtitle={subtitle}
       footer={
-        amount > 0 ? (
+        nothingDue ? undefined : (
           <Button
             label={failed ? t('pay.tryAgain') : t('pay.payAmount', { amount: formatKwacha(amount) })}
             icon="account_balance"
             loading={busy}
-            disabled={!deviceToken || !loaded}
+            disabled={!deviceToken || !loaded || amount <= 0}
             onPress={() => void pay()}
           />
-        ) : undefined
+        )
       }
     >
       {deviceToken ? null : <ConnectNotice title={t('pay.connect')} />}
       {failed ? <Notice tone="error">{failed}</Notice> : null}
-      {amount > 0 ? practice : null}
+      {nothingDue ? null : practice}
 
-      {amount > 0 ? (
+      {nothingDue ? (
+        <EmptyState
+          message={t('pay.nothing')}
+          action={{ label: t('pay.payAnyway'), icon: 'edit', onPress: () => setAmountText('') }}
+        />
+      ) : (
         <>
           <View style={styles.hero}>
             <Pill label={t('standing.turnoverTax')} tone="neutral" />
-            <Text style={styles.heroLabel}>{t('pay.fromPot')}</Text>
             <Amount value={formatKwacha(amount)} size="lg" />
           </View>
+          <Field
+            label={t('pay.amount')}
+            value={amountValue}
+            onChangeText={setAmountText}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            prefix="K"
+            hint={t('pay.amountHint', { estimate: formatKwacha(estimate.estimatedTax) })}
+            required
+          />
           <Field
             label={t('pay.zamtelNumber')}
             value={phone}
@@ -490,15 +611,12 @@ export default function PayZraScreen() {
           ) : null}
           <Text style={styles.caption}>{t('pay.howItWorks')}</Text>
           {standing.checkVat ? <Notice tone="info">{t('standing.checkVat')}</Notice> : null}
+          <TextLink label={t('tax.pot.paidElsewhere')} disabled={busy || amount <= 0} onPress={confirmPaidElsewhere} />
         </>
-      ) : (
-        <EmptyState
-          message={t('pay.nothing')}
-          action={{ label: t('tax.pot.title'), icon: 'savings', onPress: () => router.replace('/tax/pot') }}
-        />
       )}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {resultDialog}
     </Screen>
   );
 }
