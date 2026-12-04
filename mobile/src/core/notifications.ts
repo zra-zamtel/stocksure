@@ -24,14 +24,14 @@ export const TAX_REMINDER_PREFIX = 'tax-';
 /**
  * The reminders still worth scheduling for one due date. Each fires at 09:00
  * local on its day; slots already past are dropped. The earliest reminder says
- * the filing window is open. The due-day reminder only goes out when the
- * TaxPot is short: on the day itself there is nothing to say otherwise.
+ * the filing window is open. The due-day reminder only goes out while the tax
+ * is still unpaid: on the day itself there is nothing to say otherwise.
  */
 export function taxReminderSlots(input: {
   dueOn: string;
   daysBefore: readonly number[];
   now: Date;
-  short: boolean;
+  unpaid: boolean;
   hour?: number;
 }): TaxReminderSlot[] {
   const [year, month, day] = input.dueOn.split('-').map(Number);
@@ -43,7 +43,7 @@ export function taxReminderSlots(input: {
   const earliest = days.find((value) => value > 0);
 
   return days
-    .filter((daysBefore) => daysBefore > 0 || input.short)
+    .filter((daysBefore) => daysBefore > 0 || input.unpaid)
     .map((daysBefore) => ({
       daysBefore,
       // The Date constructor rolls day 0 or negative days back into the previous month.
@@ -151,10 +151,8 @@ export function lowStockMessage(items: readonly LowStockItem[], t: Translate): N
 export interface TaxReminderFacts {
   dueDay: string;
   estimate: string;
-  pot: string;
-  /** Formatted shortfall; only read when `short`. */
-  shortBy: string;
-  short: boolean;
+  /** Not paid yet and something to pay: the reminder says how. */
+  unpaid: boolean;
   incomeTax: boolean;
 }
 
@@ -174,10 +172,10 @@ export function taxReminderMessage(
   if (slot.kind === 'open') parts.push(t('notify.tax.openBody', { date: facts.dueDay }));
   if (facts.incomeTax) {
     // Above the turnover tax limit there is no fixed estimate to show.
-    parts.push(t('notify.tax.incomeTax', { pot: facts.pot }));
+    parts.push(t('notify.tax.incomeTax'));
   } else {
-    parts.push(t('notify.tax.figures', { estimate: facts.estimate, pot: facts.pot }));
-    if (facts.short) parts.push(t('notify.tax.short', { amount: facts.shortBy }));
+    parts.push(t('notify.tax.figures', { estimate: facts.estimate }));
+    if (facts.unpaid) parts.push(t('notify.tax.unpaid'));
   }
   // On the day itself the reminder opens Pay ZRA: one tap from the message to paying.
   return { title, body: parts.join(' '), url: slot.kind === 'due' ? '/tax/pay' : '/(tabs)/tax' };

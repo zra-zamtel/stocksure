@@ -201,13 +201,15 @@ export default function HomeScreen() {
     const estimate = estimateTurnoverTax(taxSnap.turnover, taxRules, taxSnap.yearToDate);
     slides.push({
       key: 'tax',
-      kicker: t('tax.pot.title'),
-      icon: 'savings',
-      title: t('home.hl.taxSet', { amount: formatKwacha(taxSnap.potBalance) }),
-      sub: t('tax.jar.of', { owed: formatKwacha(estimate.estimatedTax) }),
+      kicker: t('tax.title'),
+      icon: 'account_balance',
+      title: taxSnap.period?.paid
+        ? t('home.hl.taxPaid')
+        : t('home.hl.taxDue', { amount: formatKwacha(estimate.estimatedTax) }),
+      sub: taxSnap.period ? t('tax.by', { date: formatDay(taxSnap.period.dueOn) }) : t('tax.noDate'),
       cta: t('home.hl.openTax'),
       tone: 'green',
-      onPress: () => router.push('/tax/pot'),
+      onPress: () => router.push('/(tabs)/tax'),
     });
   }
 

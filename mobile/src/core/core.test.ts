@@ -16,7 +16,6 @@ import {
   autoSetAside,
   dueDateFor,
   estimateTurnoverTax,
-  potStatus,
   reminderDates,
   taxPeriodForMonth,
 } from './tax';
@@ -241,12 +240,6 @@ describe('turnover tax', () => {
 
   it('is zero with no sales', () => {
     expect(estimateTurnoverTax(0, rules).eligible).toBe(false);
-  });
-
-  it('reports covered, short and over', () => {
-    expect(potStatus(20000, 20000)).toEqual({ state: 'covered', difference: 0 });
-    expect(potStatus(20000, 5000)).toEqual({ state: 'short', difference: 15000 });
-    expect(potStatus(20000, 25000)).toEqual({ state: 'over', difference: -5000 });
   });
 
   it('derives the due date and reminder dates from the rules file', () => {

@@ -18,7 +18,6 @@ import {
   forgetRestocked,
   lowStockMessage,
   planLowStock,
-  potStatus,
   taxReminderMessage,
   taxReminderSlots,
 } from '@/core';
@@ -125,20 +124,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         const snapshot = await taxSnapshot(db);
         if (!snapshot.period) return;
         const estimate = estimateTurnoverTax(snapshot.turnover, taxRules, snapshot.yearToDate);
-        const pot = potStatus(estimate.estimatedTax, snapshot.potBalance);
-        const short = !estimate.incomeTax && pot.state === 'short';
+        const unpaid = !estimate.incomeTax && !snapshot.period.paid && estimate.estimatedTax > 0;
         const slots = taxReminderSlots({
           dueOn: snapshot.period.dueOn,
           daysBefore: taxRules.reminderDaysBefore,
           now: new Date(),
-          short,
+          unpaid,
         });
         const facts = {
           dueDay: formatDay(snapshot.period.dueOn),
           estimate: formatKwacha(estimate.estimatedTax),
-          pot: formatKwacha(snapshot.potBalance),
-          shortBy: formatKwacha(Math.max(0, pot.difference)),
-          short,
+          unpaid,
           incomeTax: estimate.incomeTax,
         };
         for (const slot of slots) {

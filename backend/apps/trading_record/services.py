@@ -34,7 +34,6 @@ from apps.sync.models import (
     Shop,
     SyncChange,
     TaxPeriod,
-    TaxPotEntry,
 )
 
 from .models import TradingRecord
@@ -304,9 +303,6 @@ def _tax(shop: Shop, start: date, end: date, per_day) -> dict:
             if period.starts_on <= day <= period.ends_on:
                 recorded += rec
                 corroborated += cor
-        set_aside = (
-            period.pot_entries.exclude(kind=TaxPotEntry.Kind.PAID).aggregate(total=Sum("amount"))["total"] or 0
-        )
         start_dt, end_dt = _day_bounds(period.starts_on, period.ends_on)
         invoiced = SmartInvoiceReceipt.objects.filter(
             shop=shop, receipt_type="S", result_code="000",
@@ -322,7 +318,6 @@ def _tax(shop: Shop, start: date, end: date, per_day) -> dict:
                 "corroborated_sales": corroborated,
                 "variance_vs_corroborated": period.turnover - corroborated,
                 "estimated_tax": period.estimated_tax,
-                "set_aside": set_aside,
                 "payment": _zra_payment(period),
                 "smart_invoice": {
                     "sales_sent": invoiced.count(),

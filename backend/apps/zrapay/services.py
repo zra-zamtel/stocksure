@@ -1,35 +1,32 @@
 """Pay turnover tax to ZRA from Zamtel Money, in one tap.
 
-The owner taps Pay, gives their Zamtel Money number once, and approves the
-prompt on their phone. Behind that, StockSure does the two steps ZRA needs:
+The owner taps Pay with the amount (the estimate, which they may change),
+gives their Zamtel Money number once, and approves the prompt on their phone.
+Behind that, StockSure does the two steps ZRA needs:
 
-1. Make a PRN for the amount in the TaxPot (simulated TaxOnline). An unused
-   PRN expires after 7 days; trying again within that time reuses it.
-2. Ask Zamtel Money to pay that PRN (simulated request to pay). The approval
-   happens in Zamtel's own prompt, so StockSure never sees the PIN.
+1. Make a PRN for that amount (simulated TaxOnline). An unused PRN expires
+   after 7 days; trying again with the same amount within that time reuses it.
+2. Ask Zamtel Money to pay that PRN. The approval happens in Zamtel's own
+   prompt, so StockSure never sees the PIN.
 
-When the money has gone, the server writes the "paid" pot entry and marks the
-tax period paid, and the phone gets both through the normal sync.
+In practice mode there is no real prompt: the app shows a practice one and
+sends the owner's answer here (practice_answer). Nothing is paid until then;
+an unanswered prompt fails after two minutes.
 
-The Zamtel Money side is the same simulated provider that request to pay
-uses (apps.collections.providers.SimulatedProvider), so its practice numbers
-behave the same: a number ending in 000 declines and one ending in 111 never
-answers.
+When the money has gone, the server marks the tax period paid and the phone
+gets it through the normal sync.
 """
 
 import secrets
 from datetime import timedelta
-from types import SimpleNamespace
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, F, IntegerField, Sum, When
 from django.utils import timezone
 
-from apps.collections.providers import SimulatedProvider
 from apps.core.utils import validate_zm_phone
 from apps.smartinvoice.services import SmartInvoiceError, normalise_tpin
-from apps.sync.models import SyncChange, TaxPeriod, TaxPotEntry
+from apps.sync.models import SyncChange, TaxPeriod
 from apps.sync.services import tax_period_payload
 from apps.ussd.momo import network_for
 
@@ -42,11 +39,6 @@ APPROVAL_WINDOW = timedelta(minutes=2)
 
 class PayError(Exception):
     """A reason the payment cannot go ahead, safe to show the owner."""
-
-
-def pot_balance(period: TaxPeriod) -> int:
-    signed = Case(When(kind=TaxPotEntry.Kind.PAID, then=-F("amount")), default=F("amount"), output_field=IntegerField())
-    return period.pot_entries.aggregate(total=Sum(signed))["total"] or 0
 
 
 def _zamtel_number(raw: str) -> str:
@@ -80,8 +72,20 @@ def _shop_tpin(shop, raw: str | None) -> str:
     return tpin
 
 
-def start(*, shop, period: TaxPeriod, phone: str, tpin: str | None = None) -> ZraPayment:
-    """Get a PRN for what is in the pot and send the Zamtel Money prompt."""
+def _amount(raw) -> int:
+    """Ngwee as a positive whole number."""
+    try:
+        amount = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise PayError("Enter the amount to pay.") from exc
+    if amount <= 0:
+        raise PayError("Enter the amount to pay.")
+    return amount
+
+
+def start(*, shop, period: TaxPeriod, phone: str, amount, tpin: str | None = None) -> ZraPayment:
+    """Get a PRN for the amount and send the Zamtel Money prompt."""
+    amount = _amount(amount)
     phone = _zamtel_number(phone)
     tpin = _shop_tpin(shop, tpin)
     now = timezone.now()
@@ -92,9 +96,6 @@ def start(*, shop, period: TaxPeriod, phone: str, tpin: str | None = None) -> Zr
         waiting = period.zra_payments.filter(status=ZraPayment.Status.WAITING).first()
         if waiting and now - waiting.asked_at < APPROVAL_WINDOW:
             return waiting  # a second tap while the prompt is open
-        amount = pot_balance(period)
-        if amount <= 0:
-            raise PayError("There is nothing in the TaxPot to pay.")
         # A PRN that is still valid for the same amount is used again.
         payment = (
             period.zra_payments.exclude(status=ZraPayment.Status.PAID)
@@ -125,33 +126,19 @@ def _fail(payment: ZraPayment, reason: str) -> ZraPayment:
     return payment
 
 
-def _complete(payment: ZraPayment, now, wallet_reference: str) -> ZraPayment:
-    """The money went: record it in the pot and close the period."""
+def _complete(payment: ZraPayment, now) -> ZraPayment:
+    """The money went: close the period."""
     period = TaxPeriod.objects.select_for_update().get(pk=payment.period_id)
-    entry = TaxPotEntry.objects.create(
-        id=f"pot_zra_{payment.prn}",
-        shop=payment.shop,
-        period=period,
-        amount=payment.amount,
-        kind=TaxPotEntry.Kind.PAID,
-        reference=payment.prn,
-        created_at=now,
-        updated_at=now,
-    )
     period.paid = True
     period.updated_at = now
     period.save(update_fields=["paid", "updated_at"])
-    SyncChange.objects.create(
-        shop=payment.shop, entity="tax_pot_entry", entity_id=entry.id, operation="create", payload=pot_entry_payload(entry)
-    )
     SyncChange.objects.create(
         shop=payment.shop, entity="tax_period", entity_id=period.id, operation="update", payload=tax_period_payload(period)
     )
     payment.status = ZraPayment.Status.PAID
     payment.paid_at = now
     payment.zra_receipt_no = f"ZRA{now:%y%m%d}{secrets.randbelow(10**6):06d}"
-    payment.wallet_reference = wallet_reference
-    payment.pot_entry_id = entry.id
+    payment.wallet_reference = f"ZK{secrets.token_hex(4).upper()}"
     payment.save()
     return payment
 
@@ -167,29 +154,27 @@ def check(payment: ZraPayment) -> ZraPayment:
             return payment
         if payment.prn_expires_at <= now:
             return _fail(payment, "This PRN has expired. Tap Pay again for a new one.")
-        # Ask Zamtel Money the way request to pay does; the prompt was sent at asked_at.
-        answer = SimulatedProvider().check(
-            SimpleNamespace(created_at=payment.asked_at, phone=payment.phone, provider="Zamtel")
-        )
-        if answer.status == "successful":
-            return _complete(payment, now, answer.reference)
-        if answer.status == "failed":
-            return _fail(payment, "The payment was declined on the phone.")
+        # Practice payments wait for practice_answer; nothing approves them by itself.
         if now - payment.asked_at >= APPROVAL_WINDOW:
             return _fail(payment, "Zamtel Money got no answer. Tap Pay to try again.")
         return payment
 
 
-def pot_entry_payload(entry: TaxPotEntry) -> dict:
-    return {
-        "id": entry.id,
-        "periodId": entry.period_id,
-        "amount": entry.amount,
-        "kind": entry.kind,
-        "reference": entry.reference,
-        "createdAt": entry.created_at.isoformat(),
-        "updatedAt": entry.updated_at.isoformat(),
-    }
+def practice_answer(payment: ZraPayment, *, approve: bool) -> ZraPayment:
+    """The owner's answer to the practice Zamtel Money prompt shown in the app."""
+    if not payment.simulated:
+        raise PayError("Approve this payment in the Zamtel Money prompt on your phone.")
+    payment = check(payment)
+    if payment.status != ZraPayment.Status.WAITING:
+        return payment
+    now = timezone.now()
+    with transaction.atomic():
+        payment = ZraPayment.objects.select_for_update().get(pk=payment.pk)
+        if payment.status != ZraPayment.Status.WAITING:
+            return payment
+        if not approve:
+            return _fail(payment, "You declined the payment.")
+        return _complete(payment, now)
 
 
 def payload(payment: ZraPayment) -> dict:
@@ -210,10 +195,8 @@ def payload(payment: ZraPayment) -> dict:
         "changes": [],
     }
     if payment.status == ZraPayment.Status.PAID:
-        # The same records the next pull brings, so the phone can show them now.
-        entry = TaxPotEntry.objects.get(id=payment.pot_entry_id)
+        # The same record the next pull brings, so the phone can show it now.
         body["changes"] = [
-            {"entity": "tax_pot_entry", "entityId": entry.id, "operation": "create", "payload": pot_entry_payload(entry)},
             {
                 "entity": "tax_period",
                 "entityId": payment.period_id,

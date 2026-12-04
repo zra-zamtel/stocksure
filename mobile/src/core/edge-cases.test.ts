@@ -13,7 +13,6 @@ import { cashVariance, matchPayments, normaliseReference } from './reconcile';
 import {
   autoSetAside,
   estimateTurnoverTax,
-  potStatus,
   reminderDates,
   taxPeriodForMonth,
 } from './tax';
@@ -289,10 +288,6 @@ describe('UT-TAX turnover tax', () => {
 
   it('UT-TAX-02 rounds the estimate to whole ngwee', () => {
     expect(estimateTurnoverTax(1013, rules).estimatedTax).toBe(41);
-  });
-
-  it('UT-TAX-03 reports an over-funded pot as a negative difference', () => {
-    expect(potStatus(1000, 1500)).toEqual({ state: 'over', difference: -500 });
   });
 
   it('UT-TAX-04 builds February periods in leap and common years', () => {

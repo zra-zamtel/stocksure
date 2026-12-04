@@ -793,6 +793,8 @@ export type PaymentRequest = {
   reason: string;
   createdAt: string;
   completedAt: string | null;
+  /** Practice mode: no real wallet is asked, so the app shows the prompt itself. */
+  simulated?: boolean;
 };
 
 const REQUEST_TO_PAY_PATH = '/api/v1/collections/request-to-pay';
@@ -839,6 +841,24 @@ export async function paymentRequestStatusOnServer(input: {
   const response = await getJson(`${REQUEST_TO_PAY_PATH}/${encodeURIComponent(input.id)}`, {
     Authorization: `Bearer ${input.deviceToken}`,
   });
+  if (response.ok) return (await response.json()) as PaymentRequest;
+  throw paymentRequestError(response, await readErrorPayload(response));
+}
+
+/**
+ * Practice mode only: the customer's answer to the practice prompt the app
+ * shows in place of the one on their phone.
+ */
+export async function answerPaymentRequestPracticeOnServer(input: {
+  id: string;
+  approve: boolean;
+  deviceToken: string;
+}): Promise<PaymentRequest> {
+  const response = await postJson(
+    `${REQUEST_TO_PAY_PATH}/${encodeURIComponent(input.id)}/practice`,
+    { approve: input.approve },
+    { Authorization: `Bearer ${input.deviceToken}` }
+  );
   if (response.ok) return (await response.json()) as PaymentRequest;
   throw paymentRequestError(response, await readErrorPayload(response));
 }
@@ -994,6 +1014,8 @@ export async function startZraPaymentOnServer(input: {
   shopId: string;
   periodId: string;
   phone: string;
+  /** Ngwee: the estimate, or what the owner changed it to. */
+  amount: number;
   tpin?: string;
 }): Promise<ZraPayment> {
   const { deviceToken, ...body } = input;
@@ -1005,6 +1027,21 @@ export async function checkZraPaymentOnServer(input: { deviceToken: string; prn:
     await getJson(`/api/v1/zra/payments/${encodeURIComponent(input.prn)}`, {
       Authorization: `Bearer ${input.deviceToken}`,
     })
+  );
+}
+
+/** Practice mode only: the owner's answer to the practice Zamtel Money prompt. */
+export async function answerZraPracticeOnServer(input: {
+  deviceToken: string;
+  prn: string;
+  approve: boolean;
+}): Promise<ZraPayment> {
+  return readZraPayment(
+    await postJson(
+      `/api/v1/zra/payments/${encodeURIComponent(input.prn)}/practice`,
+      { approve: input.approve },
+      { Authorization: `Bearer ${input.deviceToken}` }
+    )
   );
 }
 
@@ -1147,10 +1184,9 @@ export type TradingRecordPayload = {
       declared_turnover: number;
       corroborated_sales: number;
       variance_vs_corroborated: number;
-      /** Records sealed before the TaxPot and Pay ZRA were linked have none of these. */
+      /** Records sealed before Pay ZRA was linked have none of these. */
       due_on?: string;
       estimated_tax?: number;
-      set_aside?: number;
       payment?: {
         evidence: 'zra_payment' | 'zra_payment_simulated' | 'owner_recorded' | 'not_due' | 'not_paid';
         label: string;

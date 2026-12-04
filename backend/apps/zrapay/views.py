@@ -22,7 +22,7 @@ def _owner_shop(request, shop_id):
 
 class ZraPaymentsView(APIView):
     """GET  /api/v1/zra/payments?shopId=&periodId=  the latest payment for a period
-    POST /api/v1/zra/payments {shopId, periodId, phone, tpin?}  pay what is in the pot
+    POST /api/v1/zra/payments {shopId, periodId, phone, amount, tpin?}  pay that amount (ngwee)
     """
 
     permission_classes = [IsAuthenticated]
@@ -54,11 +54,20 @@ class ZraPaymentsView(APIView):
                 shop=shop,
                 period=period,
                 phone=str(request.data.get("phone", "")),
+                amount=request.data.get("amount"),
                 tpin=(str(request.data["tpin"]) if request.data.get("tpin") else None),
             )
         except services.PayError as exc:
             return Response({"code": "validation", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(services.payload(payment), status=status.HTTP_201_CREATED)
+
+
+def _owned_payment(request, prn: str):
+    payment = ZraPayment.objects.select_related("shop").filter(prn=prn).first()
+    if payment is None:
+        return None, Response({"code": "not_found", "detail": "Unknown PRN."}, status=404)
+    _shop, refused = _owner_shop(request, payment.shop_id)
+    return (None, refused) if refused else (payment, None)
 
 
 class ZraPaymentView(APIView):
@@ -67,10 +76,24 @@ class ZraPaymentView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, prn: str):
-        payment = ZraPayment.objects.select_related("shop").filter(prn=prn).first()
-        if payment is None:
-            return Response({"code": "not_found", "detail": "Unknown PRN."}, status=404)
-        _shop, refused = _owner_shop(request, payment.shop_id)
+        payment, refused = _owned_payment(request, prn)
         if refused:
             return refused
         return Response(services.payload(services.check(payment)))
+
+
+class ZraPracticeAnswerView(APIView):
+    """POST /api/v1/zra/payments/<prn>/practice {approve: bool}
+    The owner's answer to the practice Zamtel Money prompt the app shows."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, prn: str):
+        payment, refused = _owned_payment(request, prn)
+        if refused:
+            return refused
+        try:
+            payment = services.practice_answer(payment, approve=request.data.get("approve") is True)
+        except services.PayError as exc:
+            return Response({"code": "validation", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(services.payload(payment))

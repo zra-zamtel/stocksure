@@ -11,13 +11,12 @@ import {
   getOnboardingState,
   getSaleDetail,
   getShop,
-  getTaxPotView,
   ignorePayment,
   listProductsWithStock,
   listSales,
   lowStockVariants,
   markSalePaid,
-  payTaxPot,
+  recordTaxPaidElsewhere,
   reconcileDay,
   recordSale,
   restockVariant,
@@ -26,11 +25,10 @@ import {
   saveMoneySettings,
   saveShopDetails,
   taxSnapshot,
-  topUpTaxPot,
   totalsForDay,
   voidSale,
 } from '@/db/repos';
-import { estimateTurnoverTax, potStatus, priceSale, validateOwnerAccount, normalisePhone, type TaxRules } from '@/core';
+import { estimateTurnoverTax, priceSale, validateOwnerAccount, normalisePhone, type TaxRules } from '@/core';
 import { at, count, openBlankDb, openTestDb, stockOf, type TestDb } from '@/test/sqlite';
 
 /**
@@ -105,7 +103,7 @@ describe('ST-01 first run: account, onboarding and first products', () => {
     expect(shirt.barcode).toMatch(/^20\d{11}$/);
     expect((await findVariantByBarcode(db, shirt.barcode!))?.productName).toBe('School shirt');
     expect((await findVariantByBarcode(db, '6001234500018'))?.variantId).toBe(shoes.variantId);
-    expect((await getTaxPotView(db, DAY)).period?.dueOn).toBe('2026-12-14');
+    expect((await taxSnapshot(db, DAY)).period?.dueOn).toBe('2026-12-14');
   });
 });
 
@@ -207,12 +205,10 @@ describe('ST-02 a full trading day', () => {
     expect(snapshot.unresolvedSales).toBe(1);
     const estimate = estimateTurnoverTax(snapshot.turnover, rules);
     expect(estimate.estimatedTax).toBe(1400);
-    expect(potStatus(estimate.estimatedTax, snapshot.potBalance).state).toBe('short');
+    expect(snapshot.period?.paid).toBe(false);
 
-    await topUpTaxPot(db, snapshot.period!.id, 1400);
-    expect(potStatus(estimate.estimatedTax, (await taxSnapshot(db, DAY)).potBalance).state).toBe('covered');
-    expect((await payTaxPot(db, snapshot.period!.id)).amount).toBe(1400);
-    expect((await getTaxPotView(db, DAY)).potBalance).toBe(0);
+    expect((await recordTaxPaidElsewhere(db, snapshot.period!.id, estimate.estimatedTax)).amount).toBe(1400);
+    expect((await taxSnapshot(db, DAY)).period?.paid).toBe(true);
   });
 });
 
@@ -259,8 +255,7 @@ describe('ST-04 offline-first: everything the phone must upload is in the outbox
     await markSalePaid(db, saleId);
     await voidSale(db, saleId, 'test');
     const period = (await taxSnapshot(db, DAY)).period!;
-    await topUpTaxPot(db, period.id, 500);
-    await payTaxPot(db, period.id);
+    await recordTaxPaidElsewhere(db, period.id, 500);
 
     const queue = await db.getAllAsync<{ id: string; entity: string; operation: string; payload: string }>(
       'SELECT id, entity, operation, payload FROM sync_queue ORDER BY created_at, id'
@@ -269,7 +264,7 @@ describe('ST-04 offline-first: everything the phone must upload is in the outbox
     for (const row of queue) expect(() => JSON.parse(row.payload)).not.toThrow();
 
     const entities = new Set(queue.map((row) => row.entity));
-    for (const entity of ['shop', 'tax_period', 'product', 'product_variant', 'stock_movement', 'sale', 'payment', 'tax_pot_entry']) {
+    for (const entity of ['shop', 'tax_period', 'product', 'product_variant', 'stock_movement', 'sale', 'payment']) {
       expect(entities, entity).toContain(entity);
     }
 
@@ -345,7 +340,7 @@ describe('ST-06 demo shop', () => {
     }
     await expect(totalsForDay(db, DAY)).resolves.toBeTruthy();
     await expect(reconcileDay(db, DAY)).resolves.toBeTruthy();
-    await expect(getTaxPotView(db, DAY)).resolves.toBeTruthy();
+    await expect(taxSnapshot(db, DAY)).resolves.toBeTruthy();
 
     // Every seeded sale's lines are internally consistent with its header.
     for (const sale of await listSales(db, 100)) {

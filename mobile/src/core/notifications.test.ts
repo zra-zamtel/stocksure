@@ -20,7 +20,7 @@ describe('taxReminderSlots', () => {
   const days = [7, 3, 0];
 
   it('schedules each reminder at 09:00 local, earliest first', () => {
-    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 11, 27), short: true });
+    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 11, 27), unpaid: true });
     expect(slots.map((slot) => [slot.daysBefore, slot.kind])).toEqual([
       [7, 'open'],
       [3, 'soon'],
@@ -32,33 +32,33 @@ describe('taxReminderSlots', () => {
     expect(slots.every((slot) => slot.at.getHours() === 9 && slot.at.getMinutes() === 0)).toBe(true);
   });
 
-  it('skips the due-day reminder when the pot covers the tax', () => {
-    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 11, 27), short: false });
+  it('skips the due-day reminder once the tax is paid', () => {
+    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 11, 27), unpaid: false });
     expect(slots.map((slot) => slot.daysBefore)).toEqual([7, 3]);
   });
 
   it('keeps future slots only', () => {
     // 09:00 on the 11th has passed by 09:30.
-    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 11, 9, 30), short: true });
+    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 11, 9, 30), unpaid: true });
     expect(slots.map((slot) => slot.daysBefore)).toEqual([0]);
     // Just before 09:00 the same day still counts.
-    const early = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 11, 8, 59), short: true });
+    const early = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 11, 8, 59), unpaid: true });
     expect(early.map((slot) => slot.daysBefore)).toEqual([3, 0]);
-    expect(taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 15), short: true })).toEqual([]);
+    expect(taxReminderSlots({ dueOn: '2026-12-14', daysBefore: days, now: local(2026, 12, 15), unpaid: true })).toEqual([]);
   });
 
   it('crosses month and year ends', () => {
-    const slots = taxReminderSlots({ dueOn: '2027-01-03', daysBefore: [7], now: local(2026, 12, 1), short: false });
+    const slots = taxReminderSlots({ dueOn: '2027-01-03', daysBefore: [7], now: local(2026, 12, 1), unpaid: false });
     expect(slots[0].at).toEqual(local(2026, 12, 27, 9));
   });
 
   it('ignores negative and repeated days and gives stable ids', () => {
-    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: [3, -2, 3, 7], now: local(2026, 11, 1), short: false });
+    const slots = taxReminderSlots({ dueOn: '2026-12-14', daysBefore: [3, -2, 3, 7], now: local(2026, 11, 1), unpaid: false });
     expect(slots.map((slot) => slot.id)).toEqual(['tax-2026-12-14-7', 'tax-2026-12-14-3']);
   });
 
   it('returns nothing for a bad date', () => {
-    expect(taxReminderSlots({ dueOn: 'soon', daysBefore: days, now: local(2026, 11, 1), short: true })).toEqual([]);
+    expect(taxReminderSlots({ dueOn: 'soon', daysBefore: days, now: local(2026, 11, 1), unpaid: true })).toEqual([]);
   });
 });
 
@@ -134,30 +134,30 @@ describe('lowStockMessage', () => {
 });
 
 describe('taxReminderMessage', () => {
-  const facts = { dueDay: '14 Dec', estimate: 'K50', pot: 'K20', shortBy: 'K30', short: true, incomeTax: false };
+  const facts = { dueDay: '14 Dec', estimate: 'K50', unpaid: true, incomeTax: false };
 
   it('opens Pay ZRA on the due day, so paying is one tap away', () => {
     expect(taxReminderMessage({ kind: 'due', daysBefore: 0 }, facts, t).url).toBe('/tax/pay');
   });
 
-  it('opens the window, gives the figures and the shortfall', () => {
+  it('opens the window, gives the figure and says how to pay', () => {
     const message = taxReminderMessage({ kind: 'open', daysBefore: 7 }, facts, t);
     expect(message.title).toBe('notify.tax.openTitle');
     expect(message.body).toBe(
-      'notify.tax.openBody(date=14 Dec) notify.tax.figures(estimate=K50,pot=K20) notify.tax.short(amount=K30)'
+      'notify.tax.openBody(date=14 Dec) notify.tax.figures(estimate=K50) notify.tax.unpaid'
     );
     expect(message.url).toBe('/(tabs)/tax');
   });
 
-  it('counts down and leaves out the shortfall when covered', () => {
-    const message = taxReminderMessage({ kind: 'soon', daysBefore: 3 }, { ...facts, short: false }, t);
+  it('counts down and leaves out how to pay once paid', () => {
+    const message = taxReminderMessage({ kind: 'soon', daysBefore: 3 }, { ...facts, unpaid: false }, t);
     expect(message.title).toBe('notify.tax.soonTitle(days=3)');
-    expect(message.body).toBe('notify.tax.figures(estimate=K50,pot=K20)');
+    expect(message.body).toBe('notify.tax.figures(estimate=K50)');
   });
 
   it('sends income tax shops to ZRA instead of an estimate', () => {
     const message = taxReminderMessage({ kind: 'due', daysBefore: 0 }, { ...facts, incomeTax: true }, t);
     expect(message.title).toBe('notify.tax.dueTitle');
-    expect(message.body).toBe('notify.tax.incomeTax(pot=K20)');
+    expect(message.body).toBe('notify.tax.incomeTax');
   });
 });

@@ -39,7 +39,6 @@ import {
   getOwner,
   getSaleDetail,
   getShop,
-  getTaxPotView,
   ignorePayment,
   injectDemoMessages,
   InsufficientStockError,
@@ -53,7 +52,7 @@ import {
   markStaffFirstSignIn,
   openQuestionCount,
   pairPayment,
-  payTaxPot,
+  recordTaxPaidElsewhere,
   reconcileDay,
   addPaymentMessage,
   DuplicateMessageError,
@@ -66,7 +65,6 @@ import {
   setProductPhoto,
   setVariantBarcode,
   taxSnapshot,
-  topUpTaxPot,
   totalsForDay,
   updateOwnerPinHash,
   updateStaffPinHash,
@@ -1517,29 +1515,21 @@ describe('IT-TAX tax and TaxPot', () => {
     expect((await taxSnapshot(db, DAY)).unresolvedSales).toBe(1);
   });
 
-  it('IT-TAX-03 accepts only whole positive top-ups', async () => {
+  it('IT-TAX-03 records a payment made elsewhere and marks the period paid', async () => {
     const id = await periodId();
-    await expect(topUpTaxPot(db, id, 0)).rejects.toThrow();
-    await expect(topUpTaxPot(db, id, 10.5)).rejects.toThrow();
-    await topUpTaxPot(db, id, 5000);
-    await topUpTaxPot(db, id, 2500);
-    expect((await taxSnapshot(db, DAY)).potBalance).toBe(7500);
+    await expect(recordTaxPaidElsewhere(db, id, 0)).rejects.toThrow();
+    expect((await taxSnapshot(db, DAY)).period?.paid).toBe(false);
+    expect(await recordTaxPaidElsewhere(db, id, 7500)).toMatchObject({ amount: 7500 });
+    expect((await taxSnapshot(db, DAY)).period?.paid).toBe(true);
+    const queued = await db.getFirstAsync<{ payload: string }>(
+      "SELECT payload FROM sync_queue WHERE entity = 'tax_period' AND operation = 'update'"
+    );
+    expect(JSON.parse(queued!.payload)).toMatchObject({ id, paid: true, amountPaid: 7500 });
   });
 
-  it('IT-TAX-04 pays the whole pot once, keeps history and marks the period paid', async () => {
-    const id = await periodId();
-    await topUpTaxPot(db, id, 7500);
-    expect(await payTaxPot(db, id)).toMatchObject({ amount: 7500 });
-    const view = await getTaxPotView(db, DAY);
-    expect(view.potBalance).toBe(0);
-    expect(view.entries.map((e) => e.kind).sort()).toEqual(['paid', 'top_up']);
-    expect((await db.getFirstAsync<{ paid: number }>('SELECT paid FROM tax_period WHERE id = ?', id))?.paid).toBe(1);
-    await expect(payTaxPot(db, id)).rejects.toThrow('nothing set aside');
-  });
-
-  it('IT-TAX-05 shows an empty view before any tax period exists', async () => {
+  it('IT-TAX-05 shows an empty snapshot before any tax period exists', async () => {
     const fresh = await openTestDb();
-    expect(await getTaxPotView(fresh, DAY)).toEqual({ turnover: 0, yearToDate: 0, potBalance: 0, period: null, unresolvedSales: 0, atRisk: 0, entries: [] });
+    expect(await taxSnapshot(fresh, DAY)).toEqual({ turnover: 0, yearToDate: 0, period: null, unresolvedSales: 0, atRisk: 0 });
     fresh.close();
   });
 });

@@ -42,20 +42,6 @@ export function estimateTurnoverTax(
   };
 }
 
-export type PotState = 'short' | 'covered' | 'over';
-
-export interface PotStatus {
-  state: PotState;
-  difference: Ngwee; // positive means short
-}
-
-export function potStatus(estimatedTax: Ngwee, potBalance: Ngwee): PotStatus {
-  const difference = estimatedTax - potBalance;
-  if (difference > 0) return { state: 'short', difference };
-  if (difference === 0) return { state: 'covered', difference: 0 };
-  return { state: 'over', difference };
-}
-
 function addDays(isoDate: string, days: number): string {
   const date = new Date(`${isoDate}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
