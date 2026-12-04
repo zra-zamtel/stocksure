@@ -23,6 +23,7 @@ urlpatterns = [
     path("api/v1/", include("apps.configs.urls")),
     path("api/v1/", include("apps.collections.urls")),
     path("api/v1/", include("apps.smartinvoice.urls")),
+    path("api/v1/", include("apps.zrapay.urls")),
     path("api/v1/", include("apps.trading_record.urls")),
     path("api/v1/", include("apps.ussd.app_urls")),
     # Public: a bank officer opens this from the QR code, no sign-in.

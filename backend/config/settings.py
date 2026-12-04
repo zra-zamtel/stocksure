@@ -86,6 +86,7 @@ INSTALLED_APPS = [
     "apps.sync",
     "apps.collections",
     "apps.smartinvoice",
+    "apps.zrapay",
     "apps.trading_record",
 ]
 

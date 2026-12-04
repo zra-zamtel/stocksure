@@ -333,6 +333,8 @@ class TaxPotEntry(PhoneRecord):
     kind = models.CharField(max_length=10, choices=Kind.choices)
     period = models.ForeignKey(TaxPeriod, on_delete=models.CASCADE, related_name="pot_entries")
     sale_id = models.CharField(max_length=64, blank=True)
+    # For a payment to ZRA: the PRN it was paid against.
+    reference = models.CharField(max_length=20, blank=True)
 
 
 class SyncChange(models.Model):

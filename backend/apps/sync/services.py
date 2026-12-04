@@ -969,6 +969,8 @@ def upsert_tax_pot_entry(payload: dict, shop: Shop) -> TaxPotEntry:
         row.period = period
     if "saleId" in payload or "sale_id" in payload:
         row.sale_id = _text(payload, "saleId", "sale_id", default="", max_length=64)
+    if "reference" in payload:
+        row.reference = _text(payload, "reference", default="", max_length=20)
     row.updated_at = ids["updated_at"]
     row.save()
     return row
