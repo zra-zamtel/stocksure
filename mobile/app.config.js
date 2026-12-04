@@ -19,6 +19,8 @@ module.exports = ({ config }) => {
   const plugins = [
     ...(config.plugins ?? []),
     ['react-native-nitro-google-signin', { iosUrlScheme: GOOGLE_IOS_URL_SCHEME }],
+    // Release builds sign with StockSure's own key when CI provides it.
+    './plugins/with-release-signing',
   ];
   const web = process.env.WEB_OUTPUT ? { ...config.web, output: process.env.WEB_OUTPUT } : config.web;
   const versionCode = Number.parseInt(process.env.APP_VERSION_CODE ?? '', 10);

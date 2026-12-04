@@ -77,10 +77,22 @@ app (see `backend/README.md`).
 
 ## Signing
 
-Builds are signed with the standard debug key that Expo's Android template
-ships. It is the same key every time, so builds update each other, but it is
-not suitable for the Play Store. For the store, create a keystore, keep it and
-its passwords in GitHub secrets, and point the release signing config at it.
+CI builds are signed with StockSure's own upload key (alias `stocksure`, SHA-1
+`14:8B:DE:78:1B:00:A0:13:42:E6:67:3C:48:C9:0C:9E:9D:8B:B7:F5`). Google sign-in
+on Android only works in apps signed with a key whose SHA-1 is registered on an
+Android OAuth client in the StockSure Google Cloud project, so this key must
+never change. It is the same key every time, so builds update each other.
+
+- The key and its password live in repository secrets
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
+  `ANDROID_KEY_ALIAS`. The owner keeps an offline backup; losing it means
+  every tester has to uninstall and reinstall.
+- `mobile/plugins/with-release-signing.js` points the release build at it.
+  Without the secrets (a local release build, or a pull request from a fork)
+  the build falls back to the debug key and Google sign-in will not work.
+- A push to `main` or a tag refuses to publish a debug-signed APK.
+- Builds from before December 2026 used the shared debug key, so the first
+  build with the new key cannot install over them: uninstall StockSure once.
 
 ## Building locally
 
