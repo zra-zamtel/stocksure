@@ -138,7 +138,7 @@ class Sale(PhoneRecord):
     void_reason = models.CharField(max_length=255, blank=True)
     # Why it was cancelled, as one of the fixed choices the app offers. It
     # picks the ZRA refund reason code when the refund goes to Smart Invoice.
-    void_code = models.CharField(max_length=16, blank=True)
+    void_code = models.CharField(max_length=16, blank=True, default="", db_default="")
     reconcile_status = models.CharField(
         max_length=20, choices=Reconcile.choices, default=Reconcile.UNRESOLVED
     )
@@ -334,7 +334,7 @@ class TaxPotEntry(PhoneRecord):
     period = models.ForeignKey(TaxPeriod, on_delete=models.CASCADE, related_name="pot_entries")
     sale_id = models.CharField(max_length=64, blank=True)
     # For a payment to ZRA: the PRN it was paid against.
-    reference = models.CharField(max_length=20, blank=True)
+    reference = models.CharField(max_length=20, blank=True, default="", db_default="")
 
 
 class SyncChange(models.Model):
