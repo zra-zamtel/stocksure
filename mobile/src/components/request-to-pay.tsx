@@ -82,6 +82,8 @@ export function RequestToPayDialog({
   const [provider, setProvider] = useState<Provider>(initialProvider);
   const [reference, setReference] = useState('');
   const [request, setRequest] = useState<PaymentRequest | null>(null);
+  // What the customer paid, kept until the sale is handed to the parent.
+  const [paidResult, setPaidResult] = useState<PaidRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   // The fee passed on to the customer, from the server so it always matches
@@ -112,7 +114,6 @@ export function RequestToPayDialog({
   useEffect(() => {
     if (phase !== 'waiting' || !request || !deviceToken) return;
     let stopped = false;
-    let paidTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setInterval(() => {
       paymentRequestStatusOnServer({ id: request.id, deviceToken })
         .then((next) => {
@@ -120,20 +121,15 @@ export function RequestToPayDialog({
           stopped = true;
           clearInterval(timer);
           if (next.status === 'successful') {
+            setPaidResult({
+              reference: next.reference,
+              phone: next.phone,
+              amount: next.amount,
+              fee: next.fee,
+              provider: next.provider,
+              at: next.completedAt ?? new Date().toISOString(),
+            });
             setPhase('paid');
-            // Let the tick register before the dialog closes on the saved sale.
-            paidTimer = setTimeout(
-              () =>
-                onPaidRef.current({
-                  reference: next.reference,
-                  phone: next.phone,
-                  amount: next.amount,
-                  fee: next.fee,
-                  provider: next.provider,
-                  at: next.completedAt ?? new Date().toISOString(),
-                }),
-              PAID_PAUSE_MS,
-            );
           } else {
             setFailure(next.status === 'expired' ? t('rtp.expired') : next.reason || t('rtp.failed'));
             setPhase('failed');
@@ -146,9 +142,18 @@ export function RequestToPayDialog({
     return () => {
       stopped = true;
       clearInterval(timer);
-      if (paidTimer) clearTimeout(paidTimer);
     };
   }, [deviceToken, phase, request, t]);
+
+  // Paid: let the tick register, then hand the sale to the parent to save.
+  // This lives in its own effect. Scheduled inside the polling effect above,
+  // the switch to 'paid' restarted that effect, its cleanup cancelled the
+  // timer, and the sheet stayed on "Saving the sale…" for good.
+  useEffect(() => {
+    if (phase !== 'paid' || !paidResult) return;
+    const timer = setTimeout(() => onPaidRef.current(paidResult), PAID_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [phase, paidResult]);
 
   function changePhone(value: string) {
     setPhone(value);
