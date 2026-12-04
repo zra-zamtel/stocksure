@@ -61,13 +61,18 @@ class Command(BaseCommand):
         parser.add_argument("--seed", type=int, default=2026)
         parser.add_argument("--reset", action="store_true", help="Remove earlier seeded history first.")
         parser.add_argument("--backfilled", action="store_true", help="Leave sync times at now.")
+        parser.add_argument(
+            "--id-prefix", default=PREFIX,
+            help="Start of every seeded row id. Row ids are unique across shops, so a second seeded shop needs its own.",
+        )
 
     def handle(self, *args, **opts):
+        self.prefix = opts["id_prefix"]
         shop = self._shop(opts)
         with transaction.atomic():
             if opts["reset"]:
                 self._reset(shop)
-            elif Sale.objects.filter(shop=shop, id__startswith=PREFIX).exists():
+            elif Sale.objects.filter(shop=shop, id__startswith=self.prefix).exists():
                 raise CommandError("History already seeded for this shop. Use --reset to rebuild it.")
             counts = self._seed(shop, opts)
         self.stdout.write(self.style.SUCCESS(
@@ -97,20 +102,20 @@ class Command(BaseCommand):
         raise CommandError(f"Owner has {len(shops)} sync shops: {listing}. Pick one with --shop.")
 
     def _reset(self, shop: Shop):
-        sale_ids = list(Sale.objects.filter(shop=shop, id__startswith=PREFIX).values_list("id", flat=True))
-        StockMovement.objects.filter(shop=shop, id__startswith=PREFIX).delete()
+        sale_ids = list(Sale.objects.filter(shop=shop, id__startswith=self.prefix).values_list("id", flat=True))
+        StockMovement.objects.filter(shop=shop, id__startswith=self.prefix).delete()
         Sale.objects.filter(id__in=sale_ids).delete()  # lines and payments cascade
-        MobileMoneyTxn.objects.filter(shop=shop, id__startswith=PREFIX).delete()
-        Reconciliation.objects.filter(shop=shop, id__startswith=PREFIX).delete()
+        MobileMoneyTxn.objects.filter(shop=shop, id__startswith=self.prefix).delete()
+        Reconciliation.objects.filter(shop=shop, id__startswith=self.prefix).delete()
         TaxPeriod.objects.filter(shop=shop, id__in=self._seeded_period_ids(shop)).delete()
-        ProductVariant.objects.filter(shop=shop, id__startswith=PREFIX).delete()
-        Product.objects.filter(shop=shop, id__startswith=PREFIX).delete()
-        SyncChange.objects.filter(shop=shop, entity_id__startswith=PREFIX).delete()
-        SyncChange.objects.filter(shop=shop, queue_id__startswith=PREFIX).delete()
+        ProductVariant.objects.filter(shop=shop, id__startswith=self.prefix).delete()
+        Product.objects.filter(shop=shop, id__startswith=self.prefix).delete()
+        SyncChange.objects.filter(shop=shop, entity_id__startswith=self.prefix).delete()
+        SyncChange.objects.filter(shop=shop, queue_id__startswith=self.prefix).delete()
 
     def _seeded_period_ids(self, shop):
         return list(
-            SyncChange.objects.filter(shop=shop, entity="tax_period", queue_id__startswith=PREFIX)
+            SyncChange.objects.filter(shop=shop, entity="tax_period", queue_id__startswith=self.prefix)
             .values_list("entity_id", flat=True)
         )
 
@@ -134,14 +139,14 @@ class Command(BaseCommand):
         # Products, then opening stock for every variant.
         variants = []
         for p_index, (name, category, buy, sell, sizes) in enumerate(CATALOGUE):
-            pid = f"{PREFIX}prod-{p_index}"
+            pid = f"{self.prefix}prod-{p_index}"
             payload = {"id": pid, "shopId": shop.id, "name": name, "category": category,
                        "defaultBuyPrice": buy, "defaultSellPrice": sell,
                        "createdAt": _iso(start_at), "updatedAt": _iso(start_at)}
             sync.upsert_product(payload, shop)
             push("product", pid, payload, start_at)
             for v_index, size in enumerate(sizes):
-                vid = f"{PREFIX}var-{p_index}-{v_index}"
+                vid = f"{self.prefix}var-{p_index}-{v_index}"
                 payload = {"id": vid, "shopId": shop.id, "productId": pid, "size": size, "colour": "",
                            "barcode": "", "buyPrice": buy, "sellPrice": sell, "lowStockLevel": 2,
                            "createdAt": _iso(start_at), "updatedAt": _iso(start_at)}
@@ -167,7 +172,7 @@ class Command(BaseCommand):
                 for vid, _, _ in lines:
                     sold[vid] = sold.get(vid, 0) + 1
         for vid, _, _ in variants:
-            mid = f"{PREFIX}open-{vid}"
+            mid = f"{self.prefix}open-{vid}"
             payload = {"id": mid, "shopId": shop.id, "variantId": vid, "quantityChange": sold.get(vid, 0) + 4,
                        "reason": "opening", "note": "Opening stock",
                        "createdAt": _iso(start_at), "updatedAt": _iso(start_at)}
@@ -185,7 +190,7 @@ class Command(BaseCommand):
             unpaid = 0
             for s_index, lines in enumerate(sales):
                 at = open_at + timedelta(minutes=minutes[s_index])
-                sid = f"{PREFIX}sale-{day.isoformat()}-{s_index}"
+                sid = f"{self.prefix}sale-{day.isoformat()}-{s_index}"
                 line_rows, movements, total = [], [], 0
                 for l_index, (vid, buy, sell) in enumerate(lines):
                     discount = 1000 if sell >= 40000 and rng.random() < 0.15 else 0
@@ -205,7 +210,7 @@ class Command(BaseCommand):
                     provider = rng.choice(PROVIDERS)
                     payment["provider"] = provider
                     if rng.random() < 0.9:  # the confirmation SMS arrived and was matched
-                        tid = f"{PREFIX}txn-{day.isoformat()}-{s_index}"
+                        tid = f"{self.prefix}txn-{day.isoformat()}-{s_index}"
                         received = at + timedelta(minutes=rng.randint(1, 4))
                         ref = f"{provider[:2].upper()}{rng.randint(10**8, 10**9 - 1)}"
                         txn = {"id": tid, "shopId": shop.id, "provider": provider, "amount": total,
@@ -244,7 +249,7 @@ class Command(BaseCommand):
                 expected = float_ngwee + cash_taken
                 counted = expected if roll < 0.83 else max(expected - rng.choice([1000, 2000, 5000, 10000, 20000]), 0)
                 close_at = timezone.make_aware(datetime.combine(day, time(18, 15)))
-                rid = f"{PREFIX}close-{day.isoformat()}"
+                rid = f"{self.prefix}close-{day.isoformat()}"
                 payload = {"id": rid, "shopId": shop.id, "day": day.isoformat(),
                            "matchedCount": len(momo_sales), "saleNoPaymentCount": unpaid, "paymentNoSaleCount": 0,
                            "openingFloat": float_ngwee, "countedCash": counted, "expectedCash": expected,
@@ -273,7 +278,7 @@ class Command(BaseCommand):
         # Pull log in the order things happened, so a phone applies parents first.
         log.sort(key=lambda row: row[3])
         rows = SyncChange.objects.bulk_create(
-            [SyncChange(shop=shop, queue_id=f"{PREFIX}q-{i}", entity=e, entity_id=eid, operation="create",
+            [SyncChange(shop=shop, queue_id=f"{self.prefix}q-{i}", entity=e, entity_id=eid, operation="create",
                         payload=p, client_created_at=synced) for i, (e, eid, p, synced) in enumerate(log)]
         )
         if not opts["backfilled"]:
