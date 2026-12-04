@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
@@ -12,7 +12,6 @@ export default function ScanScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
-  const { from } = useLocalSearchParams<{ from?: string }>();
   const [error, setError] = useState<string | null>(null);
 
   async function handleScanned(code: string) {
@@ -23,7 +22,7 @@ export default function ScanScreen() {
       } else {
         router.replace({
           pathname: '/product/new',
-          params: from ? { barcode: code, from } : { barcode: code },
+          params: { barcode: code },
         });
       }
     } catch (cause) {

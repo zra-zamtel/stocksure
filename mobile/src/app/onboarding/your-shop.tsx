@@ -82,7 +82,7 @@ export default function YourShopScreen() {
         pin,
       });
       clearSetupProfile();
-      // The gate sends the new owner to the last step.
+      // The gate finishes setup and opens Home.
       router.replace('/');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('onboarding.account.error.generic'));

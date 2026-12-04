@@ -80,7 +80,7 @@ export type SessionUser = {
   role: Role;
 };
 
-export type OnboardingRoute = '/onboarding/shop' | '/onboarding/starter-items';
+export type OnboardingRoute = '/onboarding/shop' | '/onboarding/finish';
 
 /**
  * `onVerified` runs once the PIN or code is known to be right and before the
@@ -948,7 +948,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthValue>(() => {
     const nextOnboardingRoute: OnboardingRoute = onboarding.hasShop
-      ? '/onboarding/starter-items'
+      ? '/onboarding/finish'
       : '/onboarding/shop';
 
     return {

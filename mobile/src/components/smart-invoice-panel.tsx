@@ -231,15 +231,15 @@ export function SmartInvoicePanel() {
             </>
           ) : null}
         </>
-      ) : (
+      ) : deviceToken ? (
+        // Not connected yet: three steps, the tax number, one button. Without
+        // a device key the connect card above is the only thing to do.
         <>
           <Card>
-            <Text style={styles.lead}>{t('si.intro')}</Text>
             <Step n={1} text={t('si.step1')} />
             <Step n={2} text={t('si.step2')} />
             <Step n={3} text={t('si.step3')} />
           </Card>
-          <Notice tone="info">{t('si.noForms')}</Notice>
           <Field
             label={t('si.tpin')}
             value={tpin}
@@ -248,7 +248,6 @@ export function SmartInvoicePanel() {
             keyboardType="numeric"
             maxLength={12}
             icon="badge"
-            hint={t('si.tpinHint')}
             required
           />
           <Button
@@ -257,7 +256,7 @@ export function SmartInvoicePanel() {
             onPress={() => void connect()}
           />
         </>
-      )}
+      ) : null}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
     </>
@@ -294,7 +293,6 @@ const styles = themed(() => StyleSheet.create({
     backgroundColor: colors.warningSoft,
   },
   practiceText: { flex: 1, fontSize: typeScale.label, color: colors.text, lineHeight: 18 },
-  lead: { fontSize: typeScale.body, fontWeight: '700', color: colors.text, marginBottom: spacing.sm },
   step: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs },
   stepNo: {
     width: 28,

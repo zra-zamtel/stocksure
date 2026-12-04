@@ -16,15 +16,14 @@ import { Icon, Screen } from './ui';
 import { colors, radii, spacing, themed, touch, typeScale } from '../theme/tokens';
 
 /**
- * Setup is three screens: what you sell, your shop, tap what you sell. Every
- * one shares this frame so the owner sees how far along they are (three dots),
+ * Setup is two screens: what you sell and your shop. Both share this frame
+ * so the owner sees how far along they are (two dots),
  * and every "Next" visibly moves something: the next dot fills and the new
  * step slides in.
  */
 export const SETUP_STEPS = {
   sell: 1,
   shop: 2,
-  items: 3,
 } as const;
 export const SETUP_TOTAL = Object.keys(SETUP_STEPS).length;
 
