@@ -47,6 +47,8 @@ type ScreenProps = {
   action?: ReactNode;
   /** A visible "Back" above the title, for pushed screens without their own close button. */
   back?: boolean;
+  /** Optional custom back action, e.g. to close an inline sub-form instead of popping the route. */
+  onBack?: () => void;
   /**
    * Show "Back" even inside the tabs: for a tab route that is not in the bar
    * (Sales, Tax), which is reached from Home and needs a way out.
@@ -176,7 +178,7 @@ function useKeyboardVisible(): boolean {
 export type FloatingAction = { icon: AndroidSymbol; label: string; onPress: () => void };
 export const FloatingActionContext = createContext<FloatingAction | null>(null);
 
-export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, offBar = false, toast }: ScreenProps) {
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, onBack, offBar = false, toast }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -214,7 +216,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => goBack(router)}
+          onPress={onBack ?? (() => goBack(router))}
           hitSlop={8}
           style={({ pressed }) => [styles.back, pressed && styles.iconButtonPressed]}
         >
@@ -626,7 +628,7 @@ export function Button({
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       onPress={onPress}
       disabled={disabled || loading}
-      android_ripple={{ color: variant === 'secondary' ? colors.ripple : 'rgba(255, 255, 255, 0.18)' }}
+      android_ripple={{ color: variant === 'secondary' ? colors.ripple : colors.onPrimaryTint }}
       style={({ pressed }) => [
         styles.button,
         variant === 'secondary' && styles.buttonSecondary,
@@ -713,7 +715,7 @@ export function SearchField({
           accessibilityRole="button"
           accessibilityLabel={clearLabel}
           onPress={() => onChangeText('')}
-          hitSlop={12}
+          hitSlop={14}
         >
           <Icon name="close" size={20} color={colors.textMuted} />
         </Pressable>
@@ -839,19 +841,25 @@ export function TextLink({
   label,
   onPress,
   accent,
+  disabled,
+  expanded,
 }: {
   lead?: string;
   label: string;
   onPress: () => void;
   /** Blue link text, for small actions such as "Forgot your PIN?". */
   accent?: boolean;
+  disabled?: boolean;
+  expanded?: boolean;
 }) {
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole={expanded !== undefined ? 'button' : 'link'}
       accessibilityLabel={lead ? `${lead} ${label}` : label}
+      accessibilityState={{ disabled: !!disabled, ...(expanded !== undefined ? { expanded } : {}) }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.textLink, pressed && styles.buttonPressed]}
+      style={({ pressed }) => [styles.textLink, pressed && styles.buttonPressed, disabled && styles.buttonDisabled]}
     >
       <Text style={styles.textLinkLead}>
         {lead ? `${lead} ` : ''}
@@ -890,6 +898,7 @@ export function Choice({
         fit && styles.choiceFit,
         icon && styles.choiceWithIcon,
         selected && styles.choiceSelected,
+        selected && !fit && styles.choiceSelectedPad,
         pressed && styles.cardPressed,
       ]}
     >
@@ -1252,7 +1261,7 @@ const styles = themed(() => StyleSheet.create({
   buttonPressed: { opacity: 0.75 },
   buttonDisabled: { opacity: 0.45 },
   buttonLoading: { opacity: 0.85 },
-  buttonLabel: { color: colors.primaryText, fontSize: typeScale.body, fontWeight: '700' },
+  buttonLabel: { flexShrink: 1, textAlign: 'center', color: colors.primaryText, fontSize: typeScale.body, fontWeight: '700' },
   buttonLabelSecondary: { color: colors.text },
   buttonLabelDanger: { color: colors.primaryText },
   pill: { alignSelf: 'flex-start', paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.pill },
@@ -1307,6 +1316,7 @@ const styles = themed(() => StyleSheet.create({
     paddingHorizontal: spacing.md,
     fontSize: typeScale.body,
     color: colors.text,
+    outlineWidth: 0,
   },
   inputAfterLead: { paddingLeft: spacing.sm },
   inputIcon: { justifyContent: 'center', paddingLeft: spacing.md },
@@ -1348,7 +1358,8 @@ const styles = themed(() => StyleSheet.create({
     overflow: 'hidden',
   },
   choiceSelected: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.primarySoft },
-  choiceLabel: { fontSize: typeScale.body, color: colors.text },
+  choiceSelectedPad: { paddingRight: spacing.lg + 20 + spacing.sm },
+  choiceLabel: { flexShrink: 1, fontSize: typeScale.body, color: colors.text },
   choiceLabelSelected: { color: colors.primaryInk, fontWeight: '700' },
   divider: { height: spacing.md },
   stub: {

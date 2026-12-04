@@ -5,37 +5,45 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { BackupStatusButton } from '@/components/backup-status';
+import { Highlights, type Highlight } from '@/components/highlights';
 import { PressScale, ProductTile } from '@/components/big-ui';
 import { NotificationPrompt } from '@/components/notification-prompt';
 import { ProfileMenu } from '@/components/profile-menu';
 import { RestockSheet } from '@/components/stock/restock-sheet';
 import { SaveShopCard, useSaveShopCard } from '@/components/save-shop-card';
-import { Button, Icon, IconBadge, Pill, Screen, Skeleton } from '@/components/ui';
-import { profileForShop, todayLocal } from '@/core';
+import { SkyBackdrop } from '@/components/sky-backdrop';
+import { Button, Icon, IconBadge, Screen, Skeleton } from '@/components/ui';
+import { estimateTurnoverTax, profileForShop, todayLocal } from '@/core';
+import { taxRules } from '@/data/fake';
 import {
   useDayTotals,
   useExpiring,
+  useHomePulse,
   useLowStock,
   useOpenItemCount,
   usePendingExpenses,
   useProducts,
   useShop,
+  useTaxSnapshot,
 } from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
 import { TourTarget } from '@/tour/registry';
 import { takeOpenSellOnce } from '@/lib/first-sale';
 import { formatDay, formatKwacha } from '@/lib/format';
-import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
+import { changeFromYesterday, SKY, skyStage } from '@/lib/sky';
+import { usePhoneHour } from '@/lib/use-phone-hour';
+import { colors, elevation, fonts, iconSize, radii, skyColors, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type Tile = { key: string; icon: AndroidSymbol; label: string; onPress: () => void };
 
 /**
- * Home answers one question: how is today going? The money sits on the one
- * dark card; right under it one slim strip of shortcuts for what is not already
- * in the bar (Sell, Stock, Money and Tax are), always in the same place; then
- * the single most urgent thing to do, then what is waiting. Backup and connect
- * notices live behind the cloud in the header.
+ * Home answers one question: how is today going? The money sits on a sky that
+ * follows the time of day, with how it compares with yesterday; right under it
+ * one slim strip of shortcuts for what is not already in the bar (Sell, Stock,
+ * Money and Tax are), always in the same place; then the shop's highlights,
+ * most urgent first, one card at a time. Backup and connect notices live
+ * behind the cloud in the header.
  */
 export default function HomeScreen() {
   const { t } = useI18n();
@@ -57,6 +65,9 @@ export default function HomeScreen() {
   const { data: openCount } = useOpenItemCount(can('reconcile.resolve'));
   const managesProducts = can('products.manage');
   const saveCard = useSaveShopCard();
+  const { data: pulse } = useHomePulse();
+  const seesTax = can('tax.view');
+  const { data: taxSnap } = useTaxSnapshot();
   // Items sold with no cost price would count their whole price as profit.
   const profitKnown = totals.unknownCostLines === 0;
 
@@ -65,7 +76,10 @@ export default function HomeScreen() {
     if (takeOpenSellOnce()) router.push('/sale/new');
   }, [router]);
 
-  const hour = new Date().getHours();
+  // The phone's own clock picks the sky and the greeting, and turns them as the day goes.
+  const hour = usePhoneHour();
+  const stage = skyStage(hour);
+  const trend = changeFromYesterday(totals.salesTotal, pulse.yesterdayTotal);
   const greeting = t(
     hour < 12 ? 'home.greeting.morning' : hour < 17 ? 'home.greeting.afternoon' : 'home.greeting.evening',
   );
@@ -98,6 +112,105 @@ export default function HomeScreen() {
   const urgentStock = alerts[0];
   const productById = new Map(products.map((product) => [product.id, product]));
 
+  const goStock = (filter: StockFilter) => router.push({ pathname: '/(tabs)/products', params: { filter } });
+  const photoOf = (productId: string, label: string, size = 88) => {
+    const product = productById.get(productId);
+    return (
+      <ProductTile id={productId} name={label} category={product?.category} photoUri={product?.photoUri} size={size} />
+    );
+  };
+  const slides: Highlight[] = [];
+  if (urgentExpiry) {
+    const expired = urgentExpiry.expiryDate < today;
+    slides.push({
+      key: 'expiry',
+      kicker: t('home.hl.expiry'),
+      icon: expired ? 'event_busy' : 'event',
+      title: urgentExpiry.label,
+      sub: expired ? t('products.expired') : t('home.alert.expires', { date: formatDay(urgentExpiry.expiryDate) }),
+      cta: managesProducts ? t('home.alert.seeProduct') : t('home.alert.seeStock'),
+      tone: expired ? 'red' : 'amber',
+      art: photoOf(urgentExpiry.productId, urgentExpiry.label),
+      onPress: () =>
+        managesProducts ? router.push(`/product/${urgentExpiry.productId}`) : goStock('expiring'),
+    });
+  }
+  if (urgentStock) {
+    const out = urgentStock.quantity <= 0;
+    slides.push({
+      key: 'stock',
+      kicker: t('home.hl.stock'),
+      icon: out ? 'remove_shopping_cart' : 'trending_down',
+      title: urgentStock.label,
+      sub: [
+        out ? t('home.alerts.out') : t('home.alerts.left', { count: urgentStock.quantity }),
+        alerts.length > 1 ? t('home.hl.stockMore', { count: alerts.length - 1 }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      cta: managesProducts ? t('home.alert.restock') : t('home.alert.seeStock'),
+      tone: 'red',
+      art: photoOf(urgentStock.productId, urgentStock.label),
+      onPress: () => {
+        const product = productById.get(urgentStock.productId);
+        if (managesProducts && product) setRestocking({ product, variantId: urgentStock.variantId });
+        else goStock(out ? 'out' : 'low');
+      },
+    });
+  }
+  if (waitingLines.length > 0) {
+    slides.push({
+      key: 'money',
+      kicker: t('home.hl.money'),
+      icon: openCount > 0 ? 'help' : 'pending_actions',
+      title: waitingLines.join(' · '),
+      sub: openCount > 0 ? t('home.hl.moneySub') : undefined,
+      cta: t('home.hl.check'),
+      tone: 'amber',
+      // With only staff claims waiting, go straight to them.
+      onPress: () => router.push(openCount > 0 ? '/reconcile' : '/expense/review'),
+    });
+  }
+  if (pulse.hot) {
+    const hot = pulse.hot;
+    slides.push({
+      key: 'hot',
+      kicker: t('home.hl.hot'),
+      icon: 'local_fire_department',
+      title: hot.name,
+      sub: t('home.hl.hotSub', { count: hot.units }),
+      cta: t('home.alert.seeStock'),
+      tone: 'blue',
+      art: <ProductTile id={hot.productId} name={hot.name} category={hot.category} photoUri={hot.photoUri} size={88} />,
+      onPress: () => router.push('/(tabs)/products'),
+    });
+  }
+  if (!urgentStock && !urgentExpiry) {
+    slides.push({
+      key: 'allGood',
+      kicker: t('home.hl.stock'),
+      icon: 'check_circle',
+      title: t('home.alert.allGood'),
+      sub: t('home.hl.allGoodSub'),
+      cta: t('home.alert.seeStock'),
+      tone: 'green',
+      onPress: () => router.push('/(tabs)/products'),
+    });
+  }
+  if (seesTax) {
+    const estimate = estimateTurnoverTax(taxSnap.turnover, taxRules, taxSnap.yearToDate);
+    slides.push({
+      key: 'tax',
+      kicker: t('tax.pot.title'),
+      icon: 'savings',
+      title: t('home.hl.taxSet', { amount: formatKwacha(taxSnap.potBalance) }),
+      sub: t('tax.jar.of', { owed: formatKwacha(estimate.estimatedTax) }),
+      cta: t('home.hl.openTax'),
+      tone: 'green',
+      onPress: () => router.push('/tax/pot'),
+    });
+  }
+
   return (
     <Screen
       // The greeting sits small above the name: in one line of big type it broke into three.
@@ -116,6 +229,11 @@ export default function HomeScreen() {
         onPress={() => router.push('/sales')}
         accessibilityLabel={[
           `${t('home.today.salesToday')}: ${formatKwacha(totals.salesTotal)}`,
+          trend !== null
+            ? trend === 0
+              ? t('home.vs.same')
+              : t(trend > 0 ? 'home.vs.up' : 'home.vs.down', { pct: Math.abs(trend) })
+            : null,
           t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', { count: totals.saleCount }),
           seesProfit
             ? profitKnown
@@ -128,10 +246,11 @@ export default function HomeScreen() {
         accessibilityHint={t('home.today.seeSales')}
         style={styles.hero}
       >
+        <SkyBackdrop stage={stage} />
         <View style={styles.heroTop}>
-          <Icon name="today" size={iconSize.lg} color={colors.onInkMuted} />
+          <Icon name={SKY[stage].icon} size={iconSize.lg} color={skyColors.onSkyMuted} />
           <Text style={styles.heroLabel}>{t('home.today.title')}</Text>
-          <Icon name="chevron_right" size={iconSize.lg} color={colors.onInkMuted} />
+          <Icon name="chevron_right" size={iconSize.lg} color={skyColors.onSkyMuted} />
         </View>
         {totalsLoading ? (
           <View style={styles.heroLoading} accessible accessibilityLabel={t('state.loading')}>
@@ -143,15 +262,29 @@ export default function HomeScreen() {
             <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
               {formatKwacha(totals.salesTotal)}
             </Text>
+            {trend !== null ? (
+              <View style={styles.trend}>
+                <Icon
+                  name={trend > 0 ? 'north_east' : trend < 0 ? 'south_east' : 'trending_flat'}
+                  size={iconSize.sm}
+                  color={trend > 0 ? skyColors.upOnSky : skyColors.onSky}
+                />
+                <Text style={[styles.trendText, trend > 0 && styles.trendUp]}>
+                  {trend === 0
+                    ? t('home.vs.same')
+                    : t(trend > 0 ? 'home.vs.up' : 'home.vs.down', { pct: Math.abs(trend) })}
+                </Text>
+              </View>
+            ) : null}
             {totals.saleCount === 0 && can('sales.record') ? (
               <View style={styles.heroStat}>
-                <Icon name="south" size={iconSize.md} color={colors.blueOnInk} />
+                <Icon name="south" size={iconSize.md} color={skyColors.onSky} />
                 <Text style={styles.heroPrompt}>{t('home.today.firstSale')}</Text>
               </View>
             ) : null}
             <View style={styles.heroFoot}>
               <View style={styles.heroStat}>
-                <Icon name="receipt_long" size={iconSize.md} color={colors.onInkMuted} />
+                <Icon name="receipt_long" size={iconSize.md} color={skyColors.onSkyMuted} />
                 <Text style={styles.heroMeta}>
                   {t(totals.saleCount === 1 ? 'home.today.countOne' : 'home.today.countMany', {
                     count: totals.saleCount,
@@ -165,7 +298,7 @@ export default function HomeScreen() {
                   <Icon
                     name="trending_up"
                     size={iconSize.md}
-                    color={totals.grossProfit > 0 ? colors.successOnInk : colors.onInkMuted}
+                    color={totals.grossProfit > 0 ? skyColors.upOnSky : skyColors.onSkyMuted}
                   />
                   <Text style={[styles.heroProfit, totals.grossProfit <= 0 && styles.heroProfitNone]}>
                     {formatKwacha(totals.grossProfit)}
@@ -192,11 +325,11 @@ export default function HomeScreen() {
 
       <NotificationPrompt />
 
-      {/* One thing to act on: saving the shop comes first while it is not saved. */}
+      {/* Setup comes first; once the shop has stock, its highlights, most urgent first. */}
       {saveCard.visible ? (
         <SaveShopCard onHide={saveCard.hide} />
       ) : alertsLoading || productsLoading ? (
-        <Skeleton height={touch.big * 2} radius={radii.xl} />
+        <Skeleton height={touch.big * 2.4} radius={radii.xl} />
       ) : products.length === 0 ? (
         <View style={styles.card}>
           <View style={styles.cardRow}>
@@ -207,98 +340,9 @@ export default function HomeScreen() {
             <Button label={t('home.tiles.add')} icon="add" onPress={() => router.push('/product/new')} />
           ) : null}
         </View>
-      ) : urgentExpiry ? (
-        <View style={styles.card}>
-          <View style={styles.cardRow}>
-            <ProductTile
-              id={urgentExpiry.productId}
-              name={urgentExpiry.label}
-              category={productById.get(urgentExpiry.productId)?.category}
-              photoUri={productById.get(urgentExpiry.productId)?.photoUri}
-            />
-            <View style={styles.cardBody}>
-              <Text style={styles.cardTitle} numberOfLines={2}>
-                {urgentExpiry.label}
-              </Text>
-              {urgentExpiry.expiryDate < today ? (
-                <StatusLine icon="event_busy" tone="danger" label={t('products.expired')} />
-              ) : (
-                <StatusLine icon="event" tone="warning" label={t('home.alert.expires', { date: formatDay(urgentExpiry.expiryDate) })} />
-              )}
-            </View>
-          </View>
-          {managesProducts ? (
-            <Button
-              label={t('home.alert.seeProduct')}
-              icon={urgentExpiry.expiryDate < today ? 'event_busy' : 'event'}
-              variant="secondary"
-              onPress={() => router.push(`/product/${urgentExpiry.productId}`)}
-            />
-          ) : (
-            <SeeStockButton filter="expiring" />
-          )}
-          {expiring.length > 1 ? <MoreLink count={expiring.length - 1} filter="expiring" /> : null}
-        </View>
-      ) : urgentStock ? (
-        <View style={styles.card}>
-          <View style={styles.cardRow}>
-            <ProductTile
-              id={urgentStock.productId}
-              name={urgentStock.label}
-              category={productById.get(urgentStock.productId)?.category}
-              photoUri={productById.get(urgentStock.productId)?.photoUri}
-            />
-            <View style={styles.cardBody}>
-              <Text style={styles.cardTitle} numberOfLines={2}>
-                {urgentStock.label}
-              </Text>
-              {urgentStock.quantity <= 0 ? (
-                <StatusLine icon="remove_shopping_cart" tone="danger" label={t('home.alerts.out')} />
-              ) : (
-                <StatusLine icon="trending_down" tone="danger" label={t('home.alerts.left', { count: urgentStock.quantity })} />
-              )}
-            </View>
-          </View>
-          {managesProducts ? (
-            <Button
-              label={t('home.alert.restock')}
-              icon="inventory"
-              onPress={() => {
-                const product = productById.get(urgentStock.productId);
-                if (product) setRestocking({ product, variantId: urgentStock.variantId });
-                else router.push(`/product/${urgentStock.productId}`);
-              }}
-            />
-          ) : (
-            <SeeStockButton filter={urgentStock.quantity <= 0 ? 'out' : 'low'} />
-          )}
-          {alerts.length > 1 ? <MoreLink count={alerts.length - 1} filter="low" /> : null}
-        </View>
       ) : (
-        <View style={[styles.card, styles.cardRow]}>
-          <IconBadge name="check_circle" tone="success" size={touch.big} />
-          <Text style={[styles.cardText, styles.allGood]}>{t('home.alert.allGood')}</Text>
-        </View>
+        <Highlights slides={slides} />
       )}
-
-      {waitingLines.length > 0 ? (
-        <PressScale
-          // With only staff claims waiting, go straight to them.
-          onPress={() => router.push(openCount > 0 ? '/reconcile' : '/expense/review')}
-          accessibilityLabel={waitingLines.join('. ')}
-          style={[styles.card, styles.cardRow, styles.pressCard]}
-        >
-          <IconBadge name={openCount > 0 ? 'help' : 'pending_actions'} tone="warning" size={touch.big} />
-          <View style={styles.cardBody}>
-            {waitingLines.map((line) => (
-              <Text key={line} style={styles.waitingText}>
-                {line}
-              </Text>
-            ))}
-          </View>
-          <Icon name="chevron_right" size={iconSize.lg} color={colors.textMuted} />
-        </PressScale>
-      ) : null}
 
       <RestockSheet
         product={restocking?.product ?? null}
@@ -314,99 +358,69 @@ export default function HomeScreen() {
   );
 }
 
-/** A status pill with its icon beside it, so the state never rests on colour alone. */
-function StatusLine({ icon, tone, label }: { icon: AndroidSymbol; tone: 'warning' | 'danger'; label: string }) {
-  return (
-    <View style={styles.status}>
-      <Icon name={icon} size={iconSize.md} color={tone === 'danger' ? colors.danger : colors.warning} />
-      <Pill label={label} tone={tone} />
-    </View>
-  );
-}
-
 type StockFilter = 'low' | 'out' | 'expiring';
-
-/** Staff cannot restock, but the card still leads somewhere: the stock list, narrowed. */
-function SeeStockButton({ filter }: { filter: StockFilter }) {
-  const { t } = useI18n();
-  const router = useRouter();
-  return (
-    <Button
-      label={t('home.alert.seeStock')}
-      icon="inventory_2"
-      variant="secondary"
-      onPress={() => router.push({ pathname: '/(tabs)/products', params: { filter } })}
-    />
-  );
-}
-
-/** "+N" with a stack picture: the rest of the list, opened on the same filter. */
-function MoreLink({ count, filter }: { count: number; filter: StockFilter }) {
-  const { t } = useI18n();
-  const router = useRouter();
-  return (
-    <PressScale
-      onPress={() => router.push({ pathname: '/(tabs)/products', params: { filter } })}
-      accessibilityLabel={t('home.alert.more', { count })}
-      style={styles.more}
-    >
-      <Icon name="layers" size={iconSize.lg} color={colors.primaryInk} />
-      <Text style={styles.moreText}>{t('home.alert.more', { count })}</Text>
-      <Icon name="chevron_right" size={iconSize.md} color={colors.primaryInk} />
-    </PressScale>
-  );
-}
 
 const styles = themed(() => StyleSheet.create({
   // Wide apart, so a thumb aiming at the cloud never opens the profile menu.
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xl },
   hero: {
-    backgroundColor: colors.ink,
+    backgroundColor: skyColors.day.from,
     borderRadius: radii.xl,
     padding: spacing.lg,
     gap: spacing.sm,
     // The edge keeps the card distinct from the page in dark mode; overflow
     // keeps the press ripple inside the rounded corners.
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.inkLine,
+    borderColor: skyColors.edgeOnSky,
     overflow: 'hidden',
     ...elevation.raised,
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  heroLabel: { flex: 1, fontFamily: fonts.display, fontSize: typeScale.heading, color: colors.onInkMuted },
+  heroLabel: { flex: 1, fontFamily: fonts.display, fontSize: typeScale.heading, color: skyColors.onSkyMuted },
   heroValue: {
     fontFamily: fonts.display,
     fontSize: typeScale.money,
     lineHeight: typeScale.money + 8,
     letterSpacing: -1,
-    color: colors.onInk,
+    color: skyColors.onSky,
     fontVariant: ['tabular-nums'],
   },
+  trend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
+    borderRadius: radii.pill,
+    backgroundColor: skyColors.chipOnSky,
+  },
+  trendText: { fontSize: typeScale.caption, fontWeight: '700', color: skyColors.onSky },
+  trendUp: { color: skyColors.upOnSky },
   heroFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   heroStat: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  heroMeta: { fontSize: typeScale.body, color: colors.onInkMuted, fontWeight: '600' },
+  heroMeta: { fontSize: typeScale.body, color: skyColors.onSkyMuted, fontWeight: '600' },
   heroProfit: {
     fontFamily: fonts.display,
     fontSize: typeScale.heading,
-    color: colors.successOnInk,
+    color: skyColors.upOnSky,
     fontVariant: ['tabular-nums'],
   },
-  heroProfitNone: { color: colors.onInkMuted },
+  heroProfitNone: { color: skyColors.onSkyMuted },
   heroLoading: { gap: spacing.sm, paddingVertical: spacing.xs },
-  heroSkeleton: { width: '60%', height: typeScale.money, borderRadius: radii.sm, backgroundColor: colors.inkLine },
+  heroSkeleton: { width: '60%', height: typeScale.money, borderRadius: radii.sm, backgroundColor: skyColors.chipOnSky },
   heroSkeletonSmall: { width: '35%', height: typeScale.body },
-  pressCard: { overflow: 'hidden' },
-  waitingText: { fontSize: typeScale.body, color: colors.text, fontWeight: '700' },
-  heroPrompt: { flex: 1, fontSize: typeScale.body, color: colors.onInk, fontWeight: '600' },
+  heroPrompt: { flex: 1, fontSize: typeScale.body, color: skyColors.onSky, fontWeight: '600' },
   strip: { flexDirection: 'row', gap: spacing.sm },
   stripItem: {
     flex: 1,
     minHeight: touch.big + spacing.lg,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     gap: spacing.xs,
     paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.sm,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
     borderRadius: radii.lg,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
@@ -424,18 +438,5 @@ const styles = themed(() => StyleSheet.create({
     ...elevation.card,
   },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  cardBody: { flex: 1, gap: spacing.xs, alignItems: 'flex-start' },
-  cardTitle: { fontFamily: fonts.display, fontSize: typeScale.heading, color: colors.text },
   cardText: { flex: 1, fontSize: typeScale.body, color: colors.text, fontWeight: '600' },
-  allGood: { color: colors.success, fontWeight: '700' },
-  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  more: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: spacing.xs,
-    minHeight: touch.big,
-    paddingHorizontal: spacing.xs,
-  },
-  moreText: { fontSize: typeScale.body, fontWeight: '700', color: colors.primaryInk },
 }));

@@ -9,8 +9,7 @@ from .test_sync import NOW, SyncBase, auth, sale_payload
 
 TPIN = "1002003004"
 
-
-class SmartInvoiceTests(SyncBase, TestCase):
+class SmartInvoiceBase(SyncBase, TestCase):
     def setUp(self):
         super().setUp()
         self.push_schema()
@@ -30,9 +29,15 @@ class SmartInvoiceTests(SyncBase, TestCase):
 
     def sell(self, sale_id="sale_1"):
         payload = sale_payload()
+        if sale_id != "sale_1":
+            text = json.dumps(payload)
+            for old_id in ("sale_1", "line_1", "pay_1"):
+                text = text.replace(f'"{old_id}"', f'"{old_id}_{sale_id}"' if old_id != "sale_1" else f'"{sale_id}"')
+            payload = json.loads(text)
         response = self.push([self.change(f"q_{sale_id}", "sale", sale_id, payload)])
         self.assertEqual(response.json()["rejected"], [])
 
+class SmartInvoiceTests(SmartInvoiceBase):
     def test_connecting_registers_the_device_and_sends_earlier_sales(self):
         self.sell()
 
@@ -138,3 +143,165 @@ class SmartInvoiceTests(SyncBase, TestCase):
         receipt = SmartInvoiceReceipt.objects.get()
         self.assertEqual(receipt.request["pmtTyCd"], "06")
         self.assertEqual(receipt.request["itemList"][0]["itemNm"], "Goods sold (amount only)")
+
+class SandboxRealismTests(SmartInvoiceBase):
+    """The sandbox refuses what a real VSDC refuses, and sales wait when ZRA is away."""
+
+    def void(self, sale_id="sale_1", code=None):
+        body = {"id": sale_id, "status": "void", "voidReason": "Mistake", "updatedAt": NOW}
+        if code:
+            body["voidCode"] = code
+        self.push([self.change(f"q_void_{sale_id}", "sale", sale_id, {"sale": body}, operation="update")])
+
+    def practice(self, offline):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                "/api/v1/smart-invoice/practice",
+                data=json.dumps({"shopId": "shop_1", "zraOffline": offline}),
+                content_type="application/json",
+                **auth(self.owner),
+            )
+
+    def status(self):
+        return self.client.get("/api/v1/smart-invoice/status?shopId=shop_1", **auth(self.owner)).json()
+
+    def test_receipts_are_numbered_per_device_and_per_type(self):
+        self.connect()
+        self.sell("sale_1")
+        self.sell("sale_2")
+        self.void("sale_1")
+
+        first = SmartInvoiceReceipt.objects.get(sale_id="sale_1", receipt_type="S")
+        second = SmartInvoiceReceipt.objects.get(sale_id="sale_2", receipt_type="S")
+        refund = SmartInvoiceReceipt.objects.get(sale_id="sale_1", receipt_type="R")
+        self.assertEqual((first.receipt_no, second.receipt_no, refund.receipt_no), (1, 2, 1))
+        self.assertEqual(refund.total_receipt_no, 3)
+
+    def test_the_cancel_reason_picks_the_refund_code(self):
+        self.connect()
+        self.sell()
+        self.void(code="wrong_amount")
+
+        refund = SmartInvoiceReceipt.objects.get(sale_id="sale_1", receipt_type="R")
+        self.assertEqual(refund.request["rfdRsnCd"], "09")
+
+    def test_an_unknown_cancel_reason_is_refused(self):
+        self.sell()
+        response = self.push(
+            [
+                self.change(
+                    "q_bad_void",
+                    "sale",
+                    "sale_1",
+                    {"sale": {"id": "sale_1", "status": "void", "voidCode": "bored", "updatedAt": NOW}},
+                    operation="update",
+                )
+            ]
+        )
+        self.assertEqual(len(response.json()["rejected"]), 1)
+
+    def test_a_used_invoice_number_is_refused_and_the_sale_goes_with_the_next_one(self):
+        from apps.smartinvoice.models import SandboxDevice, SandboxInvoice
+
+        self.connect()
+        device = SandboxDevice.objects.get()
+        SandboxInvoice.objects.create(device=device, invoice_no=1, receipt_type="S", total=1, receipt_no=99)
+
+        self.sell()
+
+        receipt = SmartInvoiceReceipt.objects.get(sale_id="sale_1")
+        self.assertEqual(receipt.result_code, "000")
+        self.assertEqual(receipt.invoice_no, 2)
+        operations = list(
+            SyncChange.objects.filter(entity="smart_invoice_receipt").values_list("operation", flat=True)
+        )
+        self.assertEqual(operations, ["create", "update"])
+
+    def test_sales_wait_while_zra_is_offline_and_go_when_it_is_back(self):
+        self.connect()
+        self.assertEqual(self.practice(True).status_code, 200)
+
+        self.sell("sale_1")
+        self.sell("sale_2")
+
+        self.assertFalse(SmartInvoiceReceipt.objects.exists())
+        status = self.status()
+        self.assertTrue(status["zraOffline"])
+        self.assertEqual(status["waitingCount"], 2)
+
+        status = self.practice(False).json()
+
+        self.assertFalse(status["zraOffline"])
+        self.assertEqual(status["waitingCount"], 0)
+        self.assertEqual(status["sentCount"], 2)
+        numbers = sorted(SmartInvoiceReceipt.objects.values_list("invoice_no", flat=True))
+        self.assertEqual(numbers, [1, 2])
+
+    def test_send_now_sends_what_is_waiting(self):
+        from apps.smartinvoice.models import SandboxDevice
+
+        self.connect()
+        self.practice(True)
+        self.sell()
+        SandboxDevice.objects.update(offline=False)
+
+        response = self.client.post(
+            "/api/v1/smart-invoice/send",
+            data=json.dumps({"shopId": "shop_1"}),
+            content_type="application/json",
+            **auth(self.owner),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["sentCount"], 1)
+
+    def test_only_the_owner_can_switch_practice_offline(self):
+        self.connect()
+        response = self.client.post(
+            "/api/v1/smart-invoice/practice",
+            data=json.dumps({"shopId": "shop_1", "zraOffline": True}),
+            content_type="application/json",
+            **auth(self.staff),
+        )
+        self.assertIn(response.status_code, (403, 404))
+
+class SimulatedVsdcTests(TestCase):
+    """The sandbox on its own, with requests built by hand."""
+
+    def setUp(self):
+        from apps.smartinvoice.vsdc import SimulatedVsdc
+
+        self.vsdc = SimulatedVsdc()
+        self.vsdc.init_device(TPIN, "000", "STOCKSURE-1", "Given")
+
+    def request(self, **changes):
+        item = {
+            "itemSeq": 1, "itemCd": "ZM2NTU0000001", "itemNm": "Soap", "pkgUnitCd": "NT", "pkg": 2,
+            "qtyUnitCd": "U", "qty": 2, "prc": 10.0, "splyAmt": 20.0, "dcRt": 0, "dcAmt": 0,
+            "taxTyCd": "TOT", "taxblAmt": 20.0, "totTaxAmt": 0, "totAmt": 20.0,
+        }
+        body = {
+            "tpin": TPIN, "bhfId": "000", "invcNo": 1, "orgInvcNo": 0, "salesTyCd": "N", "rcptTyCd": "S",
+            "salesSttsCd": "02", "cfmDt": "20261204100000", "salesDt": "20261204", "totItemCnt": 1,
+            "totTaxblAmt": 20.0, "totTaxAmt": 0, "totAmt": 20.0, "prchrAcptcYn": "N", "regrId": "u",
+            "regrNm": "Given", "modrId": "u", "modrNm": "Given", "itemList": [item],
+        }
+        body.update(changes)
+        return body
+
+    def test_figures_that_do_not_add_up_are_refused(self):
+        result = self.vsdc.save_sales(self.request(totAmt=25.0, totTaxblAmt=25.0))
+        self.assertEqual(result["resultCd"], "910")
+        self.assertIn("sum of the items", result["resultMsg"])
+
+    def test_an_unregistered_device_is_refused(self):
+        result = self.vsdc.save_sales(self.request(tpin="9999999999"))
+        self.assertEqual(result["resultCd"], "901")
+
+    def test_a_refund_must_point_at_a_sale_on_this_device(self):
+        result = self.vsdc.save_sales(self.request(rcptTyCd="R", invcNo=2, orgInvcNo=7, rfdRsnCd="13"))
+        self.assertEqual(result["resultCd"], "910")
+
+    def test_the_same_invoice_number_twice_is_duplicate_data(self):
+        self.assertEqual(self.vsdc.save_sales(self.request())["resultCd"], "000")
+        self.assertEqual(self.vsdc.save_sales(self.request())["resultCd"], "994")

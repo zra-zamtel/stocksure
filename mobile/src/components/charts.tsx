@@ -76,7 +76,11 @@ export function ColumnChart({
         </Text>
       </View>
       <View style={styles.columnBody}>
-        <View style={[styles.yAxis, { height }]}>
+        <View
+          style={[styles.yAxis, { height }]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           {ticks.map((tick) => (
             <Text key={tick} style={[styles.tick, { bottom: (tick / top) * height - 7 }]}>
               {formatTick(tick)}
@@ -114,7 +118,11 @@ export function ColumnChart({
               ))}
             </View>
           </View>
-          <View style={styles.xAxis}>
+          <View
+            style={styles.xAxis}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
             {points.map((point) => (
               <Text key={point.key} style={styles.xLabel} numberOfLines={1}>
                 {point.label}
@@ -273,7 +281,7 @@ export function SegmentedBar({ segments }: { segments: Segment[] }) {
       </View>
       <View style={styles.legend}>
         {segments.map((segment) => (
-          <View key={segment.key} style={styles.legendRow}>
+          <View key={segment.key} accessible style={styles.legendRow}>
             <View style={[styles.swatch, { backgroundColor: chart.series[segment.slot] }]} />
             <Text style={styles.legendLabel}>{segment.label}</Text>
             <Text style={styles.legendValue}>{segment.valueLabel}</Text>
@@ -486,7 +494,7 @@ const styles = themed(() => StyleSheet.create({
     alignSelf: 'flex-start',
   },
   toggleItem: {
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
     alignItems: 'center',

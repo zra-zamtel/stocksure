@@ -5,6 +5,9 @@ import {
   niceTicks,
   periodDays,
   previousPeriodDays,
+  monthGrid,
+  shiftDay,
+  shiftMonth,
   type InsightLine,
   type InsightRows,
   type InsightSale,
@@ -75,6 +78,38 @@ describe('periodDays', () => {
 
   it('crosses a month boundary', () => {
     expect(periodDays(30, NOW)[0]).toBe('2026-10-22');
+  });
+
+  it('gives one day, and the day before it, for a single day', () => {
+    expect(periodDays(1, NOW)).toEqual(['2026-11-20']);
+    expect(previousPeriodDays(1, NOW)).toEqual(['2026-11-19']);
+  });
+});
+
+describe('shiftDay', () => {
+  it('steps across month and year ends', () => {
+    expect(shiftDay('2026-12-01', -1)).toBe('2026-11-30');
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDay('2026-11-20', -7)).toBe('2026-11-13');
+  });
+});
+
+describe('buildInsights for a past window', () => {
+  it('counts only that window and compares with the one before', () => {
+    const rows: InsightRows = {
+      sales: [
+        { id: 'a', createdAt: '2026-11-10T09:00:00', total: 1000 },
+        { id: 'b', createdAt: '2026-11-09T09:00:00', total: 400 },
+        { id: 'c', createdAt: '2026-11-20T09:00:00', total: 9999 },
+      ],
+      lines: [],
+      payments: [],
+      stock: [],
+    };
+    const day = buildInsights(rows, 1, new Date(2026, 10, 10, 12));
+    expect(day.days).toEqual(['2026-11-10']);
+    expect(day.current.sales).toBe(1000);
+    expect(day.previous.sales).toBe(400);
   });
 });
 
@@ -168,5 +203,27 @@ describe('niceTicks', () => {
     expect(niceTicks(950)).toEqual([0, 500, 1000]);
     expect(niceTicks(3200)).toEqual([0, 1000, 2000, 3000, 4000]);
     expect(niceTicks(0)).toEqual([0]);
+  });
+});
+
+describe('monthGrid', () => {
+  it('starts on Monday with blanks before the 1st', () => {
+    // 1 December 2026 is a Tuesday.
+    const weeks = monthGrid('2026-12');
+    expect(weeks[0]).toEqual([null, '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+    expect(weeks.flat().filter(Boolean)).toHaveLength(31);
+    expect(weeks[weeks.length - 1]).toContain('2026-12-31');
+  });
+
+  it('knows February in a leap year', () => {
+    expect(monthGrid('2028-02').flat().filter(Boolean)).toHaveLength(29);
+  });
+});
+
+describe('shiftMonth', () => {
+  it('crosses year ends both ways', () => {
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
   });
 });

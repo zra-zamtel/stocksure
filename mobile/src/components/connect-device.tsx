@@ -365,7 +365,7 @@ const styles = themed(() => StyleSheet.create({
   sentTo: { gap: 2 },
   emailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   email: { flexShrink: 1, fontSize: typeScale.body, fontWeight: '700', color: colors.text },
-  backdrop: { flex: 1, backgroundColor: 'rgba(30, 30, 28, 0.45)' },
+  backdrop: { flex: 1, backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.xl,

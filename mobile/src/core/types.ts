@@ -212,4 +212,6 @@ export interface TaxRules {
   periodDays: number;
   dueDaysAfterPeriod: number;
   reminderDaysBefore: number[];
+  /** Sales over a 12-month span at or above this: ZRA may want the shop registered for VAT. */
+  vatThreshold?: Ngwee;
 }

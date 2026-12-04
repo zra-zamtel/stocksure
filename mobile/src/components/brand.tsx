@@ -34,6 +34,7 @@ export function BrandMark({
 export function Wordmark({ size = 32, style }: { size?: number; style?: StyleProp<TextStyle> }) {
   return (
     <Text
+      numberOfLines={1}
       style={[styles.word, { fontSize: size, letterSpacing: -size * 0.02 }, style]}
       accessibilityRole="header"
       accessibilityLabel="StockSure"

@@ -142,8 +142,92 @@ class EvidenceTests(TradingRecordTestCase):
         self.assertEqual(period["declared_turnover"], 12000)
         self.assertEqual(period["corroborated_sales"], 10000)
         self.assertEqual(period["variance_vs_corroborated"], 2000)
-        self.assertNotIn("paid", period)  # simulated payments are never shown as compliance
+        self.assertNotIn("paid", period)  # never a bare paid flag: always with its evidence
+        self.assertEqual(period["payment"]["evidence"], "owner_recorded")
+        self.assertIn("self-reported", period["payment"]["label"])
         self.assertIn("Simulated", record.payload["tax"]["filing"])
+
+    def tax_period(self, **extra):
+        fields = {
+            "id": "tax1", "shop": self.shop, "starts_on": date(2026, 9, 1), "ends_on": date(2026, 9, 30),
+            "turnover": 10000, "estimated_tax": 500, "due_on": date(2026, 10, 14), "created_at": NOW,
+            "updated_at": NOW, **extra,
+        }
+        return TaxPeriod.objects.create(**fields)
+
+    def test_the_taxpot_and_a_zra_payment_reach_the_record_with_their_evidence(self):
+        from apps.sync.models import TaxPotEntry
+        from apps.zrapay.models import ZraPayment
+
+        self.sale(at(DAY1), 10000, "cash")
+        period = self.tax_period(paid=True)
+        TaxPotEntry.objects.create(
+            id="pot1", shop=self.shop, period=period, amount=500, kind="top_up", created_at=NOW, updated_at=NOW
+        )
+        TaxPotEntry.objects.create(
+            id="pot_zra_1", shop=self.shop, period=period, amount=500, kind="paid", reference="212310068614",
+            created_at=NOW, updated_at=NOW,
+        )
+        ZraPayment.objects.create(
+            shop=self.shop, period=period, tpin="1002003004", prn="212310068614", amount=500,
+            prn_expires_at=at(date(2026, 10, 19)), phone="260955123456", status="paid",
+            asked_at=at(date(2026, 10, 12)), paid_at=at(date(2026, 10, 12)), zra_receipt_no="ZRA261012000001",
+            wallet_reference="ZK1A2B3C4D", simulated=True,
+        )
+
+        record, _ = self.issue(include_tax=True)
+
+        row = record.payload["tax"]["periods"][0]
+        self.assertEqual(row["set_aside"], 500)
+        self.assertEqual(row["estimated_tax"], 500)
+        payment = row["payment"]
+        self.assertEqual(payment["evidence"], "zra_payment_simulated")
+        self.assertTrue(payment["on_time"])
+        self.assertEqual(payment["prn"], "212310068614")
+        self.assertTrue(payment["label"].startswith("Practice payment, no money moved"))
+        # The payer's phone number is the owner's, but a lender has no need of it.
+        self.assertNotIn("0955123456", json.dumps(record.payload))
+        self.assertNotIn("260955123456", json.dumps(record.payload))
+
+    def test_a_late_payment_says_so(self):
+        from apps.zrapay.models import ZraPayment
+
+        period = self.tax_period(paid=True)
+        ZraPayment.objects.create(
+            shop=self.shop, period=period, tpin="1002003004", prn="212310068615", amount=500,
+            prn_expires_at=at(date(2026, 10, 25)), phone="260955123456", status="paid",
+            asked_at=at(date(2026, 10, 20)), paid_at=at(date(2026, 10, 20)), simulated=False,
+        )
+        row = self.issue(include_tax=True)[0].payload["tax"]["periods"][0]
+        self.assertEqual(row["payment"]["evidence"], "zra_payment")
+        self.assertFalse(row["payment"]["on_time"])
+        self.assertIn("(late)", row["payment"]["label"])
+
+    def test_the_lender_page_shows_the_payment_line(self):
+        self.sale(at(DAY1), 10000, "cash")
+        self.tax_period(paid=True)
+        _record, token = self.issue(include_tax=True)
+        page = self.client.get(f"/verify/{token}/").content.decode()
+        self.assertIn("ZRA payment: Recorded as paid by the owner (self-reported)", page)
+        self.assertIn("Sent to Smart Invoice", page)
+
+    def test_an_unpaid_period_past_its_due_date_shows_no_payment(self):
+        self.tax_period()
+        row = self.issue(include_tax=True)[0].payload["tax"]["periods"][0]
+        self.assertEqual(row["payment"]["evidence"], "not_paid")
+
+    def test_sales_sent_to_smart_invoice_are_counted(self):
+        from apps.smartinvoice.models import SmartInvoiceReceipt
+
+        sent = self.sale(at(DAY1), 10000, "cash")
+        refused = self.sale(at(DAY1, 11), 10000, "cash")
+        self.tax_period()
+        for n, (sale, code) in enumerate(((sent, "000"), (refused, "910")), start=1):
+            SmartInvoiceReceipt.objects.create(
+                shop=self.shop, sale=sale, receipt_type="S", invoice_no=n, request={}, result_code=code
+            )
+        row = self.issue(include_tax=True)[0].payload["tax"]["periods"][0]
+        self.assertEqual(row["smart_invoice"], {"sales_sent": 1, "simulated": True})
 
     def test_late_sync_is_visible(self):
         on_time = self.sale(at(DAY1), 10000)

@@ -281,6 +281,54 @@ export async function totalsForDay(db: SQLiteDatabase, day: string): Promise<Day
   };
 }
 
+export interface HotProduct {
+  productId: string;
+  name: string;
+  category: string | null;
+  photoUri: string | null;
+  units: number;
+}
+
+export interface HomePulse {
+  /** Active sales on the local day before `day`. */
+  yesterdayTotal: number;
+  /** The product with the most units sold over the seven days ending `day`. */
+  hot: HotProduct | null;
+}
+
+/** The day before a local YYYY-MM-DD day, also local. */
+export function dayBefore(day: string, days = 1): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return todayLocal(new Date(year, month - 1, date - days, 12));
+}
+
+/** What Home needs to feel alive: yesterday to compare with, and what is selling. */
+export async function homePulse(db: SQLiteDatabase, day: string): Promise<HomePulse> {
+  const [yStart, yEnd] = localDayBounds(dayBefore(day));
+  const yesterday = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(total), 0) AS total FROM sale WHERE status = 'active' AND ${inRange('created_at')}`,
+    yStart,
+    yEnd
+  );
+  const [weekStart] = localDayBounds(dayBefore(day, 6));
+  const [, todayEnd] = localDayBounds(day);
+  const hot = await db.getFirstAsync<HotProduct>(
+    `SELECT p.id AS productId, p.name AS name, p.category AS category, p.photo_uri AS photoUri,
+            SUM(l.quantity) AS units
+       FROM sale_line l
+       JOIN sale s ON s.id = l.sale_id
+       JOIN product_variant v ON v.id = l.variant_id
+       JOIN product p ON p.id = v.product_id
+      WHERE s.status = 'active' AND ${inRange('s.created_at')}
+      GROUP BY p.id
+      ORDER BY units DESC, p.name ASC
+      LIMIT 1`,
+    weekStart,
+    todayEnd
+  );
+  return { yesterdayTotal: yesterday?.total ?? 0, hot: hot ?? null };
+}
+
 export interface LowStockRow {
   variantId: string;
   productId: string;
@@ -570,13 +618,30 @@ export async function recordSale(db: SQLiteDatabase, input: RecordSaleInput): Pr
  * The status flip is the guard: it only succeeds while the sale is active, so a
  * second void (double tap, replay) changes nothing and restores nothing.
  */
-export async function voidSale(db: SQLiteDatabase, saleId: string, reason: string): Promise<void> {
+/**
+ * Why a sale was cancelled, from the choices the sale screen offers. The server
+ * turns it into ZRA's refund reason code (09, 11 or 13) for Smart Invoice.
+ */
+export type VoidCode = 'wrong_amount' | 'wrong_items' | 'other';
+
+export async function voidSale(
+  db: SQLiteDatabase,
+  saleId: string,
+  reason: string,
+  code?: VoidCode
+): Promise<void> {
   const stamp = nowIso();
-  await db.withTransactionAsync(() => voidSaleIn(db, saleId, reason, stamp));
+  await db.withTransactionAsync(() => voidSaleIn(db, saleId, reason, stamp, code));
 }
 
 /** The writes of a void, for a caller that already holds a transaction. */
-async function voidSaleIn(db: SQLiteDatabase, saleId: string, reason: string, stamp: string): Promise<void> {
+async function voidSaleIn(
+  db: SQLiteDatabase,
+  saleId: string,
+  reason: string,
+  stamp: string,
+  code?: VoidCode
+): Promise<void> {
   const flipped = await db.runAsync(
     `UPDATE sale SET status = 'void', void_reason = ?, updated_at = ? WHERE id = ? AND status = 'active'`,
     reason,
@@ -612,7 +677,7 @@ async function voidSaleIn(db: SQLiteDatabase, saleId: string, reason: string, st
   }
 
   await enqueueSync(db, 'sale', saleId, 'update', {
-    sale: { id: saleId, status: 'void', voidReason: reason, updatedAt: stamp },
+    sale: { id: saleId, status: 'void', voidReason: reason, ...(code ? { voidCode: code } : {}), updatedAt: stamp },
     stockMovements: reversals,
   });
 }
@@ -2068,6 +2133,8 @@ export interface TaxPotEntryRow {
   kind: string;
   createdAt: string;
   saleId?: string;
+  /** For a payment to ZRA: the PRN it was paid against. */
+  reference?: string | null;
 }
 
 export interface TaxPotView extends TaxSnapshot {
@@ -2079,7 +2146,7 @@ export async function listTaxPotEntries(
   periodId: string
 ): Promise<TaxPotEntryRow[]> {
   return db.getAllAsync<TaxPotEntryRow>(
-    `SELECT id, amount, kind, created_at AS createdAt, sale_id AS saleId
+    `SELECT id, amount, kind, created_at AS createdAt, sale_id AS saleId, reference
        FROM tax_pot_entry
       WHERE period_id = ?
       ORDER BY created_at DESC, id DESC`,
@@ -2956,6 +3023,20 @@ export async function injectDemoMessages(
  * from `since` onwards (covering the period and the one before it), plus
  * what is on the shelf now. The sums happen in core/insights.ts.
  */
+/** The local days in [first, last] that had at least one sale, for the calendar. */
+export async function saleDays(db: SQLiteDatabase, first: string, last: string): Promise<string[]> {
+  const [since] = localDayBounds(first);
+  const [, until] = localDayBounds(last);
+  const rows = await db.getAllAsync<{ createdAt: string }>(
+    `SELECT created_at AS createdAt
+       FROM sale
+      WHERE status = 'active' AND julianday(created_at) >= julianday(?) AND julianday(created_at) < julianday(?)`,
+    since,
+    until
+  );
+  return [...new Set(rows.map((row) => todayLocal(new Date(row.createdAt))))];
+}
+
 export async function insightRows(db: SQLiteDatabase, since: string): Promise<InsightRows> {
   const sales = await db.getAllAsync<InsightRows['sales'][number]>(
     `SELECT id, created_at AS createdAt, total

@@ -2,12 +2,13 @@ import * as Print from 'expo-print';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { CashResult } from '@/components/cash-result';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ReasonSheet, type ReasonRequest } from '@/components/reason-sheet';
 import {
   Button,
@@ -63,8 +64,10 @@ export default function DayScreen() {
   const { data, initialLoading, error, reload } = useDayReceipt(day, user);
   const [reasons, setReasons] = useState<ReadonlyMap<string, AcceptedItem>>(new Map());
   const [asking, setAsking] = useState<ReasonRequest | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
   if (!data) {
     return (
@@ -102,6 +105,8 @@ export default function DayScreen() {
         : formatDay(receipt.day);
 
   async function change(action: () => Promise<void>, failed: string) {
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -121,6 +126,7 @@ export default function DayScreen() {
               : failed
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -135,6 +141,8 @@ export default function DayScreen() {
     }, t('day.error.close'));
 
   async function share() {
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -147,8 +155,23 @@ export default function DayScreen() {
     } catch {
       setProblem(t('day.error.pdf'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  function askReopen() {
+    if (busyRef.current || busy) return;
+    setConfirm({
+      title: t('day.reopenConfirm.title'),
+      message: t('day.reopenConfirm.message'),
+      detail: formatDay(receipt.day),
+      icon: 'lock_open',
+      tone: 'warning',
+      confirmLabel: t('day.reopenConfirm.confirm'),
+      keepLabel: t('day.reopenConfirm.keep'),
+      onConfirm: () => void change(() => reopenDay(db, user!, receipt.day), t('day.error.reopen')),
+    });
   }
 
   function askReason(item: OpenItem) {
@@ -169,7 +192,7 @@ export default function DayScreen() {
         icon="lock_open"
         variant="secondary"
         disabled={busy}
-        onPress={() => void change(() => reopenDay(db, user!, receipt.day), t('day.error.reopen'))}
+        onPress={askReopen}
       />
     </View>
   ) : counted ? (
@@ -294,6 +317,7 @@ export default function DayScreen() {
       </Card>
 
       <ReasonSheet request={asking} onClose={() => setAsking(null)} />
+      <ConfirmSheet request={confirm} onClose={() => setConfirm(null)} />
     </Screen>
   );
 }

@@ -25,7 +25,7 @@ Eight modules on one offline-first base:
 | B | Products and stock | Products, variants, barcodes, prices, discounts, low-stock alerts |
 | C | Sales | Sales with discounts, cash or mobile money, void |
 | D | Reconciliation (MerchantMatch) | Daily check of sales against mobile money and counted cash |
-| E | Tax and TaxPot | Turnover tax estimate, simulated savings wallet, due-date reminders |
+| E | Tax and TaxPot | Turnover tax estimate, TaxPot, due-date reminders, Pay ZRA in one tap (simulated PRN and Zamtel Money approval) |
 | F | USSD simulator | Africa's Talking sandbox menus for basic phones |
 | G | Languages | English and Nyanja |
 | H | Offline-first sync | Works offline, syncs via an outbox when a connection returns |

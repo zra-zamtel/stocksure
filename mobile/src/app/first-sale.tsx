@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -42,7 +42,14 @@ export default function FirstSaleScreen() {
   const home = () => router.replace('/');
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg }]}>
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={[
+        styles.root,
+        { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg },
+      ]}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.center}>
         <Animated.View
           importantForAccessibility="no-hide-descendants"
@@ -72,13 +79,14 @@ export default function FirstSaleScreen() {
           <Button label={t('sale.done.finish')} icon="home" onPress={home} />
         )}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = themed(() =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: spacing.lg },
+    scroll: { flex: 1, backgroundColor: colors.bg },
+    root: { flexGrow: 1, backgroundColor: colors.bg, paddingHorizontal: spacing.lg, gap: spacing.lg },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xl },
     disc: {
       width: DISC,

@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
 import { TaxJar } from '@/components/tax-jar';
-import { Button, Card, HelpTip, Icon, ListRow, LoadingList, Row, Screen, TextLink } from '@/components/ui';
+import { Button, Card, ErrorState, HelpTip, Icon, ListRow, LoadingList, Row, Screen, TextLink } from '@/components/ui';
 import { estimateTurnoverTax, potStatus } from '@/core';
 import { useSmartInvoiceLink, useTaxSnapshot } from '@/db/hooks';
 import { taxRules } from '@/data/fake';
@@ -21,7 +21,7 @@ import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, type
 export default function TaxScreen() {
   const { t } = useI18n();
   const router = useRouter();
-  const { data: snapshot, initialLoading } = useTaxSnapshot();
+  const { data: snapshot, initialLoading, error, reload } = useTaxSnapshot();
   const { data: smartInvoice } = useSmartInvoiceLink();
   const [howOpen, setHowOpen] = useState(false);
   // Opening this tab ticks "See your tax estimate" on the start list.
@@ -40,11 +40,41 @@ export default function TaxScreen() {
     );
   }
 
+  if (error) {
+    return (
+      <Screen title={t('tax.title')}>
+        <ErrorState
+          title={t('state.error.title')}
+          message={t('state.error.message')}
+          detail={error}
+          retryLabel={t('common.retry')}
+          onRetry={reload}
+        />
+      </Screen>
+    );
+  }
+
+  const readyToPay = snapshot.potBalance > 0 && pot.state === 'covered';
+
   return (
     <Screen
       title={t('tax.title')}
       subtitle={period ? `${formatDay(period.startsOn)} – ${formatDay(period.endsOn)}` : undefined}
-      footer={<Button label={t('tax.putAside')} icon="savings" onPress={() => router.push('/tax/pot')} />}
+      footer={
+        readyToPay ? (
+          <View style={styles.footerActions}>
+            <Button label={t('tax.pot.payZra')} icon="account_balance" onPress={() => router.push('/tax/pay')} />
+            <Button
+              label={t('tax.putAside')}
+              icon="savings"
+              variant="secondary"
+              onPress={() => router.push('/tax/pot')}
+            />
+          </View>
+        ) : (
+          <Button label={t('tax.putAside')} icon="savings" onPress={() => router.push('/tax/pot')} />
+        )
+      }
     >
       {estimate.turnover === 0 ? <HelpTip icon="info">{t('tax.empty.tip')}</HelpTip> : null}
 
@@ -119,6 +149,16 @@ export default function TaxScreen() {
         </Card>
       ) : null}
 
+      {snapshot.potBalance > 0 && !readyToPay ? (
+        <ListRow
+          icon="account_balance"
+          iconTone="primary"
+          title={t('tax.pot.payZra')}
+          meta={t('tax.payReady', { amount: formatKwacha(snapshot.potBalance) })}
+          onPress={() => router.push('/tax/pay')}
+        />
+      ) : null}
+
       {/* Setting it up has its own screen, so this page keeps one blue button. */}
       <ListRow
         icon="receipt_long"
@@ -132,6 +172,7 @@ export default function TaxScreen() {
 }
 
 const styles = themed(() => StyleSheet.create({
+  footerActions: { gap: spacing.sm },
   hero: {
     backgroundColor: colors.ink,
     borderRadius: radii.xl,

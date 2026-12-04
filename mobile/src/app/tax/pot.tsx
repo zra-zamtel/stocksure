@@ -1,13 +1,13 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { MoneyKeypad } from '@/components/money-keypad';
 import { TaxJar } from '@/components/tax-jar';
-import { Button, EmptyState, ErrorState, Icon, LoadingList, Screen, SectionTitle } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Icon, LoadingList, Screen, SectionTitle, TextLink } from '@/components/ui';
 import { estimateTurnoverTax, potStatus, toNgwee } from '@/core';
 import { useTaxPot } from '@/db/hooks';
 import { payTaxPot, topUpTaxPot } from '@/db/repos';
@@ -20,7 +20,8 @@ import { colors, fonts, iconSize, spacing, themed, touch, typeScale } from '@/th
 
 /**
  * The tax jar, a keypad pre-filled with what is missing, one big button to put
- * it aside, and (after asking first) one to record a payment to ZRA.
+ * it aside, and Pay ZRA, which pays the pot from Zamtel Money (tax/pay). An
+ * owner who paid another way (at the bank, say) can record that instead.
  */
 export default function TaxPotScreen() {
   const { t } = useI18n();
@@ -33,6 +34,7 @@ export default function TaxPotScreen() {
   const [draft, setDraft] = useState<string | null>(null);
   const [asking, setAsking] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   // "Done" notices fade on their own; errors stay until dealt with.
   const [message, setMessage] = useFlash();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -43,6 +45,8 @@ export default function TaxPotScreen() {
   const shortfall = Math.max(0, estimate.estimatedTax - data.potBalance);
 
   async function perform(action: () => Promise<void>) {
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setActionError(null);
     setMessage(null);
@@ -52,8 +56,9 @@ export default function TaxPotScreen() {
       afterTaxChange();
       reload();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Something went wrong');
+      setActionError(cause instanceof Error ? cause.message : t('state.error.message'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -129,6 +134,7 @@ export default function TaxPotScreen() {
       <Button
         label={t('tax.pot.putAsideAmount', { amount: formatKwacha(amountToSetAside) })}
         icon="savings"
+        loading={busy}
         disabled={busy || amountToSetAside <= 0}
         onPress={() =>
           void perform(async () => {
@@ -140,14 +146,17 @@ export default function TaxPotScreen() {
       />
 
       <SectionTitle>{t('tax.pot.payZra')}</SectionTitle>
-      <Text style={styles.caption}>{t('tax.pot.noMoneyMoves')}</Text>
+      <Text style={styles.caption}>{t('tax.pot.payZraHint')}</Text>
       <Button
         label={t('tax.pot.payZra')}
         icon="account_balance"
-        variant="danger"
+        variant={amountToSetAside > 0 ? 'secondary' : 'primary'}
         disabled={busy || data.potBalance <= 0}
-        onPress={confirmPay}
+        onPress={() => router.push('/tax/pay')}
       />
+      {data.potBalance > 0 ? (
+        <TextLink label={t('tax.pot.paidElsewhere')} disabled={busy} onPress={confirmPay} />
+      ) : null}
 
       {/* What went in and out of the pot, newest first as the repo returns it. */}
       {data.entries.length > 0 ? (
@@ -162,7 +171,11 @@ export default function TaxPotScreen() {
               />
               <View style={styles.entryText}>
                 <Text style={styles.entryKind}>{t(`tax.pot.kind.${entry.kind}`)}</Text>
-                <Text style={styles.entryDate}>{formatDay(entry.createdAt)}</Text>
+                <Text style={styles.entryDate}>
+                  {entry.reference
+                    ? `${formatDay(entry.createdAt)} · ${t('pay.prn')} ${entry.reference}`
+                    : formatDay(entry.createdAt)}
+                </Text>
               </View>
               <Text style={styles.entryAmount}>
                 {formatKwacha(entry.kind === 'paid' ? -entry.amount : entry.amount)}

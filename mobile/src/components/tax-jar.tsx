@@ -39,7 +39,7 @@ export function TaxJar({ saved, owed, state }: { saved: number; owed: number; st
         <View style={styles.glass}>
           <View style={[styles.fill, { height: `${Math.round(fill * 100)}%` }]} />
           <View style={styles.coin}>
-            <Icon name="savings" size={iconSize.xl} color={fill > 0.45 ? colors.primaryText : colors.primaryInk} />
+            <Icon name="savings" size={iconSize.xl} color={fill > 0.62 ? colors.primaryText : colors.primaryInk} />
           </View>
         </View>
       </View>

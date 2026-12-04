@@ -7,7 +7,7 @@ import { displayName } from '@/components/auth';
 import { ConnectSheet } from '@/components/connect-device';
 import { Icon } from '@/components/ui';
 import { useI18n } from '@/i18n';
-import { colors, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
+import { colors, elevation, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -56,12 +56,22 @@ export function ProfileMenu() {
         <Text style={styles.avatarText}>{initials(name)}</Text>
       </Pressable>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-        <Pressable style={styles.backdrop} onPress={close} accessibilityLabel={t('common.close')}>
+      <Modal
+        visible={open}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={close}
+      >
+        <View style={styles.backdrop}>
           <Pressable
-            style={[styles.panel, { marginTop: insets.top + spacing.xl }]}
-            onPress={() => {}}
-          >
+            style={StyleSheet.absoluteFill}
+            onPress={close}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <View accessibilityViewIsModal style={[styles.panel, { marginTop: insets.top + spacing.xl }]}>
             <View style={styles.who}>
               <View style={[styles.avatar, styles.avatarLarge]}>
                 <Text style={[styles.avatarText, styles.avatarTextLarge]}>{initials(name)}</Text>
@@ -79,7 +89,11 @@ export function ProfileMenu() {
             {isOwner ? (
               <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={connected ? t('connect.on') : `${t('connect.off')}. ${t('connect.title')}`}
+                  accessibilityLabel={
+                    connected
+                      ? t('connect.on')
+                      : `${t(unsaved ? 'saveShop.title' : 'connect.title')}. ${t('connect.off')}`
+                  }
                   disabled={connected}
                   onPress={() => go(() => (unsaved ? router.push('/save-shop') : setConnectOpen(true)))}
                   style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
@@ -107,8 +121,8 @@ export function ProfileMenu() {
               <MenuItem icon="settings" label={t('nav.settings')} onPress={() => go(() => router.push('/settings'))} />
             ) : null}
             <MenuItem icon="logout" label={t('settings.signOut')} danger onPress={() => go(signOut)} />
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
       <ConnectSheet visible={connectOpen} onClose={() => setConnectOpen(false)} />
     </>
@@ -150,10 +164,10 @@ const styles = themed(() => StyleSheet.create({
     justifyContent: 'center',
   },
   pressed: { opacity: 0.8 },
-  avatarText: { color: '#FFFFFF', fontWeight: '800', fontSize: typeScale.body },
-  avatarLarge: { width: 52, height: 52 },
+  avatarText: { color: colors.primaryText, fontWeight: '800', fontSize: typeScale.body },
+  avatarLarge: { width: 60, height: 60 },
   avatarTextLarge: { fontSize: typeScale.heading },
-  backdrop: { flex: 1, backgroundColor: 'rgba(30,30,28,0.35)', alignItems: 'flex-end', paddingHorizontal: spacing.lg },
+  backdrop: { flex: 1, backgroundColor: colors.scrim, alignItems: 'flex-end', paddingHorizontal: spacing.lg },
   panel: {
     width: 280,
     maxWidth: '100%',
@@ -162,11 +176,7 @@ const styles = themed(() => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     paddingVertical: spacing.sm,
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
+    ...elevation.raised,
   },
   who: {
     flexDirection: 'row',

@@ -3,12 +3,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { ChartCard, RankedBars } from '@/components/charts';
 import { Row } from '@/components/ui';
-import type { InsightPeriod, PeriodStatement } from '@/core';
+import type { PeriodStatement } from '@/core';
 import { useI18n } from '@/i18n';
 import { formatKwacha } from '@/lib/format';
 import { colors, spacing, themed, typeScale } from '@/theme/tokens';
 
-export function MoneyStatementCard({ statement, period }: { statement: PeriodStatement; period: InsightPeriod }) {
+/** `when` finishes "No money in or out ...", e.g. "today" or "in the last 7 days". */
+export function MoneyStatementCard({ statement, when }: { statement: PeriodStatement; when: string }) {
   const { t } = useI18n();
   const { moneyIn, moneyOut, left, grossProfit, expenses, stockBought, netProfit, byCategory } = statement;
   const { drawings, notShop, waiting } = statement;
@@ -22,7 +23,7 @@ export function MoneyStatementCard({ statement, period }: { statement: PeriodSta
     lost: formatKwacha(-netProfit),
   });
   const takeaway = quiet
-    ? t('statement.empty', { days: period })
+    ? t('statement.empty', { when })
     : stockBought > 0
       ? `${sentence} ${t('statement.alsoStock', { amount: formatKwacha(stockBought) })}`
       : sentence;

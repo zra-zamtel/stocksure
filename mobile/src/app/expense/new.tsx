@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -45,6 +45,7 @@ export default function NewExpenseScreen() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [saved, setSaved] = useState<{ amount: Ngwee; purpose: Purpose } | null>(null);
 
   const forShop = purpose === 'shop';
@@ -63,6 +64,7 @@ export default function NewExpenseScreen() {
   }
 
   async function save() {
+    if (busyRef.current || busy) return;
     // Checked on press: a greyed-out button would not say what is missing.
     const typed = Number.parseFloat(amount);
     if (!Number.isFinite(typed) || typed <= 0) {
@@ -74,6 +76,7 @@ export default function NewExpenseScreen() {
       return;
     }
     if (!user) return;
+    busyRef.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -103,6 +106,7 @@ export default function NewExpenseScreen() {
             : t('expense.error.save')
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

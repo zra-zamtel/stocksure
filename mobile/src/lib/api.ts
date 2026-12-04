@@ -78,6 +78,8 @@ export type ApiErrorCode =
   | 'google-invalid'
   /** Google could not be reached, or sign-in with Google is off on the server. */
   | 'google-unavailable'
+  /** The server does not have this record yet: sync, then try again. */
+  | 'conflict'
   | 'server';
 
 export class ApiError extends Error {
@@ -859,6 +861,8 @@ export type SmartInvoiceStatus =
       failedCount: number;
       waitingCount: number;
       lastSentAt: string | null;
+      /** Practice mode only: ZRA is pretending to be offline. */
+      zraOffline?: boolean;
     };
 
 async function readSmartInvoice(response: Response): Promise<SmartInvoiceStatus> {
@@ -898,6 +902,31 @@ export async function connectSmartInvoiceOnServer(input: {
   );
 }
 
+/** Send whatever ZRA has not accepted yet. */
+export async function sendSmartInvoiceNowOnServer(input: {
+  deviceToken: string;
+  shopId: string;
+}): Promise<SmartInvoiceStatus> {
+  return readSmartInvoice(
+    await postJson('/api/v1/smart-invoice/send', { shopId: input.shopId }, { Authorization: `Bearer ${input.deviceToken}` })
+  );
+}
+
+/** Practice mode only: pretend ZRA is offline, so sales wait and go when it is back. */
+export async function setSmartInvoicePracticeOffline(input: {
+  deviceToken: string;
+  shopId: string;
+  zraOffline: boolean;
+}): Promise<SmartInvoiceStatus> {
+  return readSmartInvoice(
+    await postJson(
+      '/api/v1/smart-invoice/practice',
+      { shopId: input.shopId, zraOffline: input.zraOffline },
+      { Authorization: `Bearer ${input.deviceToken}` }
+    )
+  );
+}
+
 export type SmartInvoiceSent = {
   receiptType: 'S' | 'R';
   invoiceNo: number;
@@ -914,6 +943,69 @@ export async function getSmartInvoiceSaleOnServer(input: {
   });
   if (response.ok) return ((await response.json()) as { receipts: SmartInvoiceSent[] }).receipts;
   throw new ApiError('server', 'Smart Invoice could not be reached.');
+}
+
+// ---- Pay ZRA (simulated PRN + Zamtel Money) ---------------------------------
+
+export type ZraPayment = {
+  prn: string;
+  periodId: string;
+  tpin: string;
+  amount: number;
+  prnExpiresAt: string;
+  phone: string;
+  status: 'waiting' | 'paid' | 'failed';
+  failure: string;
+  askedAt: string;
+  paidAt: string | null;
+  zraReceiptNo: string;
+  walletReference: string;
+  simulated: boolean;
+  /** Once paid: the pot entry and the closed period, as the next pull brings them. */
+  changes: Pick<SyncPullChange, 'entity' | 'entityId' | 'operation' | 'payload'>[];
+};
+
+async function readZraPayment(response: Response): Promise<ZraPayment> {
+  if (response.ok) return (await response.json()) as ZraPayment;
+  const payload = await readErrorPayload(response);
+  if (response.status === 400) throw new ApiError('validation', payload?.detail ?? 'Check the details.');
+  if (response.status === 401) throw new ApiError('unauthorized', payload?.detail ?? 'Sign in again.');
+  if (response.status === 403) throw new ApiError('forbidden', payload?.detail ?? 'Only the owner can pay ZRA.');
+  if (response.status === 409) throw new ApiError('conflict', payload?.detail ?? 'Sync first.');
+  throw new ApiError('server', payload?.detail ?? 'ZRA could not be reached.');
+}
+
+/** The latest payment for a tax period, and the TPIN the server holds. */
+export async function getZraPaymentOnServer(input: {
+  deviceToken: string;
+  shopId: string;
+  periodId: string;
+}): Promise<{ tpin: string; payment: ZraPayment | null }> {
+  const query = `shopId=${encodeURIComponent(input.shopId)}&periodId=${encodeURIComponent(input.periodId)}`;
+  const response = await getJson(`/api/v1/zra/payments?${query}`, { Authorization: `Bearer ${input.deviceToken}` });
+  if (response.ok) return (await response.json()) as { tpin: string; payment: ZraPayment | null };
+  await readZraPayment(response);
+  throw new ApiError('server', 'ZRA could not be reached.');
+}
+
+/** One tap: a PRN for what is in the pot, then the Zamtel Money prompt on the owner's phone. */
+export async function startZraPaymentOnServer(input: {
+  deviceToken: string;
+  shopId: string;
+  periodId: string;
+  phone: string;
+  tpin?: string;
+}): Promise<ZraPayment> {
+  const { deviceToken, ...body } = input;
+  return readZraPayment(await postJson('/api/v1/zra/payments', body, { Authorization: `Bearer ${deviceToken}` }));
+}
+
+export async function checkZraPaymentOnServer(input: { deviceToken: string; prn: string }): Promise<ZraPayment> {
+  return readZraPayment(
+    await getJson(`/api/v1/zra/payments/${encodeURIComponent(input.prn)}`, {
+      Authorization: `Bearer ${input.deviceToken}`,
+    })
+  );
 }
 
 // ---- Renewing the device key ------------------------------------------------
@@ -1055,6 +1147,17 @@ export type TradingRecordPayload = {
       declared_turnover: number;
       corroborated_sales: number;
       variance_vs_corroborated: number;
+      /** Records sealed before the TaxPot and Pay ZRA were linked have none of these. */
+      due_on?: string;
+      estimated_tax?: number;
+      set_aside?: number;
+      payment?: {
+        evidence: 'zra_payment' | 'zra_payment_simulated' | 'owner_recorded' | 'not_due' | 'not_paid';
+        label: string;
+        prn?: string;
+        on_time?: boolean;
+      };
+      smart_invoice?: { sales_sent: number; simulated: boolean };
     }[];
     filing: string;
     amendments: string;

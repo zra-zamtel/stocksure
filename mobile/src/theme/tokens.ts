@@ -281,6 +281,9 @@ export const elevation = {
   },
 } as const;
 
+// The Home sky's own palette, kept framework-free so its contrast is tested.
+export { skyColors } from './sky-colors';
+
 export const iconSize = { sm: 16, md: 20, lg: 24, xl: 32 } as const;
 
 // Space Grotesk is the brand face: titles and money. Body text stays on the

@@ -417,4 +417,10 @@ export const migrations: string[] = [
   CREATE INDEX idx_taxmate_message_conversation_created
     ON taxmate_message(conversation_id, created_at);
   `,
+
+  // v16 - a payment to ZRA keeps the PRN it was paid against, so the pot's
+  // history can show it. The server writes these entries; older ones stay empty.
+  `
+  ALTER TABLE tax_pot_entry ADD COLUMN reference TEXT;
+  `,
 ];

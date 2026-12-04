@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { useAuth } from '@/auth/session';
@@ -36,6 +36,7 @@ export default function CashCountScreen() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [saved, setSaved] = useState<{ counted: Ngwee; expected: Ngwee } | null>(null);
 
   const done = <Button label={t('money.cash.done')} icon="check" onPress={() => goBack(router)} />;
@@ -60,7 +61,12 @@ export default function CashCountScreen() {
     return (
       <Screen title={t('money.cash.count')} footer={done}>
         {seesMoney ? (
-          <CashResult counted={saved.counted} expected={saved.expected} openingFloat={cash.openingFloat} />
+          <CashResult
+            counted={saved.counted}
+            expected={saved.expected}
+            openingFloat={cash.openingFloat}
+            tolerance={cash.tolerance}
+          />
         ) : (
           <View style={styles.row}>
             <Icon name="check_circle" size={iconSize.xl} color={colors.success} />
@@ -94,12 +100,14 @@ export default function CashCountScreen() {
   const day = data.day;
 
   async function save() {
+    if (busyRef.current || busy) return;
     // Checked on press: a greyed-out button would not say what is missing.
     const typed = Number.parseFloat(amount);
     if (!Number.isFinite(typed)) {
       setProblem(t('reconcile.cash.enterAmount'));
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -121,6 +129,7 @@ export default function CashCountScreen() {
             : t('reconcile.error')
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -108,20 +109,23 @@ export function BigTile({
   onPress,
   tone = 'plain',
   hint,
+  disabled,
 }: {
   icon: AndroidSymbol;
   label: string;
   onPress: () => void;
   tone?: 'primary' | 'plain';
   hint?: string;
+  disabled?: boolean;
 }) {
   const primary = tone === 'primary';
   return (
     <PressScale
       onPress={onPress}
+      disabled={disabled}
       accessibilityLabel={label}
       accessibilityHint={hint}
-      style={[styles.tile, primary ? styles.tilePrimary : styles.tilePlain]}
+      style={[styles.tile, primary ? styles.tilePrimary : styles.tilePlain, disabled && styles.tileDisabled]}
     >
       <View style={[styles.tileIcon, primary ? styles.tileIconPrimary : styles.tileIconPlain]}>
         <Icon name={icon} size={iconSize.xl} color={primary ? colors.primaryText : colors.primaryInk} />
@@ -292,7 +296,14 @@ export function BottomSheet({
               <Icon name="close" size={iconSize.lg} color={colors.text} />
             </Pressable>
           </View>
-          {children}
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sheetBody}
+          >
+            {children}
+          </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
@@ -319,6 +330,7 @@ const styles = themed(() =>
       ...elevation.card,
     },
     tilePrimary: { backgroundColor: colors.primary, ...elevation.raised },
+    tileDisabled: { opacity: 0.5 },
     tileIcon: { width: touch.big, height: touch.big, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
     tileIconPlain: { backgroundColor: colors.primarySoft },
     tileIconPrimary: { backgroundColor: colors.onPrimaryTint },
@@ -332,6 +344,7 @@ const styles = themed(() =>
     sheetRoot: { flex: 1, justifyContent: 'flex-end' },
     scrim: { backgroundColor: colors.scrim },
     sheet: {
+      maxHeight: '90%',
       backgroundColor: colors.surface,
       borderTopLeftRadius: radii.xl,
       borderTopRightRadius: radii.xl,
@@ -340,6 +353,7 @@ const styles = themed(() =>
       gap: spacing.md,
       ...elevation.raised,
     },
+    sheetBody: { gap: spacing.md },
     handle: {
       alignSelf: 'center',
       width: spacing.xxl + spacing.sm,

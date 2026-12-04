@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HandOverError, useAuth } from '@/auth/session';
 import { ConnectSheet } from '@/components/connect-device';
@@ -29,6 +29,7 @@ export default function HandOverScreen() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
+  const clearingRef = useRef(false);
 
   const connected = deviceToken !== null;
   const backedUp = connected && sync.pending === 0 && sync.lastSyncAt !== null && sync.problem === null;
@@ -53,6 +54,7 @@ export default function HandOverScreen() {
   }, [db, unsaved]);
 
   async function clearPhone() {
+    if (clearingRef.current || clearing) return;
     setError(null);
     setPinError(null);
     if (!ready) {
@@ -63,6 +65,7 @@ export default function HandOverScreen() {
       setPinError(t('handOver.error.pinMissing'));
       return;
     }
+    clearingRef.current = true;
     setClearing(true);
     try {
       await handOverPhone(pin, { discardUnsaved: unsaved });
@@ -71,6 +74,7 @@ export default function HandOverScreen() {
       // and that first screen says the phone was cleared.
       router.replace('/');
     } catch (cause) {
+      clearingRef.current = false;
       setClearing(false);
       setPin('');
       if (cause instanceof HandOverError && cause.reason === 'pin') {

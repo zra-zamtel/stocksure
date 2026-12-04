@@ -59,3 +59,47 @@ class SmartInvoiceReceipt(models.Model):
             models.UniqueConstraint(fields=["sale", "receipt_type"], name="uniq_si_receipt_per_sale_type"),
             models.UniqueConstraint(fields=["shop", "invoice_no"], name="uniq_si_invoice_no"),
         ]
+
+
+# ---- ZRA's side of the sandbox ----------------------------------------------
+# What a real VSDC and ZRA would remember. Only SimulatedVsdc reads and writes
+# these; StockSure's own records are the two models above.
+
+
+class SandboxDevice(models.Model):
+    """A VSDC device the sandbox has registered, one per TPIN and branch."""
+
+    tpin = models.CharField(max_length=10)
+    branch_id = models.CharField(max_length=3)
+    device_serial = models.CharField(max_length=40)
+    sdc_id = models.CharField(max_length=20)
+    mrc_no = models.CharField(max_length=20)
+    # Receipt counters: one per receipt type (S, R) and one across both.
+    sale_receipts = models.PositiveIntegerField(default=0)
+    refund_receipts = models.PositiveIntegerField(default=0)
+    total_receipts = models.PositiveIntegerField(default=0)
+    # Practice only: pretend ZRA cannot be reached, to show sales waiting.
+    offline = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tpin", "branch_id"], name="uniq_sandbox_device_branch"),
+        ]
+
+
+class SandboxInvoice(models.Model):
+    """An invoice the sandbox accepted, so it can refuse a repeat (994)."""
+
+    device = models.ForeignKey(SandboxDevice, on_delete=models.CASCADE, related_name="invoices")
+    invoice_no = models.PositiveIntegerField()
+    receipt_type = models.CharField(max_length=1)
+    original_invoice_no = models.PositiveIntegerField(default=0)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    receipt_no = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["device", "invoice_no"], name="uniq_sandbox_invoice_no"),
+        ]

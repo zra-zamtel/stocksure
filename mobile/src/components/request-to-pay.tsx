@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
@@ -8,6 +8,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/session';
 import { isValidPhone, newId, normalisePhone, type Provider } from '@/core';
 import { useI18n } from '@/i18n';
@@ -19,6 +20,10 @@ import { DetectedNetwork, NetworkOption, WALLET_NAMES } from './network-mark';
 import { Button, Field, FormError, Icon, TextLink } from './ui';
 
 const POLL_MS = 2000;
+/** Stop spinning and offer fallback options if the customer hasn't answered after 90s. */
+const WAIT_TIMEOUT_MS = 90_000;
+/** Show an offline notice after this many consecutive failed status checks. */
+const POLL_ERROR_LIMIT = 3;
 /** How long the "Paid" tick stays up before the sale is saved and the dialog closes. */
 const PAID_PAUSE_MS = 1100;
 const PROVIDERS: Provider[] = ['MTN', 'Airtel', 'Zamtel'];
@@ -75,6 +80,7 @@ export function RequestToPayDialog({
   onManual: (input: { provider: Provider; reference: string }) => void;
 }) {
   const { t } = useI18n();
+  const insets = useSafeAreaInsets();
   const { deviceToken, user } = useAuth();
   const [phase, setPhase] = useState<Phase>('form');
   const [needsConnect, setNeedsConnect] = useState(false);
@@ -82,8 +88,15 @@ export function RequestToPayDialog({
   const [provider, setProvider] = useState<Provider>(initialProvider);
   const [reference, setReference] = useState('');
   const [request, setRequest] = useState<PaymentRequest | null>(null);
+  // What the customer paid, kept until the sale is handed to the parent.
+  const [paidResult, setPaidResult] = useState<PaidRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [pollErrors, setPollErrors] = useState(0);
+  const [timedOut, setTimedOut] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
+  const [submittingManual, setSubmittingManual] = useState(false);
+  const sendingRef = useRef(false);
   // The fee passed on to the customer, from the server so it always matches
   // what the request will charge. Null until known (or with no internet).
   const [quote, setQuote] = useState<{ fee: number; charged: number; feePercent: string } | null>(null);
@@ -108,47 +121,65 @@ export function RequestToPayDialog({
     onPaidRef.current = onPaid;
   }, [onPaid]);
 
-  // Ask the server every two seconds until the customer answers.
+  // Ask the server every two seconds until the customer answers or we time out.
   useEffect(() => {
-    if (phase !== 'waiting' || !request || !deviceToken) return;
+    if (phase !== 'waiting' || !request || !deviceToken || timedOut) return;
     let stopped = false;
-    let paidTimer: ReturnType<typeof setTimeout> | undefined;
-    const timer = setInterval(() => {
+
+    const checkOnce = () => {
       paymentRequestStatusOnServer({ id: request.id, deviceToken })
         .then((next) => {
-          if (stopped || next.status === 'pending') return;
+          if (stopped) return;
+          setPollErrors(0);
+          if (next.status === 'pending') return;
           stopped = true;
           clearInterval(timer);
+          clearTimeout(timeout);
           if (next.status === 'successful') {
+            setPaidResult({
+              reference: next.reference,
+              phone: next.phone,
+              amount: next.amount,
+              fee: next.fee,
+              provider: next.provider,
+              at: next.completedAt ?? new Date().toISOString(),
+            });
             setPhase('paid');
-            // Let the tick register before the dialog closes on the saved sale.
-            paidTimer = setTimeout(
-              () =>
-                onPaidRef.current({
-                  reference: next.reference,
-                  phone: next.phone,
-                  amount: next.amount,
-                  fee: next.fee,
-                  provider: next.provider,
-                  at: next.completedAt ?? new Date().toISOString(),
-                }),
-              PAID_PAUSE_MS,
-            );
           } else {
             setFailure(next.status === 'expired' ? t('rtp.expired') : next.reason || t('rtp.failed'));
             setPhase('failed');
           }
         })
         .catch(() => {
-          // A missed poll is retried on the next tick; the server keeps the answer.
+          if (!stopped) setPollErrors((count) => count + 1);
         });
-    }, POLL_MS);
+    };
+
+    const timer = setInterval(checkOnce, POLL_MS);
+    const timeout = setTimeout(() => {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      setTimedOut(true);
+    }, WAIT_TIMEOUT_MS);
+    if (pollAttempt > 0) checkOnce();
+
     return () => {
       stopped = true;
       clearInterval(timer);
-      if (paidTimer) clearTimeout(paidTimer);
+      clearTimeout(timeout);
     };
-  }, [deviceToken, phase, request, t]);
+  }, [deviceToken, phase, pollAttempt, request, t, timedOut]);
+
+  // Paid: let the tick register, then hand the sale to the parent to save.
+  // This lives in its own effect. Scheduled inside the polling effect above,
+  // the switch to 'paid' restarted that effect, its cleanup cancelled the
+  // timer, and the sheet stayed on "Saving the sale…" for good.
+  useEffect(() => {
+    if (phase !== 'paid' || !paidResult) return;
+    const timer = setTimeout(() => onPaidRef.current(paidResult), PAID_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [phase, paidResult]);
 
   function changePhone(value: string) {
     setPhone(value);
@@ -168,10 +199,12 @@ export function RequestToPayDialog({
   }
 
   async function send(tokenOverride?: string) {
+    if (sendingRef.current || phase === 'sending') return;
     setError(null);
     const token = tokenOverride ?? (needsConnect ? null : deviceToken);
     if (!isValidPhone(phone)) return setError(t('rtp.error.phone'));
     if (!token) return askToConnect();
+    sendingRef.current = true;
     setPhase('sending');
     try {
       const created = await requestToPayOnServer({
@@ -182,6 +215,9 @@ export function RequestToPayDialog({
         deviceToken: token,
       });
       setRequest(created);
+      setPollErrors(0);
+      setTimedOut(false);
+      setPollAttempt(0);
       if (created.fee !== undefined && created.charged !== undefined) {
         setQuote((current) => ({
           fee: created.fee ?? 0,
@@ -200,7 +236,15 @@ export function RequestToPayDialog({
             ? cause.message
             : t('rtp.error.server'),
       );
+    } finally {
+      sendingRef.current = false;
     }
+  }
+
+  function submitManual() {
+    if (submittingManual) return;
+    setSubmittingManual(true);
+    onManual({ provider, reference: reference.trim() });
   }
 
   const hasFee = Boolean(quote && quote.fee > 0);
@@ -211,9 +255,25 @@ export function RequestToPayDialog({
   const blocking = phase === 'sending' || phase === 'paid';
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={blocking ? () => undefined : onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="slide"
+      onRequestClose={blocking ? () => undefined : onClose}
+    >
+      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
+        <View
+          accessibilityViewIsModal
+          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg }]}
+        >
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sheetContent}
+          >
           <Text style={styles.eyebrow}>{t('rtp.title')}</Text>
           <Text style={styles.amount}>{formatKwacha(charged)}</Text>
           {hasFee && quote ? (
@@ -282,15 +342,45 @@ export function RequestToPayDialog({
 
           {phase === 'waiting' ? (
             <Animated.View entering={FadeIn.duration(160)} style={styles.status}>
-              <Pulse />
+              {timedOut ? (
+                <View style={[styles.badge, styles.badgeFailed]}>
+                  <Icon name="schedule" size={32} color={colors.danger} />
+                </View>
+              ) : (
+                <Pulse />
+              )}
               <Text style={styles.statusTitle} accessibilityLiveRegion="polite">
-                {t('rtp.waitingTitle')}
+                {timedOut ? t('rtp.timeoutTitle') : t('rtp.waitingTitle')}
               </Text>
               <Text style={styles.statusBody}>
-                {t('rtp.waitingBody', { phone: request?.phone ?? normalisePhone(phone) })}
+                {timedOut
+                  ? t('rtp.timeoutBody', { phone: request?.phone ?? normalisePhone(phone) })
+                  : t('rtp.waitingBody', { phone: request?.phone ?? normalisePhone(phone) })}
               </Text>
+              {!timedOut && pollErrors >= POLL_ERROR_LIMIT ? <FormError message={t('rtp.waitingOffline')} /> : null}
+              <Text style={styles.waitHint}>{t('rtp.cancelWarning')}</Text>
               <View style={styles.actions}>
-                <Button label={t('rtp.cancelRequest')} variant="secondary" onPress={() => setPhase('form')} />
+                {timedOut ? (
+                  <Button
+                    label={t('rtp.checkAgain')}
+                    onPress={() => {
+                      setPollErrors(0);
+                      setTimedOut(false);
+                      setPollAttempt((count) => count + 1);
+                    }}
+                  />
+                ) : null}
+                <Button
+                  label={t('rtp.alreadyPaid')}
+                  variant="secondary"
+                  onPress={() => setPhase('manual')}
+                />
+                <View style={styles.links}>
+                  <TextLink
+                    label={timedOut ? t('rtp.sendAgain') : t('rtp.cancelRequest')}
+                    onPress={() => setPhase('form')}
+                  />
+                </View>
               </View>
             </Animated.View>
           ) : null}
@@ -298,7 +388,7 @@ export function RequestToPayDialog({
           {phase === 'paid' ? (
             <Animated.View entering={FadeIn.duration(160)} style={styles.status}>
               <View style={[styles.badge, styles.badgePaid]}>
-                <Icon name="check" size={32} color={colors.primaryText} />
+                <Icon name="check" size={32} color={colors.onInverse} />
               </View>
               <Text style={styles.statusTitle} accessibilityLiveRegion="assertive">
                 {t('rtp.paidTitle')}
@@ -318,7 +408,10 @@ export function RequestToPayDialog({
               <Text style={styles.statusBody}>{failure}</Text>
               <View style={styles.actions}>
                 <Button label={t('rtp.sendAgain')} onPress={() => setPhase('form')} />
-                <Button label={t('common.cancel')} variant="secondary" onPress={onClose} />
+                <Button label={t('rtp.alreadyPaid')} variant="secondary" onPress={() => setPhase('manual')} />
+                <View style={styles.links}>
+                  <TextLink label={t('common.cancel')} onPress={onClose} />
+                </View>
               </View>
             </Animated.View>
           ) : null}
@@ -348,15 +441,17 @@ export function RequestToPayDialog({
               />
               <Button
                 label={t('rtp.recordSale')}
-                onPress={() => onManual({ provider, reference: reference.trim() })}
+                loading={submittingManual}
+                onPress={submitManual}
               />
               <View style={styles.links}>
                 <TextLink label={t('rtp.backToRequest')} accent onPress={() => setPhase('form')} />
               </View>
             </Animated.View>
           ) : null}
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -378,15 +473,16 @@ function Pulse() {
 }
 
 const styles = themed(() => StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(30, 30, 28, 0.45)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
   sheet: {
+    maxHeight: '90%',
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.lg * 1.5,
     borderTopRightRadius: radii.lg * 1.5,
-    padding: spacing.xl,
-    paddingBottom: spacing.xxl,
-    gap: spacing.xs,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
   },
+  sheetContent: { gap: spacing.xs },
   eyebrow: {
     fontSize: typeScale.label,
     fontWeight: '800',
@@ -424,4 +520,5 @@ const styles = themed(() => StyleSheet.create({
   badgeMarkFailed: { color: colors.danger },
   statusTitle: { fontSize: typeScale.heading, fontWeight: '700', color: colors.text, textAlign: 'center' },
   statusBody: { fontSize: typeScale.body, color: colors.textMuted, textAlign: 'center', lineHeight: 22 },
+  waitHint: { fontSize: typeScale.caption, color: colors.textMuted, textAlign: 'center', lineHeight: 18 },
 }));

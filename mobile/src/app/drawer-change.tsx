@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { usePermissionGuard } from '@/auth/permissions';
 import { Notice } from '@/components/auth';
@@ -24,6 +24,7 @@ export default function DrawerChangeScreen() {
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   if (!shop) {
     return (
@@ -36,6 +37,8 @@ export default function DrawerChangeScreen() {
   const amount = draft ?? (shop.cashFloat ? String(shop.cashFloat / 100) : '');
 
   async function save() {
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -51,6 +54,7 @@ export default function DrawerChangeScreen() {
             ? cause.message
             : t('reconcile.error')
       );
+      busyRef.current = false;
       setBusy(false);
     }
   }

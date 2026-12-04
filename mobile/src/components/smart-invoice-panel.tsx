@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Field, Icon, Pill, Row, SectionTitle } from '@/components/ui';
+import { Button, Card, Choice, Field, Icon, Pill, Row, SectionTitle } from '@/components/ui';
 import { useShop } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
@@ -14,6 +14,8 @@ import {
   ApiError,
   connectSmartInvoiceOnServer,
   getSmartInvoiceStatusOnServer,
+  sendSmartInvoiceNowOnServer,
+  setSmartInvoicePracticeOffline,
   type SmartInvoiceStatus,
 } from '@/lib/api';
 import { formatDateTime, formatDay } from '@/lib/format';
@@ -133,9 +135,34 @@ export function SmartInvoicePanel() {
     setBusy(true);
     setError(null);
     try {
+      // Up first, so the server has every sale; then send; then bring the
+      // receipt numbers down.
       await syncRenewing(deviceToken);
+      if (shop) {
+        setStatus(
+          await withKey(deviceToken, (key) => sendSmartInvoiceNowOnServer({ deviceToken: key, shopId: shop.id }))
+        );
+      }
       await syncRenewing(deviceToken);
-      await load();
+    } catch (cause) {
+      setError(describe(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Practice only: make ZRA stop answering, or come back and take what waited. */
+  async function setOffline(zraOffline: boolean) {
+    if (busy || !deviceToken || !shop) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(
+        await withKey(deviceToken, (key) =>
+          setSmartInvoicePracticeOffline({ deviceToken: key, shopId: shop.id, zraOffline })
+        )
+      );
+      if (!zraOffline) await syncRenewing(deviceToken).catch(() => undefined);
     } catch (cause) {
       setError(describe(cause));
     } finally {
@@ -164,7 +191,10 @@ export function SmartInvoicePanel() {
             <Stat value={connected.waitingCount} label={t('si.stat.waiting')} tone="warning" />
             <Stat value={connected.refundCount} label={t('si.stat.refunds')} tone="neutral" />
           </View>
-          {connected.waitingCount > 0 ? <Notice tone="info">{t('si.waitingHint')}</Notice> : null}
+          {connected.zraOffline ? <Notice tone="warning">{t('si.offlineOn')}</Notice> : null}
+          {connected.waitingCount > 0 && !connected.zraOffline ? (
+            <Notice tone="info">{t('si.waitingHint')}</Notice>
+          ) : null}
           {connected.failedCount > 0 ? (
             <Notice tone="warning">{t('si.failed', { count: connected.failedCount })}</Notice>
           ) : null}
@@ -186,6 +216,20 @@ export function SmartInvoicePanel() {
             disabled={busy}
             onPress={() => void sendNow()}
           />
+
+          {connected.simulated ? (
+            <>
+              <SectionTitle>{t('si.practiceTitle')}</SectionTitle>
+              <Choice
+                kind="checkbox"
+                icon="cloud_off"
+                label={t('si.offlineSwitch')}
+                selected={Boolean(connected.zraOffline)}
+                onPress={() => void setOffline(!connected.zraOffline)}
+              />
+              <Text style={styles.muted}>{t('si.offlineHint')}</Text>
+            </>
+          ) : null}
         </>
       ) : (
         <>

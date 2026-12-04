@@ -8,7 +8,14 @@ from apps.sync.models import Sale
 from apps.sync.services import is_owner, resolve_shop
 
 from .models import SmartInvoiceReceipt
-from .services import SmartInvoiceError, connect, phone_payload, status_for
+from .services import (
+    SmartInvoiceError,
+    connect,
+    phone_payload,
+    send_waiting,
+    set_zra_offline,
+    status_for,
+)
 
 
 def _owner_shop(request, shop_id):
@@ -76,3 +83,42 @@ class SmartInvoiceSaleView(APIView):
         return Response(
             {"receipts": [{**phone_payload(r), "request": r.request} for r in receipts]}
         )
+
+
+class SmartInvoiceSendView(APIView):
+    """POST /api/v1/smart-invoice/send {shopId}
+
+    Send now whatever ZRA has not accepted yet.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        shop, refused = _owner_shop(request, request.data.get("shopId"))
+        if refused:
+            return refused
+        send_waiting(shop)
+        return Response(status_for(shop))
+
+
+class SmartInvoicePracticeView(APIView):
+    """POST /api/v1/smart-invoice/practice {shopId, zraOffline}
+
+    Practice mode only: pretend ZRA is offline, so sales wait and then go
+    through when it is back.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        shop, refused = _owner_shop(request, request.data.get("shopId"))
+        if refused:
+            return refused
+        offline = request.data.get("zraOffline")
+        if not isinstance(offline, bool):
+            return Response({"code": "validation", "detail": "zraOffline must be true or false."}, status=400)
+        try:
+            set_zra_offline(shop, offline)
+        except SmartInvoiceError as exc:
+            return Response({"code": "not_practice", "detail": str(exc)}, status=400)
+        return Response(status_for(shop))

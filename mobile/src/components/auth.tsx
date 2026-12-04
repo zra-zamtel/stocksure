@@ -200,6 +200,7 @@ export function PinBoxes({
   disabled,
   error,
   success,
+  maxLength = MAX_PIN_LENGTH,
 }: {
   label: string;
   value: string;
@@ -214,9 +215,11 @@ export function PinBoxes({
   error?: string | null;
   /** The PIN was right: the boxes turn green before the next screen. */
   success?: boolean;
+  /** Maximum PIN digits; defaults to MAX_PIN_LENGTH (6), pass 4 for USSD PINs. */
+  maxLength?: number;
 }) {
   // Once right, the row stays at the length that was typed.
-  const boxes = success ? value.length : Math.min(MAX_PIN_LENGTH, Math.max(MIN_PIN, value.length + 1));
+  const boxes = success ? value.length : Math.min(maxLength, Math.max(Math.min(MIN_PIN, maxLength), value.length + 1));
   const shakeStyle = useShake(shakeKey);
 
   return (
@@ -225,7 +228,7 @@ export function PinBoxes({
       <Animated.View style={[styles.pinRow, shakeStyle]}>
         {Array.from({ length: boxes }, (_, index) => {
           const filled = index < value.length;
-          const active = !success && index === Math.min(value.length, MAX_PIN_LENGTH - 1);
+          const active = !success && index === Math.min(value.length, maxLength - 1);
           return (
             <EntryBox
               key={index}
@@ -245,9 +248,9 @@ export function PinBoxes({
         {/* The real input covers the boxes, so a tap anywhere focuses it. */}
         <TextInput
           value={value}
-          onChangeText={(text) => onChange(normalisePin(text))}
+          onChangeText={(text) => onChange(normalisePin(text).slice(0, maxLength))}
           keyboardType="number-pad"
-          maxLength={MAX_PIN_LENGTH}
+          maxLength={maxLength}
           autoFocus={autoFocus}
           secureTextEntry
           caretHidden
@@ -296,7 +299,11 @@ export function Notice({
 }) {
   const look = NOTICE[tone];
   return (
-    <View style={[styles.notice, { backgroundColor: look.bg }]} accessibilityLiveRegion="polite">
+    <View
+      style={[styles.notice, { backgroundColor: look.bg }]}
+      accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      accessibilityLiveRegion="polite"
+    >
       <View style={styles.noticeRow}>
         <Icon name={look.icon} size={20} color={look.ink} />
         <Text style={[styles.noticeText, { color: tone === 'info' ? colors.text : look.ink }]}>{children}</Text>

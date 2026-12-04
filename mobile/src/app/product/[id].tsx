@@ -2,7 +2,7 @@ import * as Print from 'expo-print';
 import { router, useLocalSearchParams } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { usePermissionGuard } from '@/auth/permissions';
@@ -89,6 +89,7 @@ export default function ProductScreen() {
   const [message, setMessage] = useFlash();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   // Which photo button is working, so only that one shows its spinner.
   const [photoBusy, setPhotoBusy] = useState<'camera' | 'library' | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -99,7 +100,7 @@ export default function ProductScreen() {
   const usesBatch = profile.modules.includes('batch');
 
   async function handleRestock() {
-    if (!selectedVariant) return;
+    if (!selectedVariant || submittingRef.current || submitting) return;
     setSubmitError(null);
     setMessage(null);
     try {
@@ -108,23 +109,27 @@ export default function ProductScreen() {
       setSubmitError(t('permission.denied'));
       return;
     }
+    const parsedQuantity = Number.parseInt(quantity, 10);
+    if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+      setSubmitError(t('products.restockError.quantity'));
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       // An empty price keeps the current one; anything typed must be a real price.
       const typedPrice = buyPrice.trim() === '' ? null : parsePrice(buyPrice);
       if (typedPrice && !typedPrice.ok) {
         setSubmitError(t(`price.error.${typedPrice.error}`, { field: t('products.restockPrice') }));
-        setSubmitting(false);
         return;
       }
       if (usesExpiry && restockExpiry.trim() && !isValidIsoDate(restockExpiry)) {
         setSubmitError(t('product.new.error.expiry'));
-        setSubmitting(false);
         return;
       }
       const result = await restockVariant(db, {
         variantId: selectedVariant.id,
-        quantity: Number.parseInt(quantity, 10),
+        quantity: parsedQuantity,
         buyPrice: typedPrice ? typedPrice.ngwee : undefined,
         note: note.trim() || undefined,
         expiryDate: usesExpiry ? restockExpiry.trim() || undefined : undefined,
@@ -142,8 +147,9 @@ export default function ProductScreen() {
       reloadProducts();
       reloadMovements();
     } catch (cause) {
-      setSubmitError(cause instanceof Error ? cause.message : 'Could not restock');
+      setSubmitError(cause instanceof Error ? cause.message : t('state.error.message'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
