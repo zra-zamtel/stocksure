@@ -4,8 +4,10 @@ import { useCallback, useRef, useState } from 'react';
 import {
   buildInsights,
   can,
+  dayAt,
   isValidIsoDate,
   localDayBounds,
+  monthGrid,
   periodDays,
   previousPeriodDays,
   type InsightPeriod,
@@ -32,6 +34,7 @@ import {
   getShop,
   getTaxPotView,
   insightRows,
+  saleDays,
   listMovements,
   listProductsWithStock,
   listSales,
@@ -317,27 +320,42 @@ export function useOpenQuestions(viewer: { id: string; role: Role } | null, refr
 }
 
 /** Money in and out for the same days the insights cover. */
-export function useMoneyStatement(period: InsightPeriod, viewer: { role: Role } | null) {
+export function useMoneyStatement(period: InsightPeriod, end: string, viewer: { role: Role } | null) {
   return useQuery<PeriodStatement | null>(
     null,
     async (db) => {
       if (!viewer) return null;
-      const days = periodDays(period);
+      const days = periodDays(period, dayAt(end));
       return moneyStatement(db, viewer, days[0], days[days.length - 1]);
     },
-    [period, viewer?.role]
+    [period, end, viewer?.role]
   );
 }
 
-/** Owner insights for the last 7 or 30 days, compared with the period before. */
-export function useInsights(period: InsightPeriod) {
+/** The days in a month ("2026-12") that had sales, for the calendar's dots. */
+export function useSaleDays(month: string) {
+  return useQuery<string[]>(
+    [],
+    async (db) => {
+      const days = monthGrid(month).flat().filter((day): day is string => day !== null);
+      return saleDays(db, days[0], days[days.length - 1]);
+    },
+    [month]
+  );
+}
+
+/**
+ * Owner insights for 1, 7 or 30 days ending on `end` (a local day), compared
+ * with the same stretch just before.
+ */
+export function useInsights(period: InsightPeriod, end: string) {
   return useQuery<Insights | null>(
     null,
     async (db) => {
-      const now = new Date();
-      const [since] = localDayBounds(previousPeriodDays(period, now)[0]);
-      return buildInsights(await insightRows(db, since), period, now);
+      const at = dayAt(end);
+      const [since] = localDayBounds(previousPeriodDays(period, at)[0]);
+      return buildInsights(await insightRows(db, since), period, at);
     },
-    [period]
+    [period, end]
   );
 }

@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   ChartCard,
   ColumnChart,
@@ -14,13 +14,22 @@ import {
   type RankedItem,
 } from '@/components/charts';
 import { useAuth } from '@/auth/session';
+import { DayPickerSheet } from '@/components/day-picker-sheet';
 import { MoneyStatementCard } from '@/components/money-statement';
-import { EmptyState, ErrorState, IconButton, LoadingList, Screen } from '@/components/ui';
-import { change, type InsightPeriod, type Insights, type PaymentKey, type PeriodStatement } from '@/core';
+import { EmptyState, ErrorState, Icon, IconButton, LoadingList, Screen, TextLink } from '@/components/ui';
+import {
+  change,
+  shiftDay,
+  todayLocal,
+  type InsightPeriod,
+  type Insights,
+  type PaymentKey,
+  type PeriodStatement,
+} from '@/core';
 import { useInsights, useMoneyStatement } from '@/db/hooks';
 import { useI18n } from '@/i18n';
 import { formatCount, formatKwacha } from '@/lib/format';
-import { spacing } from '@/theme/tokens';
+import { colors, radii, spacing, themed, touch, typeScale } from '@/theme/tokens';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 type ProductMetric = 'sales' | 'profit' | 'units';
@@ -37,23 +46,50 @@ export default function InsightsScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const [period, setPeriod] = useState<InsightPeriod>(7);
+  const today = todayLocal();
+  // The last day shown; the arrows step it back and forward by one period.
+  const [end, setEnd] = useState(today);
   const [metric, setMetric] = useState<ProductMetric>('sales');
   const [timeView, setTimeView] = useState<TimeView>('hour');
-  const { data, loading, error, reload } = useInsights(period);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const { data, loading, error, reload } = useInsights(period, end);
   const { user, can } = useAuth();
-  const { data: statement } = useMoneyStatement(period, can('money.insights') ? user : null);
+  const { data: statement } = useMoneyStatement(period, end, can('money.insights') ? user : null);
+  const words = windowWords(t, period, end, today);
 
   const back = <IconButton name="close" label={t('common.back')} onPress={() => goBack(router)} />;
 
   return (
-    <Screen title={t('insights.title')} subtitle={t('insights.subtitle', { days: period })} action={back}>
+    <Screen
+      title={t('insights.title')}
+      subtitle={period === 1 ? t('insights.subtitleDay') : t('insights.subtitle', { days: period })}
+      action={back}
+    >
       <Toggle
         options={[
+          { value: 1 as InsightPeriod, label: t('insights.period.1') },
           { value: 7 as InsightPeriod, label: t('insights.period.7') },
           { value: 30 as InsightPeriod, label: t('insights.period.30') },
         ]}
         value={period}
         onChange={setPeriod}
+      />
+      <DateStepper
+        label={words.label}
+        onEarlier={() => setEnd(shiftDay(end, -period))}
+        // Never past today: there is nothing to show yet.
+        onLater={end < today ? () => setEnd(minDay(shiftDay(end, period), today)) : undefined}
+        onToday={end < today ? () => setEnd(today) : undefined}
+        onCalendar={() => setCalendarOpen(true)}
+        t={t}
+      />
+      <DayPickerSheet
+        visible={calendarOpen}
+        // In 7 and 30 days the picked day is the last one shown.
+        title={period === 1 ? t('insights.pickDay') : t('insights.pickEnd', { days: period })}
+        selected={end}
+        onPick={setEnd}
+        onClose={() => setCalendarOpen(false)}
       />
 
       {error ? (
@@ -71,6 +107,8 @@ export default function InsightsScreen() {
         <Body
           data={data}
           statement={statement}
+          words={words}
+          today={today}
           t={t}
           metric={metric}
           onMetric={setMetric}
@@ -85,6 +123,8 @@ export default function InsightsScreen() {
 function Body({
   data,
   statement,
+  words,
+  today,
   t,
   metric,
   onMetric,
@@ -93,6 +133,8 @@ function Body({
 }: {
   statement: PeriodStatement | null;
   data: Insights;
+  words: WindowWords;
+  today: string;
   t: Translate;
   metric: ProductMetric;
   onMetric: (metric: ProductMetric) => void;
@@ -100,7 +142,7 @@ function Body({
   onTimeView: (view: TimeView) => void;
 }) {
   const { current, previous, period } = data;
-  const vs = t('insights.vs', { days: period });
+  const vs = period === 1 ? t('insights.vsDay') : t('insights.vs', { days: period });
   const hasSales = current.saleCount > 0;
 
   return (
@@ -134,28 +176,109 @@ function Body({
       </View>
 
       {/* Shown with no sales too: money can go out on a quiet week. */}
-      {statement ? <MoneyStatementCard statement={statement} period={period} /> : null}
+      {statement ? <MoneyStatementCard statement={statement} when={words.when} /> : null}
 
       {!hasSales ? (
         <EmptyState
           icon="bar_chart"
           title={t('insights.empty.title')}
-          message={t('insights.empty', { days: period })}
+          message={t('insights.empty', { when: words.when })}
         />
       ) : (
         <>
-          <DailyCard data={data} t={t} />
+          {/* One bar is not a chart: a single day skips straight to its hours. */}
+          {period === 1 ? null : <DailyCard data={data} t={t} today={today} />}
           <ProductsCard data={data} t={t} metric={metric} onMetric={onMetric} />
-          <TimingCard data={data} t={t} view={timeView} onView={onTimeView} />
+          <TimingCard data={data} t={t} view={period === 1 ? 'hour' : timeView} onView={period === 1 ? undefined : onTimeView} />
           <PaymentsCard data={data} t={t} />
         </>
       )}
-      <ShelfCard data={data} t={t} />
+      <ShelfCard data={data} t={t} span={words.span} />
     </>
   );
 }
 
 /* ---------------------------------------------------------------- */
+
+const minDay = (a: string, b: string) => (a < b ? a : b);
+
+interface WindowWords {
+  /** What the stepper shows: "Today", "Wed 2 Dec", "Last 7 days", "26 Nov – 2 Dec". */
+  label: string;
+  /** Ends a sentence: "No sales {when}." */
+  when: string;
+  /** "{sold} sold {span}": how long the window is. */
+  span: string;
+}
+
+function windowWords(t: Translate, period: InsightPeriod, end: string, today: string): WindowWords {
+  const named = (day: string) => `${t(`insights.weekday.${weekdayIndex(day)}`)} ${shortDate(day)}`;
+  if (period === 1) {
+    if (end === today) return { label: t('common.today'), when: t('insights.when.today'), span: t('insights.when.today') };
+    const label = end === shiftDay(today, -1) ? t('common.yesterday') : named(end);
+    return { label, when: t('insights.when.day', { day: named(end) }), span: t('insights.span.day') };
+  }
+  const span = t('insights.span.days', { days: period });
+  if (end === today) return { label: t('insights.lastDays', { days: period }), when: t('insights.when.last', { days: period }), span };
+  const from = shortDate(shiftDay(end, 1 - period));
+  const to = shortDate(end);
+  return { label: `${from} – ${to}`, when: t('insights.when.range', { from, to }), span };
+}
+
+/** Back and forward through time, one period at a time. */
+function DateStepper({
+  label,
+  onEarlier,
+  onLater,
+  onToday,
+  onCalendar,
+  t,
+}: {
+  label: string;
+  onEarlier: () => void;
+  /** Missing when already at today. */
+  onLater?: () => void;
+  onToday?: () => void;
+  onCalendar: () => void;
+  t: Translate;
+}) {
+  return (
+    <View style={styles.stepper}>
+      <View style={styles.stepperRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('insights.earlier')}
+          onPress={onEarlier}
+          style={({ pressed }) => [styles.arrow, pressed && styles.arrowPressed]}
+        >
+          <Icon name="chevron_left" color={colors.text} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}. ${t('insights.openCalendar')}`}
+          onPress={onCalendar}
+          style={({ pressed }) => [styles.stepperDate, pressed && styles.arrowPressed]}
+        >
+          <Icon name="calendar_month" size={20} color={colors.primaryInk} />
+          <Text style={styles.stepperLabel} accessibilityLiveRegion="polite">
+            {label}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('insights.later')}
+          accessibilityState={{ disabled: !onLater }}
+          disabled={!onLater}
+          onPress={onLater}
+          style={({ pressed }) => [styles.arrow, pressed && styles.arrowPressed, !onLater && styles.arrowOff]}
+        >
+          <Icon name="chevron_right" color={colors.text} />
+        </Pressable>
+      </View>
+      {onToday ? <TextLink label={t('insights.backToToday')} onPress={onToday} /> : null}
+    </View>
+  );
+}
 
 const tickKwacha = (ngwee: number) => compactNumber(ngwee / 100);
 
@@ -169,15 +292,15 @@ function shortDate(day: string) {
   return new Intl.DateTimeFormat('en-ZM', { day: 'numeric', month: 'short' }).format(new Date(y, m - 1, d));
 }
 
-function DailyCard({ data, t }: { data: Insights; t: Translate }) {
+function DailyCard({ data, t, today }: { data: Insights; t: Translate; today: string }) {
   const points: ColumnPoint[] = data.daily.map((point, index) => {
     const weekday = t(`insights.weekday.${weekdayIndex(point.day)}`);
-    const isLast = index === data.daily.length - 1;
+    const isToday = point.day === today;
     const label =
       data.period === 7 ? weekday : index % 7 === (data.daily.length - 1) % 7 ? String(Number(point.day.slice(8))) : '';
     return {
       key: point.day,
-      label: isLast ? t('insights.today') : label,
+      label: isToday ? t('insights.today') : label,
       value: point.sales,
       describe: t('insights.daily.describe', {
         day: `${weekday} ${shortDate(point.day)}`,
@@ -267,7 +390,8 @@ function TimingCard({
   data: Insights;
   t: Translate;
   view: TimeView;
-  onView: (view: TimeView) => void;
+  /** Left out for a single day, where only the hours make sense. */
+  onView?: (view: TimeView) => void;
 }) {
   let points: ColumnPoint[];
   let peak: number;
@@ -309,14 +433,16 @@ function TimingCard({
       title={t('insights.timing.title')}
       takeaway={takeaway}
       control={
-        <Toggle
-          options={[
-            { value: 'hour' as TimeView, label: t('insights.timing.byHour') },
-            { value: 'weekday' as TimeView, label: t('insights.timing.byDay') },
-          ]}
-          value={view}
-          onChange={onView}
-        />
+        onView ? (
+          <Toggle
+            options={[
+              { value: 'hour' as TimeView, label: t('insights.timing.byHour') },
+              { value: 'weekday' as TimeView, label: t('insights.timing.byDay') },
+            ]}
+            value={view}
+            onChange={onView}
+          />
+        ) : undefined
       }
     >
       <ColumnChart key={view} points={points} initialIndex={peak} formatTick={tickKwacha} />
@@ -344,7 +470,7 @@ function PaymentsCard({ data, t }: { data: Insights; t: Translate }) {
   );
 }
 
-function ShelfCard({ data, t }: { data: Insights; t: Translate }) {
+function ShelfCard({ data, t, span }: { data: Insights; t: Translate; span: string }) {
   const total = data.shelf.reduce((sum, item) => sum + item.value, 0);
   const idle = data.shelf.filter((item) => item.soldUnits === 0).length;
   const items: RankedItem[] = data.shelf.slice(0, TOP).map((item) => ({
@@ -354,10 +480,10 @@ function ShelfCard({ data, t }: { data: Insights; t: Translate }) {
     valueLabel: formatKwacha(item.value),
     note:
       item.soldUnits > 0
-        ? t('insights.shelf.sold', { units: item.units, sold: item.soldUnits, days: data.period })
+        ? t('insights.shelf.sold', { units: item.units, sold: item.soldUnits, span })
         : t('insights.shelf.onHand', { units: item.units }),
     flag:
-      item.soldUnits === 0 ? { label: t('insights.shelf.idle', { days: data.period }), tone: 'warning' } : undefined,
+      item.soldUnits === 0 ? { label: t('insights.shelf.idle', { span }), tone: 'warning' } : undefined,
   }));
 
   return (
@@ -369,7 +495,7 @@ function ShelfCard({ data, t }: { data: Insights; t: Translate }) {
           : t(idle === 1 ? 'insights.shelf.takeawayOne' : 'insights.shelf.takeaway', {
               amount: formatKwacha(total),
               count: idle,
-              days: data.period,
+              span,
             })
       }
     >
@@ -378,6 +504,32 @@ function ShelfCard({ data, t }: { data: Insights; t: Translate }) {
   );
 }
 
-const styles = StyleSheet.create({
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-});
+const styles = themed(() =>
+  StyleSheet.create({
+    tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+    stepper: { gap: spacing.xs, alignItems: 'center' },
+    stepperRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, alignSelf: 'stretch' },
+    stepperDate: {
+      flex: 1,
+      minHeight: touch.minHeight,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      borderRadius: radii.pill,
+    },
+    stepperLabel: { fontSize: typeScale.body, fontWeight: '700', color: colors.text },
+    arrow: {
+      minWidth: touch.minWidth,
+      minHeight: touch.minHeight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    arrowPressed: { backgroundColor: colors.surfaceAlt },
+    arrowOff: { opacity: 0.35 },
+  })
+);

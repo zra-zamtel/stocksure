@@ -3023,6 +3023,20 @@ export async function injectDemoMessages(
  * from `since` onwards (covering the period and the one before it), plus
  * what is on the shelf now. The sums happen in core/insights.ts.
  */
+/** The local days in [first, last] that had at least one sale, for the calendar. */
+export async function saleDays(db: SQLiteDatabase, first: string, last: string): Promise<string[]> {
+  const [since] = localDayBounds(first);
+  const [, until] = localDayBounds(last);
+  const rows = await db.getAllAsync<{ createdAt: string }>(
+    `SELECT created_at AS createdAt
+       FROM sale
+      WHERE status = 'active' AND julianday(created_at) >= julianday(?) AND julianday(created_at) < julianday(?)`,
+    since,
+    until
+  );
+  return [...new Set(rows.map((row) => todayLocal(new Date(row.createdAt))))];
+}
+
 export async function insightRows(db: SQLiteDatabase, since: string): Promise<InsightRows> {
   const sales = await db.getAllAsync<InsightRows['sales'][number]>(
     `SELECT id, created_at AS createdAt, total

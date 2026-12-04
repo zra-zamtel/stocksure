@@ -7,7 +7,19 @@ import type { Ngwee } from './types';
  * bucketed by the phone's local day and hour, the shop's own clock.
  */
 
-export type InsightPeriod = 7 | 30;
+export type InsightPeriod = 1 | 7 | 30;
+
+/** Noon on a local day, so stepping by days never trips over a clock change. */
+export function dayAt(day: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+
+/** The local day `by` days after `day` (negative goes back). */
+export function shiftDay(day: string, by: number): string {
+  const at = dayAt(day);
+  return todayLocal(new Date(at.getFullYear(), at.getMonth(), at.getDate() + by, 12));
+}
 
 export interface InsightSale {
   id: string;
@@ -116,7 +128,33 @@ export interface Insights {
 
 const PAYMENT_ORDER: PaymentKey[] = ['cash', 'MTN', 'Airtel', 'Zamtel', 'mobile'];
 
-/** The local days of a period ending today, oldest first. */
+/** "2026-12" for a local day. */
+export const monthOf = (day: string) => day.slice(0, 7);
+
+/** The month `by` months after `month` ("2026-12", -1 gives "2026-11"). */
+export function shiftMonth(month: string, by: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const at = new Date(y, m - 1 + by, 1, 12);
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * A month as calendar weeks, Monday first: each week has seven cells, a local
+ * day or null for the blanks before the 1st and after the last day.
+ */
+export function monthGrid(month: string): (string | null)[][] {
+  const [y, m] = month.split('-').map(Number);
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const length = new Date(y, m, 0).getDate();
+  const cells: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (let date = 1; date <= length; date += 1) cells.push(`${month}-${String(date).padStart(2, '0')}`);
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks: (string | null)[][] = [];
+  for (let start = 0; start < cells.length; start += 7) weeks.push(cells.slice(start, start + 7));
+  return weeks;
+}
+
+/** The local days of a period ending on `now`'s day (today by default), oldest first. */
 export function periodDays(period: InsightPeriod, now: Date = new Date()): string[] {
   const days: string[] = [];
   for (let back = period - 1; back >= 0; back -= 1) {
