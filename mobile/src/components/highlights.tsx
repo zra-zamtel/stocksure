@@ -1,5 +1,5 @@
 import type { AndroidSymbol } from 'expo-symbols';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -34,7 +34,7 @@ const SLIDE_MS = 4800;
  */
 export function Highlights({ slides }: { slides: HighlightSlide[] }) {
   const reduceMotion = useReducedMotion();
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
   const [touching, setTouching] = useState(false);
