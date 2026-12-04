@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Icon, Screen, SectionTitle, TextLink } from '@/components/ui';
+import { ZRA_TAX_ONLINE_URL } from '@/core';
 import { useI18n } from '@/i18n';
 import { colors, iconSize, radii, spacing, themed, typeScale } from '@/theme/tokens';
 
 const PACRA_URL = 'https://www.pacra.org.zm';
-const ZRA_TAX_ONLINE_URL = 'https://portal.zra.org.zm';
 
 /** The steps, in order. Keys under pacra.step.<n>.title / .body. */
 const STEPS = [1, 2, 3, 4] as const;

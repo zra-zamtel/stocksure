@@ -14,6 +14,9 @@ import type { Ngwee, TaxRules } from './types';
  * `checkVat` is a prompt to ask ZRA, not a ruling: the rule for shops between
  * the VAT threshold and the turnover tax ceiling is not settled in our sources.
  */
+/** ZRA's TaxOnline portal, where registration and income tax returns happen. */
+export const ZRA_TAX_ONLINE_URL = 'https://portal.zra.org.zm';
+
 export type TaxStandingKind = 'register' | 'turnover_tax' | 'income_tax';
 
 export interface TaxStanding {

@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Choice, Field, Icon, Pill, Row, SectionTitle } from '@/components/ui';
+import { Button, Card, Choice, Field, Pill, Row, SectionTitle } from '@/components/ui';
 import { useShop } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
@@ -17,6 +17,7 @@ import {
   sendSmartInvoiceNowOnServer,
   setSmartInvoicePracticeOffline,
   type SmartInvoiceStatus,
+  withDeviceTokenRetry,
 } from '@/lib/api';
 import { formatDateTime, formatDay } from '@/lib/format';
 import { colors, radii, spacing, themed, typeScale } from '@/theme/tokens';
@@ -57,16 +58,8 @@ export function SmartInvoicePanel() {
 
   /** One online call, renewing an expired device key once before giving up. */
   const withKey = useCallback(
-    async <T,>(token: string, call: (key: string) => Promise<T>): Promise<T> => {
-      try {
-        return await call(token);
-      } catch (cause) {
-        if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
-        const renewed = await renewDeviceToken();
-        if (!renewed) throw cause;
-        return call(renewed);
-      }
-    },
+    <T,>(token: string, call: (key: string) => Promise<T>): Promise<T> =>
+      withDeviceTokenRetry(token, renewDeviceToken, call),
     [renewDeviceToken]
   );
 
@@ -174,10 +167,9 @@ export function SmartInvoicePanel() {
 
   return (
     <>
-      <View style={styles.practice}>
-        <Icon name="science" size={20} color={colors.warning} />
-        <Text style={styles.practiceText}>{t('si.practice')}</Text>
-      </View>
+      <Notice tone="warning" icon="science">
+        {t('si.practice')}
+      </Notice>
 
       {/* Smart Invoice talks to the server, so an unconnected phone reconnects
           right here; the status reloads by itself once the key is saved. */}
@@ -284,15 +276,6 @@ function Stat({ value, label, tone }: { value: number; label: string; tone: 'suc
 }
 
 const styles = themed(() => StyleSheet.create({
-  practice: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: colors.warningSoft,
-  },
-  practiceText: { flex: 1, fontSize: typeScale.label, color: colors.text, lineHeight: 18 },
   step: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs },
   stepNo: {
     width: 28,

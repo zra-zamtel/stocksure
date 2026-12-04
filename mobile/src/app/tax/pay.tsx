@@ -5,8 +5,9 @@ import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConnectNotice } from '@/components/connect-device';
+import { providerForPhone } from '@/components/request-to-pay';
 import { Amount, Button, Card, EmptyState, Field, Icon, LoadingList, Pill, Row, Screen, SectionTitle, TextLink } from '@/components/ui';
-import { taxStanding } from '@/core';
+import { formatPhone, hasTpin, normalisePhone, taxStanding, ZRA_TAX_ONLINE_URL } from '@/core';
 import { taxRules } from '@/data/fake';
 import { useShop, useTaxPot } from '@/db/hooks';
 import { applyServerChanges } from '@/db/sync';
@@ -17,12 +18,13 @@ import {
   checkZraPaymentOnServer,
   getZraPaymentOnServer,
   startZraPaymentOnServer,
+  withDeviceTokenRetry,
   type ZraPayment,
 } from '@/lib/api';
 import { formatDateTime, formatDay, formatKwacha } from '@/lib/format';
 import { goBack } from '@/lib/go-back';
 import { useNotifications } from '@/notifications/provider';
-import { colors, iconSize, radii, spacing, themed, typeScale } from '@/theme/tokens';
+import { colors, iconSize, spacing, themed, typeScale } from '@/theme/tokens';
 
 /** How often the screen asks whether the owner has approved yet. */
 const POLL_MS = 2000;
@@ -30,20 +32,6 @@ const POLL_MS = 2000;
 const WAIT_TIMEOUT_MS = 90_000;
 /** Show an offline notice after this many consecutive failed status checks. */
 const POLL_ERROR_LIMIT = 3;
-
-const ZRA_TAX_ONLINE_URL = 'https://portal.zra.org.zm';
-
-/** 260955123456 or 0955123456 -> 0955123456. */
-function localNumber(raw: string | undefined | null): string {
-  const digits = (raw ?? '').replace(/\D/g, '');
-  if (digits.startsWith('260') && digits.length === 12) return `0${digits.slice(3)}`;
-  return digits;
-}
-
-const isZamtel = (number: string) => /^0(95|75)\d{7}$/.test(number);
-
-/** 0955123456 -> 0955 123 456, easier to check at a glance. */
-const spaced = (number: string) => number.replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3');
 
 /** PRNs read better in groups of four: 2123 1006 8614. */
 const grouped = (prn: string) => (prn.match(/.{1,4}/g) ?? [prn]).join(' ');
@@ -103,17 +91,7 @@ export default function PayZraScreen() {
 
   /** One online call, renewing an expired device key once before giving up. */
   const withKey = useCallback(
-    async <T,>(call: (key: string) => Promise<T>): Promise<T> => {
-      if (!deviceToken) throw new ApiError('unauthorized', 'Sign in again.');
-      try {
-        return await call(deviceToken);
-      } catch (cause) {
-        if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
-        const renewed = await renewDeviceToken();
-        if (!renewed) throw cause;
-        return call(renewed);
-      }
-    },
+    <T,>(call: (key: string) => Promise<T>): Promise<T> => withDeviceTokenRetry(deviceToken, renewDeviceToken, call),
     [deviceToken, renewDeviceToken]
   );
 
@@ -143,14 +121,14 @@ export default function PayZraScreen() {
           setServerCheckFailed(false);
           setServerTpin(found.tpin || null);
           if (found.payment) await settle(found.payment);
-          setPhone((current) => current || localNumber(found.payment?.phone ?? user?.phone));
+          setPhone((current) => current || normalisePhone(found.payment?.phone ?? user?.phone ?? ''));
         })
         .catch(() => {
           // Offline or unreachable: remember the failure so we do not falsely
           // tell an already-registered owner to register with PACRA.
           if (live) {
             setServerCheckFailed(true);
-            setPhone((current) => current || localNumber(user?.phone));
+            setPhone((current) => current || normalisePhone(user?.phone ?? ''));
           }
         })
         .finally(() => live && setLoaded(true));
@@ -195,13 +173,13 @@ export default function PayZraScreen() {
   }, [pollAttempt, settle, timedOut, waitingPrn, withKey]);
 
   const knownTpin = (serverTpin || shop?.tpin || '').replace(/\D/g, '');
-  const needsTpin = knownTpin.length !== 10;
+  const needsTpin = !hasTpin(knownTpin);
   const standing = taxStanding({ tpin: knownTpin, yearToDate: pot.yearToDate, rules: taxRules });
 
   async function pay() {
     if (busyRef.current || busy || !shop || !period) return;
-    const number = localNumber(phone);
-    if (!isZamtel(number)) {
+    const number = normalisePhone(phone);
+    if (number.length !== 10 || providerForPhone(number) !== 'Zamtel') {
       setError(t('pay.error.zamtel'));
       return;
     }
@@ -260,10 +238,9 @@ export default function PayZraScreen() {
   }
 
   const practice = (
-    <View style={styles.practice}>
-      <Icon name="science" size={iconSize.md} color={colors.warning} />
-      <Text style={styles.practiceText}>{t('pay.practice')}</Text>
-    </View>
+    <Notice tone="warning" icon="science">
+      {t('pay.practice')}
+    </Notice>
   );
 
   // Paid: the receipt is the whole screen.
@@ -281,7 +258,7 @@ export default function PayZraScreen() {
           <Row label={t('pay.prn')} value={grouped(payment.prn)} />
           <Row label={t('pay.zraReceipt')} value={payment.zraReceiptNo} />
           <Row label={t('pay.walletRef')} value={payment.walletReference} />
-          <Row label={t('pay.from')} value={spaced(localNumber(payment.phone))} />
+          <Row label={t('pay.from')} value={formatPhone(payment.phone)} />
           <Row label={t('si.tpin')} value={payment.tpin} />
           {payment.paidAt ? <Row label={t('pay.paidAt')} value={formatDateTime(payment.paidAt)} /> : null}
         </Card>
@@ -341,11 +318,11 @@ export default function PayZraScreen() {
             {timedOut
               ? t('pay.timeoutBody', {
                   amount: formatKwacha(payment.amount),
-                  phone: spaced(localNumber(payment.phone)),
+                  phone: formatPhone(payment.phone),
                 })
               : t('pay.approveBody', {
                   amount: formatKwacha(payment.amount),
-                  phone: spaced(localNumber(payment.phone)),
+                  phone: formatPhone(payment.phone),
                 })}
           </Text>
           <Text style={styles.caption}>{t('pay.cancelWarning')}</Text>
@@ -508,7 +485,6 @@ export default function PayZraScreen() {
               keyboardType="numeric"
               maxLength={12}
               icon="badge"
-              hint={t('si.tpinHint')}
               required
             />
           ) : null}
@@ -531,15 +507,6 @@ const styles = themed(() => StyleSheet.create({
   hero: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.md },
   heroLabel: { fontSize: typeScale.label, color: colors.textMuted },
   caption: { fontSize: typeScale.caption, color: colors.textMuted },
-  practice: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: colors.warningSoft,
-  },
-  practiceText: { flex: 1, fontSize: typeScale.label, color: colors.text },
   register: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg },
   step: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   stepNo: { width: 24, fontSize: typeScale.body, fontWeight: '800', color: colors.primaryInk },

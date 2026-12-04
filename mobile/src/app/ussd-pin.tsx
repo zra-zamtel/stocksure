@@ -15,6 +15,7 @@ import {
   removeUssdPinOnServer,
   setUssdPinOnServer,
   type UssdPinStatus,
+  withDeviceTokenRetry,
 } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useFlash } from '@/lib/use-flash';
@@ -84,15 +85,11 @@ export default function UssdPinScreen() {
         return null;
       }
       try {
-        return await call(deviceToken);
+        return await withDeviceTokenRetry(deviceToken, renewDeviceToken, call);
       } catch (cause) {
         if (!(cause instanceof ApiError) || cause.code !== 'unauthorized') throw cause;
-        const renewed = await renewDeviceToken();
-        if (!renewed) {
-          setNeedsConnect(true);
-          return null;
-        }
-        return call(renewed);
+        setNeedsConnect(true);
+        return null;
       }
     },
     [deviceToken, renewDeviceToken]

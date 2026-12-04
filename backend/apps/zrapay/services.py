@@ -11,27 +11,30 @@ prompt on their phone. Behind that, StockSure does the two steps ZRA needs:
 When the money has gone, the server writes the "paid" pot entry and marks the
 tax period paid, and the phone gets both through the normal sync.
 
-Practice numbers, as for request to pay: a number ending in 000 declines and
-one ending in 111 never answers.
+The Zamtel Money side is the same simulated provider that request to pay
+uses (apps.collections.providers.SimulatedProvider), so its practice numbers
+behave the same: a number ending in 000 declines and one ending in 111 never
+answers.
 """
 
 import secrets
 from datetime import timedelta
+from types import SimpleNamespace
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, F, IntegerField, Sum, When
 from django.utils import timezone
 
+from apps.collections.providers import SimulatedProvider
 from apps.core.utils import validate_zm_phone
 from apps.smartinvoice.services import SmartInvoiceError, normalise_tpin
 from apps.sync.models import SyncChange, TaxPeriod, TaxPotEntry
 from apps.sync.services import tax_period_payload
+from apps.ussd.momo import network_for
 
 from .models import ZraPayment
 
-ZAMTEL_PREFIXES = ("26095", "26075")
 PRN_LIFETIME = timedelta(days=7)
 # How long the owner has to approve before we call it unanswered.
 APPROVAL_WINDOW = timedelta(minutes=2)
@@ -51,7 +54,7 @@ def _zamtel_number(raw: str) -> str:
         phone = validate_zm_phone(raw or "")
     except ValidationError as exc:
         raise PayError(exc.messages[0]) from exc
-    if not phone.startswith(ZAMTEL_PREFIXES):
+    if network_for(phone) != "Zamtel":
         raise PayError("Use a Zamtel number (095 or 075) for Zamtel Money.")
     return phone
 
@@ -122,7 +125,7 @@ def _fail(payment: ZraPayment, reason: str) -> ZraPayment:
     return payment
 
 
-def _complete(payment: ZraPayment, now) -> ZraPayment:
+def _complete(payment: ZraPayment, now, wallet_reference: str) -> ZraPayment:
     """The money went: record it in the pot and close the period."""
     period = TaxPeriod.objects.select_for_update().get(pk=payment.period_id)
     entry = TaxPotEntry.objects.create(
@@ -147,7 +150,7 @@ def _complete(payment: ZraPayment, now) -> ZraPayment:
     payment.status = ZraPayment.Status.PAID
     payment.paid_at = now
     payment.zra_receipt_no = f"ZRA{now:%y%m%d}{secrets.randbelow(10**6):06d}"
-    payment.wallet_reference = f"ZK{secrets.token_hex(4).upper()}"
+    payment.wallet_reference = wallet_reference
     payment.pot_entry_id = entry.id
     payment.save()
     return payment
@@ -162,18 +165,19 @@ def check(payment: ZraPayment) -> ZraPayment:
         payment = ZraPayment.objects.select_for_update().get(pk=payment.pk)
         if payment.status != ZraPayment.Status.WAITING:
             return payment
-        waited = now - payment.asked_at
         if payment.prn_expires_at <= now:
             return _fail(payment, "This PRN has expired. Tap Pay again for a new one.")
-        if payment.phone.endswith("111"):
-            if waited >= APPROVAL_WINDOW:
-                return _fail(payment, "Zamtel Money got no answer. Tap Pay to try again.")
-            return payment
-        if waited < timedelta(seconds=settings.COLLECTIONS_SIMULATED_DELAY_SECONDS):
-            return payment
-        if payment.phone.endswith("000"):
+        # Ask Zamtel Money the way request to pay does; the prompt was sent at asked_at.
+        answer = SimulatedProvider().check(
+            SimpleNamespace(created_at=payment.asked_at, phone=payment.phone, provider="Zamtel")
+        )
+        if answer.status == "successful":
+            return _complete(payment, now, answer.reference)
+        if answer.status == "failed":
             return _fail(payment, "The payment was declined on the phone.")
-        return _complete(payment, now)
+        if now - payment.asked_at >= APPROVAL_WINDOW:
+            return _fail(payment, "Zamtel Money got no answer. Tap Pay to try again.")
+        return payment
 
 
 def pot_entry_payload(entry: TaxPotEntry) -> dict:
