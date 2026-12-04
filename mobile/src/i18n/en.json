@@ -1591,5 +1591,7 @@
   "pacra.haveTpin": "I have my TPIN now",
   "pacra.openPacra": "Open PACRA's website",
   "pacra.openZra": "Find my TPIN on ZRA Tax Online",
-  "pacra.check": "Fees and steps can change. PACRA's website has the current ones."
+  "pacra.check": "Fees and steps can change. PACRA's website has the current ones.",
+
+  "pay.toTradingRecord": "Show this payment to a lender in your Trading Record"
 }

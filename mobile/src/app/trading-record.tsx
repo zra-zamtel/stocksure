@@ -1,5 +1,5 @@
 import * as Print from 'expo-print';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { goBack } from '@/lib/go-back';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -43,7 +43,9 @@ export default function TradingRecordScreen() {
   const [months, setMonths] = useState<Months>(6);
   const [expiry, setExpiry] = useState<Expiry>(14);
   const [includeMargin, setIncludeMargin] = useState(false);
-  const [includeTax, setIncludeTax] = useState(false);
+  // Pay ZRA's receipt opens this with the tax section already ticked.
+  const { withTax } = useLocalSearchParams<{ withTax?: string }>();
+  const [includeTax, setIncludeTax] = useState(withTax === '1');
   const [issued, setIssued] = useState<IssuedTradingRecord | null>(null);
   const [records, setRecords] = useState<TradingRecordSummary[]>([]);
   const [busy, setBusy] = useState(false);

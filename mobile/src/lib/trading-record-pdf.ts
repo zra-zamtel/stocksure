@@ -65,11 +65,16 @@ export function tradingRecordHtml(record: IssuedTradingRecord): string {
     ? `<h2>Tax (draft estimate, supporting only)</h2>
        ${
          p.tax.periods.length
-           ? `<table><thead><tr><th>Period</th><th>Declared turnover</th><th>Corroborated</th><th>Variance</th></tr></thead><tbody>${p.tax.periods
+           ? `<table><thead><tr><th>Period</th><th>Declared turnover</th><th>Corroborated</th><th>Variance</th><th>Set aside</th><th>Sent to Smart Invoice</th></tr></thead><tbody>${p.tax.periods
                .map(
                  (row) =>
                    `<tr><td>${longDate(row.starts_on)} – ${longDate(row.ends_on)}</td><td>${k(row.declared_turnover)}</td>` +
-                   `<td>${k(row.corroborated_sales)}</td><td>${k(row.variance_vs_corroborated)}</td></tr>`
+                   `<td>${k(row.corroborated_sales)}</td><td>${k(row.variance_vs_corroborated)}</td>` +
+                   `<td>${row.set_aside === undefined ? '–' : k(row.set_aside)}</td>` +
+                   `<td>${row.smart_invoice ? `${row.smart_invoice.sales_sent} sales${row.smart_invoice.simulated ? ' (practice)' : ''}` : '–'}</td></tr>` +
+                   (row.payment
+                     ? `<tr><td colspan="6" class="muted">ZRA payment: ${escapeHtml(row.payment.label)}</td></tr>`
+                     : '')
                )
                .join('')}</tbody></table>`
            : '<p class="muted">No tax periods fall fully inside this period.</p>'

@@ -1147,6 +1147,17 @@ export type TradingRecordPayload = {
       declared_turnover: number;
       corroborated_sales: number;
       variance_vs_corroborated: number;
+      /** Records sealed before the TaxPot and Pay ZRA were linked have none of these. */
+      due_on?: string;
+      estimated_tax?: number;
+      set_aside?: number;
+      payment?: {
+        evidence: 'zra_payment' | 'zra_payment_simulated' | 'owner_recorded' | 'not_due' | 'not_paid';
+        label: string;
+        prn?: string;
+        on_time?: boolean;
+      };
+      smart_invoice?: { sales_sent: number; simulated: boolean };
     }[];
     filing: string;
     amendments: string;

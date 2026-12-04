@@ -144,10 +144,11 @@
       {% if p.tax.periods %}
       <div class="scroll">
       <table>
-        <thead><tr><th>Period</th><th>Declared turnover</th><th>Corroborated</th><th>Variance</th></tr></thead>
+        <thead><tr><th>Period</th><th>Declared turnover</th><th>Corroborated</th><th>Variance</th><th>Set aside</th><th>Sent to Smart Invoice</th></tr></thead>
         <tbody>
         {% for t in p.tax.periods %}
-          <tr><td>{{ t.starts_on|nicedate }} – {{ t.ends_on|nicedate }}</td><td>{{ t.declared_turnover|kwacha }}</td><td>{{ t.corroborated_sales|kwacha }}</td><td>{{ t.variance_vs_corroborated|kwacha }}</td></tr>
+          <tr><td>{{ t.starts_on|nicedate }} – {{ t.ends_on|nicedate }}</td><td>{{ t.declared_turnover|kwacha }}</td><td>{{ t.corroborated_sales|kwacha }}</td><td>{{ t.variance_vs_corroborated|kwacha }}</td><td>{% if t.set_aside is not None %}{{ t.set_aside|kwacha }}{% else %}–{% endif %}</td><td>{% if t.smart_invoice %}{{ t.smart_invoice.sales_sent }} sales{% if t.smart_invoice.simulated %} (practice){% endif %}{% else %}–{% endif %}</td></tr>
+          {% if t.payment %}<tr><td colspan="6" class="small muted">ZRA payment: {{ t.payment.label }}</td></tr>{% endif %}
         {% endfor %}
         </tbody>
       </table>

@@ -5,7 +5,7 @@ import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConnectNotice } from '@/components/connect-device';
-import { Amount, Button, Card, EmptyState, Field, Icon, LoadingList, Pill, Row, Screen, SectionTitle } from '@/components/ui';
+import { Amount, Button, Card, EmptyState, Field, Icon, LoadingList, Pill, Row, Screen, SectionTitle, TextLink } from '@/components/ui';
 import { taxStanding } from '@/core';
 import { taxRules } from '@/data/fake';
 import { useShop, useTaxPot } from '@/db/hooks';
@@ -241,6 +241,12 @@ export default function PayZraScreen() {
           <Row label={t('si.tpin')} value={payment.tpin} />
           {payment.paidAt ? <Row label={t('pay.paidAt')} value={formatDateTime(payment.paidAt)} /> : null}
         </Card>
+        {/* The payment now counts in the Trading Record a lender sees. */}
+        <TextLink
+          accent
+          label={t('pay.toTradingRecord')}
+          onPress={() => router.push({ pathname: '/trading-record', params: { withTax: '1' } })}
+        />
         {payment.simulated ? practice : null}
       </Screen>
     );

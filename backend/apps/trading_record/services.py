@@ -34,6 +34,7 @@ from apps.sync.models import (
     Shop,
     SyncChange,
     TaxPeriod,
+    TaxPotEntry,
 )
 
 from .models import TradingRecord
@@ -256,7 +257,45 @@ def _margin(shop: Shop, start_dt: datetime, end_dt: datetime) -> dict:
     }
 
 
+def _zra_payment(period: TaxPeriod) -> dict:
+    """How the period was paid, and how strong that evidence is.
+
+    A payment against a PRN with ZRA's receipt number is the strongest; while
+    StockSure runs in practice mode it is labelled simulated, never proof. An
+    owner's own "I paid" is self-reported. Never a bare paid/unpaid flag.
+    """
+    from apps.zrapay.models import ZraPayment
+
+    paid = period.zra_payments.filter(status=ZraPayment.Status.PAID).order_by("-paid_at").first()
+    if paid:
+        paid_on = timezone.localtime(paid.paid_at).date()
+        on_time = paid_on <= period.due_on
+        label = (
+            f"Paid K{paid.amount / 100:,.2f} on {paid_on:%d %b %Y} ({'on time' if on_time else 'late'}) "
+            f"from Zamtel Money, PRN {paid.prn}, ZRA receipt {paid.zra_receipt_no}"
+        )
+        if paid.simulated:
+            label = f"Practice payment, no money moved: {label}"
+        return {
+            "evidence": "zra_payment_simulated" if paid.simulated else "zra_payment",
+            "label": label,
+            "amount": paid.amount,
+            "paid_on": paid_on.isoformat(),
+            "on_time": on_time,
+            "prn": paid.prn,
+            "zra_receipt_no": paid.zra_receipt_no,
+            "channel": "Zamtel Money",
+        }
+    if period.paid:
+        return {"evidence": "owner_recorded", "label": "Recorded as paid by the owner (self-reported)"}
+    if timezone.localdate() <= period.due_on:
+        return {"evidence": "not_due", "label": f"Not due yet (due {period.due_on:%d %b %Y})"}
+    return {"evidence": "not_paid", "label": "No payment recorded"}
+
+
 def _tax(shop: Shop, start: date, end: date, per_day) -> dict:
+    from apps.smartinvoice.models import SmartInvoiceReceipt
+
     periods = TaxPeriod.objects.filter(shop=shop, starts_on__gte=start, ends_on__lte=end).order_by("starts_on")
     rows = []
     for period in periods:
@@ -265,14 +304,30 @@ def _tax(shop: Shop, start: date, end: date, per_day) -> dict:
             if period.starts_on <= day <= period.ends_on:
                 recorded += rec
                 corroborated += cor
+        set_aside = (
+            period.pot_entries.exclude(kind=TaxPotEntry.Kind.PAID).aggregate(total=Sum("amount"))["total"] or 0
+        )
+        start_dt, end_dt = _day_bounds(period.starts_on, period.ends_on)
+        invoiced = SmartInvoiceReceipt.objects.filter(
+            shop=shop, receipt_type="S", result_code="000",
+            sale__created_at__gte=start_dt, sale__created_at__lt=end_dt,
+        )
         rows.append(
             {
                 "starts_on": period.starts_on.isoformat(),
                 "ends_on": period.ends_on.isoformat(),
+                "due_on": period.due_on.isoformat(),
                 "declared_turnover": period.turnover,
                 "recorded_sales": recorded,
                 "corroborated_sales": corroborated,
                 "variance_vs_corroborated": period.turnover - corroborated,
+                "estimated_tax": period.estimated_tax,
+                "set_aside": set_aside,
+                "payment": _zra_payment(period),
+                "smart_invoice": {
+                    "sales_sent": invoiced.count(),
+                    "simulated": invoiced.filter(simulated=True).exists(),
+                },
                 "status": "draft estimate",
             }
         )
@@ -281,8 +336,9 @@ def _tax(shop: Shop, start: date, end: date, per_day) -> dict:
         "filing": "Simulated. Not filed with or confirmed by ZRA.",
         "amendments": "Not tracked in this prototype.",
         "note": (
-            "Supporting document only. Declared turnover is the owner's estimate; "
-            "set-aside or tax pot payments are not proof of tax compliance."
+            "Supporting document only. Declared turnover is the owner's estimate. "
+            "Payments made in practice mode moved no money and are not proof of tax compliance; "
+            "a payment the owner recorded themselves is self-reported."
         ),
     }
 

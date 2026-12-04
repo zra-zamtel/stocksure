@@ -1574,5 +1574,7 @@
   "pacra.haveTpin": "Tsopano ndili ndi TPIN",
   "pacra.openPacra": "Tsegulani webusaiti ya PACRA",
   "pacra.openZra": "Pezani TPIN yanga pa ZRA Tax Online",
-  "pacra.check": "Ndalama ndi masitepe zitha kusintha. Webusaiti ya PACRA ili ndi zatsopano."
+  "pacra.check": "Ndalama ndi masitepe zitha kusintha. Webusaiti ya PACRA ili ndi zatsopano.",
+
+  "pay.toTradingRecord": "Onetsani malipiro awa kwa wobwereketsa ndalama mu Trading Record yanu"
 }
