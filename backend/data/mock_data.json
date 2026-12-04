@@ -1,0 +1,1126 @@
+{
+  "meta": {
+    "description": "StockSure realistic mock dataset for populating an external PostgreSQL database",
+    "currency": "ZMW",
+    "amount_unit": "ngwee"
+  },
+  "owners": [
+    {
+      "phone": "260971000001",
+      "full_name": "Mwila Banda",
+      "email": "mwila.banda@example.zm",
+      "password": "StockSure2026!",
+      "language": "en",
+      "email_verified": true
+    },
+    {
+      "phone": "260962000001",
+      "full_name": "Mutale Phiri",
+      "email": "mutale.phiri@example.zm",
+      "password": "StockSure2026!",
+      "language": "en",
+      "email_verified": true
+    }
+  ],
+  "shops": [
+    {
+      "id": "shop-1",
+      "ownerPhone": "260971000001",
+      "name": "Shoe Palace",
+      "type": "shoes",
+      "profileId": "fashion",
+      "town": "Kabwe",
+      "mode": "full",
+      "currency": "ZMW",
+      "language": "en",
+      "usesBarcodes": true,
+      "lowStockDefault": 3,
+      "turnoverTaxRegistered": true,
+      "tpin": "1004829104",
+      "zamtelMerchantNumber": "260950000100",
+      "cashTolerance": "0.00",
+      "providers": ["MTN", "Airtel", "Zamtel"],
+      "onboardingCompleted": true,
+      "createdAt": "2026-11-25T08:00:00+02:00",
+      "updatedAt": "2026-11-25T08:00:00+02:00"
+    },
+    {
+      "id": "shop-2",
+      "ownerPhone": "260962000001",
+      "name": "Matero Fresh Pharmacy & Care",
+      "type": "health",
+      "profileId": "health_beauty",
+      "town": "Lusaka",
+      "mode": "full",
+      "currency": "ZMW",
+      "language": "en",
+      "usesBarcodes": true,
+      "lowStockDefault": 5,
+      "turnoverTaxRegistered": true,
+      "tpin": "1007745210",
+      "zamtelMerchantNumber": "",
+      "cashTolerance": "0.00",
+      "providers": ["MTN", "Airtel"],
+      "onboardingCompleted": true,
+      "createdAt": "2026-11-25T09:00:00+02:00",
+      "updatedAt": "2026-11-25T09:00:00+02:00"
+    }
+  ],
+  "assistants": [
+    {
+      "shopId": "shop-1",
+      "phone": "260971000002",
+      "full_name": "Chanda Mulenga",
+      "pin": "4321",
+      "language": "en",
+      "must_change_pin": false
+    }
+  ],
+  "products": [
+    {
+      "id": "prod-1",
+      "shopId": "shop-1",
+      "name": "Men's Running Sneaker",
+      "category": "Shoes",
+      "defaultBuyPrice": 30000,
+      "defaultSellPrice": 45000,
+      "unit": "pair",
+      "saleWarning": "",
+      "createdAt": "2026-11-27T08:10:00+02:00",
+      "updatedAt": "2026-11-27T08:10:00+02:00"
+    },
+    {
+      "id": "prod-2",
+      "shopId": "shop-1",
+      "name": "Ladies Leather Sandal",
+      "category": "Shoes",
+      "defaultBuyPrice": 14000,
+      "defaultSellPrice": 22000,
+      "unit": "pair",
+      "saleWarning": "",
+      "createdAt": "2026-11-27T08:15:00+02:00",
+      "updatedAt": "2026-11-27T08:15:00+02:00"
+    },
+    {
+      "id": "prod-3",
+      "shopId": "shop-1",
+      "name": "Kids School Shoe",
+      "category": "Shoes",
+      "defaultBuyPrice": 11000,
+      "defaultSellPrice": 18000,
+      "unit": "pair",
+      "saleWarning": "",
+      "createdAt": "2026-11-27T08:20:00+02:00",
+      "updatedAt": "2026-11-27T08:20:00+02:00"
+    },
+    {
+      "id": "prod-4",
+      "shopId": "shop-1",
+      "name": "Shoe Care Polish",
+      "category": "Accessories",
+      "defaultBuyPrice": 1500,
+      "defaultSellPrice": 3000,
+      "unit": "tin",
+      "saleWarning": "",
+      "createdAt": "2026-11-27T08:25:00+02:00",
+      "updatedAt": "2026-11-27T08:25:00+02:00"
+    },
+    {
+      "id": "prod-5",
+      "shopId": "shop-2",
+      "name": "Paracetamol 500mg (Box of 10)",
+      "category": "Medicine",
+      "defaultBuyPrice": 1200,
+      "defaultSellPrice": 2000,
+      "unit": "box",
+      "saleWarning": "Check dosage instructions",
+      "createdAt": "2026-11-27T09:10:00+02:00",
+      "updatedAt": "2026-11-27T09:10:00+02:00"
+    },
+    {
+      "id": "prod-6",
+      "shopId": "shop-2",
+      "name": "Vitamin C Effervescent",
+      "category": "Supplements",
+      "defaultBuyPrice": 3500,
+      "defaultSellPrice": 5500,
+      "unit": "tube",
+      "saleWarning": "",
+      "createdAt": "2026-11-27T09:15:00+02:00",
+      "updatedAt": "2026-11-27T09:15:00+02:00"
+    }
+  ],
+  "product_variants": [
+    {
+      "id": "var-1a",
+      "shopId": "shop-1",
+      "productId": "prod-1",
+      "size": "41",
+      "colour": "Black",
+      "barcode": "6001234500018",
+      "buyPrice": 30000,
+      "sellPrice": 45000,
+      "lowStockLevel": 2,
+      "attributes": [
+        { "key": "size", "value": "41" },
+        { "key": "colour", "value": "Black" }
+      ],
+      "createdAt": "2026-11-27T08:11:00+02:00",
+      "updatedAt": "2026-11-27T08:11:00+02:00"
+    },
+    {
+      "id": "var-1b",
+      "shopId": "shop-1",
+      "productId": "prod-1",
+      "size": "42",
+      "colour": "Black",
+      "barcode": "6001234500025",
+      "buyPrice": 30000,
+      "sellPrice": 45000,
+      "lowStockLevel": 2,
+      "attributes": [
+        { "key": "size", "value": "42" },
+        { "key": "colour", "value": "Black" }
+      ],
+      "createdAt": "2026-11-27T08:12:00+02:00",
+      "updatedAt": "2026-11-27T08:12:00+02:00"
+    },
+    {
+      "id": "var-1c",
+      "shopId": "shop-1",
+      "productId": "prod-1",
+      "size": "43",
+      "colour": "Navy",
+      "barcode": "6001234500032",
+      "buyPrice": 32000,
+      "sellPrice": 48000,
+      "lowStockLevel": 2,
+      "attributes": [
+        { "key": "size", "value": "43" },
+        { "key": "colour", "value": "Navy" }
+      ],
+      "createdAt": "2026-11-27T08:13:00+02:00",
+      "updatedAt": "2026-11-27T08:13:00+02:00"
+    },
+    {
+      "id": "var-2a",
+      "shopId": "shop-1",
+      "productId": "prod-2",
+      "size": "38",
+      "colour": "Tan",
+      "barcode": "6001234500049",
+      "buyPrice": 14000,
+      "sellPrice": 22000,
+      "lowStockLevel": 3,
+      "attributes": [
+        { "key": "size", "value": "38" },
+        { "key": "colour", "value": "Tan" }
+      ],
+      "createdAt": "2026-11-27T08:16:00+02:00",
+      "updatedAt": "2026-11-27T08:16:00+02:00"
+    },
+    {
+      "id": "var-2b",
+      "shopId": "shop-1",
+      "productId": "prod-2",
+      "size": "39",
+      "colour": "Brown",
+      "barcode": "6001234500056",
+      "buyPrice": 14000,
+      "sellPrice": 22000,
+      "lowStockLevel": 3,
+      "attributes": [
+        { "key": "size", "value": "39" },
+        { "key": "colour", "value": "Brown" }
+      ],
+      "createdAt": "2026-11-27T08:17:00+02:00",
+      "updatedAt": "2026-11-27T08:17:00+02:00"
+    },
+    {
+      "id": "var-3a",
+      "shopId": "shop-1",
+      "productId": "prod-3",
+      "size": "32",
+      "colour": "Black",
+      "barcode": "6001234500063",
+      "buyPrice": 11000,
+      "sellPrice": 18000,
+      "lowStockLevel": 2,
+      "attributes": [
+        { "key": "size", "value": "32" },
+        { "key": "colour", "value": "Black" }
+      ],
+      "createdAt": "2026-11-27T08:21:00+02:00",
+      "updatedAt": "2026-11-27T08:21:00+02:00"
+    },
+    {
+      "id": "var-4a",
+      "shopId": "shop-1",
+      "productId": "prod-4",
+      "size": "100ml",
+      "colour": "Black",
+      "barcode": "6001234500070",
+      "buyPrice": 1500,
+      "sellPrice": 3000,
+      "lowStockLevel": 5,
+      "attributes": [
+        { "key": "pack", "value": "100ml" },
+        { "key": "colour", "value": "Black" }
+      ],
+      "createdAt": "2026-11-27T08:26:00+02:00",
+      "updatedAt": "2026-11-27T08:26:00+02:00"
+    },
+    {
+      "id": "var-5a",
+      "shopId": "shop-2",
+      "productId": "prod-5",
+      "size": "Box of 10",
+      "colour": "",
+      "barcode": "6009876500011",
+      "buyPrice": 1200,
+      "sellPrice": 2000,
+      "lowStockLevel": 10,
+      "expiryDate": "2027-08-31",
+      "batchNo": "PCM-2026-04",
+      "attributes": [
+        { "key": "pack", "value": "Box of 10" }
+      ],
+      "createdAt": "2026-11-27T09:11:00+02:00",
+      "updatedAt": "2026-11-27T09:11:00+02:00"
+    },
+    {
+      "id": "var-6a",
+      "shopId": "shop-2",
+      "productId": "prod-6",
+      "size": "20 Tabs",
+      "colour": "",
+      "barcode": "6009876500028",
+      "buyPrice": 3500,
+      "sellPrice": 5500,
+      "lowStockLevel": 5,
+      "expiryDate": "2027-05-15",
+      "batchNo": "VITC-88",
+      "attributes": [
+        { "key": "pack", "value": "20 Tabs" }
+      ],
+      "createdAt": "2026-11-27T09:16:00+02:00",
+      "updatedAt": "2026-11-27T09:16:00+02:00"
+    }
+  ],
+  "stock_movements": [
+    {
+      "id": "mov-open-1a",
+      "shopId": "shop-1",
+      "variantId": "var-1a",
+      "quantityChange": 10,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-1b",
+      "shopId": "shop-1",
+      "variantId": "var-1b",
+      "quantityChange": 8,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-1c",
+      "shopId": "shop-1",
+      "variantId": "var-1c",
+      "quantityChange": 6,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-2a",
+      "shopId": "shop-1",
+      "variantId": "var-2a",
+      "quantityChange": 12,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-2b",
+      "shopId": "shop-1",
+      "variantId": "var-2b",
+      "quantityChange": 10,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-3a",
+      "shopId": "shop-1",
+      "variantId": "var-3a",
+      "quantityChange": 15,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-open-4a",
+      "shopId": "shop-1",
+      "variantId": "var-4a",
+      "quantityChange": 20,
+      "reason": "opening",
+      "note": "Opening stock count",
+      "createdAt": "2026-11-27T08:30:00+02:00",
+      "updatedAt": "2026-11-27T08:30:00+02:00"
+    },
+    {
+      "id": "mov-restock-1a",
+      "shopId": "shop-1",
+      "variantId": "var-1a",
+      "quantityChange": 4,
+      "reason": "restock",
+      "note": "Lusaka Kamwala supplier batch",
+      "createdAt": "2026-11-29T08:15:00+02:00",
+      "updatedAt": "2026-11-29T08:15:00+02:00"
+    },
+    {
+      "id": "mov-open-5a",
+      "shopId": "shop-2",
+      "variantId": "var-5a",
+      "quantityChange": 50,
+      "reason": "opening",
+      "note": "Initial pharmacy stock",
+      "createdAt": "2026-11-27T09:30:00+02:00",
+      "updatedAt": "2026-11-27T09:30:00+02:00"
+    },
+    {
+      "id": "mov-open-6a",
+      "shopId": "shop-2",
+      "variantId": "var-6a",
+      "quantityChange": 24,
+      "reason": "opening",
+      "note": "Initial pharmacy stock",
+      "createdAt": "2026-11-27T09:30:00+02:00",
+      "updatedAt": "2026-11-27T09:30:00+02:00"
+    }
+  ],
+  "mobile_money_txns": [
+    {
+      "id": "txn-1",
+      "shopId": "shop-1",
+      "provider": "MTN",
+      "amount": 42000,
+      "sender": "260961234567",
+      "reference": "MTN2611281132",
+      "receivedAt": "2026-11-28T11:32:00+02:00",
+      "rawMessage": "You have received K420.00 from 0961234567. Ref: MTN2611281132",
+      "parsed": true,
+      "status": "matched",
+      "createdAt": "2026-11-28T11:32:00+02:00",
+      "updatedAt": "2026-11-28T11:32:00+02:00"
+    },
+    {
+      "id": "txn-2",
+      "shopId": "shop-1",
+      "provider": "Airtel",
+      "amount": 48000,
+      "sender": "260972345678",
+      "reference": "AIR2611291423",
+      "receivedAt": "2026-11-29T14:23:00+02:00",
+      "rawMessage": "Money received K480.00 from 0972345678. Txn ID AIR2611291423",
+      "parsed": true,
+      "status": "matched",
+      "createdAt": "2026-11-29T14:23:00+02:00",
+      "updatedAt": "2026-11-29T14:23:00+02:00"
+    },
+    {
+      "id": "txn-3",
+      "shopId": "shop-1",
+      "provider": "Zamtel",
+      "amount": 22000,
+      "sender": "260953456789",
+      "reference": "ZAM2611291640",
+      "receivedAt": "2026-11-29T16:40:00+02:00",
+      "rawMessage": "Zamtel Kwacha: K220.00 received from 0953456789. Ref ZAM2611291640",
+      "parsed": true,
+      "status": "unmatched",
+      "createdAt": "2026-11-29T16:40:00+02:00",
+      "updatedAt": "2026-11-29T16:40:00+02:00"
+    },
+    {
+      "id": "txn-4",
+      "shopId": "shop-2",
+      "provider": "Airtel",
+      "amount": 11000,
+      "sender": "260974567890",
+      "reference": "AIR2611301217",
+      "receivedAt": "2026-11-30T12:17:00+02:00",
+      "rawMessage": "Money received K110.00 from 0974567890. Txn ID AIR2611301217",
+      "parsed": true,
+      "status": "matched",
+      "createdAt": "2026-11-30T12:17:00+02:00",
+      "updatedAt": "2026-11-30T12:17:00+02:00"
+    }
+  ],
+  "sales": [
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000002",
+      "sale": {
+        "id": "sale-1",
+        "shopId": "shop-1",
+        "subtotal": 48000,
+        "discountTotal": 0,
+        "total": 48000,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-28T09:15:00+02:00",
+        "updatedAt": "2026-11-28T09:15:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-1-l1",
+          "saleId": "sale-1",
+          "variantId": "var-1a",
+          "quantity": 1,
+          "buyPrice": 30000,
+          "listPrice": 45000,
+          "discount": 0,
+          "finalPrice": 45000,
+          "createdAt": "2026-11-28T09:15:00+02:00",
+          "updatedAt": "2026-11-28T09:15:00+02:00"
+        },
+        {
+          "id": "sale-1-l2",
+          "saleId": "sale-1",
+          "variantId": "var-4a",
+          "quantity": 1,
+          "buyPrice": 1500,
+          "listPrice": 3000,
+          "discount": 0,
+          "finalPrice": 3000,
+          "createdAt": "2026-11-28T09:15:00+02:00",
+          "updatedAt": "2026-11-28T09:15:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-1",
+          "saleId": "sale-1",
+          "method": "cash",
+          "amount": 48000,
+          "createdAt": "2026-11-28T09:15:00+02:00",
+          "updatedAt": "2026-11-28T09:15:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-1-m1",
+          "variantId": "var-1a",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-1",
+          "createdAt": "2026-11-28T09:15:00+02:00",
+          "updatedAt": "2026-11-28T09:15:00+02:00"
+        },
+        {
+          "id": "sale-1-m2",
+          "variantId": "var-4a",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-1",
+          "createdAt": "2026-11-28T09:15:00+02:00",
+          "updatedAt": "2026-11-28T09:15:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000001",
+      "sale": {
+        "id": "sale-2",
+        "shopId": "shop-1",
+        "subtotal": 44000,
+        "discountTotal": 2000,
+        "total": 42000,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-28T11:30:00+02:00",
+        "updatedAt": "2026-11-28T11:32:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-2-l1",
+          "saleId": "sale-2",
+          "variantId": "var-2a",
+          "quantity": 2,
+          "buyPrice": 14000,
+          "listPrice": 44000,
+          "discount": 2000,
+          "finalPrice": 42000,
+          "createdAt": "2026-11-28T11:30:00+02:00",
+          "updatedAt": "2026-11-28T11:30:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-2",
+          "saleId": "sale-2",
+          "method": "mobile_money",
+          "provider": "MTN",
+          "amount": 42000,
+          "mobileMoneyReference": "MTN2611281132",
+          "confirmedAt": "2026-11-28T11:32:00+02:00",
+          "matchedTxnId": "txn-1",
+          "createdAt": "2026-11-28T11:30:00+02:00",
+          "updatedAt": "2026-11-28T11:32:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-2-m1",
+          "variantId": "var-2a",
+          "quantityChange": -2,
+          "reason": "sale",
+          "saleId": "sale-2",
+          "createdAt": "2026-11-28T11:30:00+02:00",
+          "updatedAt": "2026-11-28T11:30:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000002",
+      "sale": {
+        "id": "sale-3",
+        "shopId": "shop-1",
+        "subtotal": 45000,
+        "discountTotal": 0,
+        "total": 45000,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-29T10:10:00+02:00",
+        "updatedAt": "2026-11-29T10:10:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-3-l1",
+          "saleId": "sale-3",
+          "variantId": "var-1b",
+          "quantity": 1,
+          "buyPrice": 30000,
+          "listPrice": 45000,
+          "discount": 0,
+          "finalPrice": 45000,
+          "createdAt": "2026-11-29T10:10:00+02:00",
+          "updatedAt": "2026-11-29T10:10:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-3",
+          "saleId": "sale-3",
+          "method": "cash",
+          "amount": 45000,
+          "createdAt": "2026-11-29T10:10:00+02:00",
+          "updatedAt": "2026-11-29T10:10:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-3-m1",
+          "variantId": "var-1b",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-3",
+          "createdAt": "2026-11-29T10:10:00+02:00",
+          "updatedAt": "2026-11-29T10:10:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000002",
+      "sale": {
+        "id": "sale-4",
+        "shopId": "shop-1",
+        "subtotal": 48000,
+        "discountTotal": 0,
+        "total": 48000,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-29T14:20:00+02:00",
+        "updatedAt": "2026-11-29T14:23:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-4-l1",
+          "saleId": "sale-4",
+          "variantId": "var-1c",
+          "quantity": 1,
+          "buyPrice": 32000,
+          "listPrice": 48000,
+          "discount": 0,
+          "finalPrice": 48000,
+          "createdAt": "2026-11-29T14:20:00+02:00",
+          "updatedAt": "2026-11-29T14:20:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-4",
+          "saleId": "sale-4",
+          "method": "mobile_money",
+          "provider": "Airtel",
+          "amount": 48000,
+          "mobileMoneyReference": "AIR2611291423",
+          "confirmedAt": "2026-11-29T14:23:00+02:00",
+          "matchedTxnId": "txn-2",
+          "createdAt": "2026-11-29T14:20:00+02:00",
+          "updatedAt": "2026-11-29T14:23:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-4-m1",
+          "variantId": "var-1c",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-4",
+          "createdAt": "2026-11-29T14:20:00+02:00",
+          "updatedAt": "2026-11-29T14:20:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000002",
+      "sale": {
+        "id": "sale-5",
+        "shopId": "shop-1",
+        "subtotal": 18000,
+        "discountTotal": 0,
+        "total": 18000,
+        "status": "active",
+        "reconcileStatus": "sale_no_payment",
+        "createdAt": "2026-11-29T16:05:00+02:00",
+        "updatedAt": "2026-11-29T16:05:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-5-l1",
+          "saleId": "sale-5",
+          "variantId": "var-3a",
+          "quantity": 1,
+          "buyPrice": 11000,
+          "listPrice": 18000,
+          "discount": 0,
+          "finalPrice": 18000,
+          "createdAt": "2026-11-29T16:05:00+02:00",
+          "updatedAt": "2026-11-29T16:05:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-5",
+          "saleId": "sale-5",
+          "method": "mobile_money",
+          "provider": "Zamtel",
+          "amount": 18000,
+          "createdAt": "2026-11-29T16:05:00+02:00",
+          "updatedAt": "2026-11-29T16:05:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-5-m1",
+          "variantId": "var-3a",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-5",
+          "createdAt": "2026-11-29T16:05:00+02:00",
+          "updatedAt": "2026-11-29T16:05:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-1",
+      "recordedByPhone": "260971000002",
+      "sale": {
+        "id": "sale-6",
+        "shopId": "shop-1",
+        "subtotal": 22000,
+        "discountTotal": 0,
+        "total": 22000,
+        "status": "active",
+        "reconcileStatus": "unresolved",
+        "createdAt": "2026-11-30T09:45:00+02:00",
+        "updatedAt": "2026-11-30T09:45:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-6-l1",
+          "saleId": "sale-6",
+          "variantId": "var-2b",
+          "quantity": 1,
+          "buyPrice": 14000,
+          "listPrice": 22000,
+          "discount": 0,
+          "finalPrice": 22000,
+          "createdAt": "2026-11-30T09:45:00+02:00",
+          "updatedAt": "2026-11-30T09:45:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-6",
+          "saleId": "sale-6",
+          "method": "cash",
+          "amount": 22000,
+          "createdAt": "2026-11-30T09:45:00+02:00",
+          "updatedAt": "2026-11-30T09:45:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-6-m1",
+          "variantId": "var-2b",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-6",
+          "createdAt": "2026-11-30T09:45:00+02:00",
+          "updatedAt": "2026-11-30T09:45:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-2",
+      "recordedByPhone": "260962000001",
+      "sale": {
+        "id": "sale-7",
+        "shopId": "shop-2",
+        "subtotal": 11500,
+        "discountTotal": 0,
+        "total": 11500,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-29T10:00:00+02:00",
+        "updatedAt": "2026-11-29T10:00:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-7-l1",
+          "saleId": "sale-7",
+          "variantId": "var-5a",
+          "quantity": 3,
+          "buyPrice": 1200,
+          "listPrice": 6000,
+          "discount": 0,
+          "finalPrice": 6000,
+          "createdAt": "2026-11-29T10:00:00+02:00",
+          "updatedAt": "2026-11-29T10:00:00+02:00"
+        },
+        {
+          "id": "sale-7-l2",
+          "saleId": "sale-7",
+          "variantId": "var-6a",
+          "quantity": 1,
+          "buyPrice": 3500,
+          "listPrice": 5500,
+          "discount": 0,
+          "finalPrice": 5500,
+          "createdAt": "2026-11-29T10:00:00+02:00",
+          "updatedAt": "2026-11-29T10:00:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-7",
+          "saleId": "sale-7",
+          "method": "cash",
+          "amount": 11500,
+          "createdAt": "2026-11-29T10:00:00+02:00",
+          "updatedAt": "2026-11-29T10:00:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-7-m1",
+          "variantId": "var-5a",
+          "quantityChange": -3,
+          "reason": "sale",
+          "saleId": "sale-7",
+          "createdAt": "2026-11-29T10:00:00+02:00",
+          "updatedAt": "2026-11-29T10:00:00+02:00"
+        },
+        {
+          "id": "sale-7-m2",
+          "variantId": "var-6a",
+          "quantityChange": -1,
+          "reason": "sale",
+          "saleId": "sale-7",
+          "createdAt": "2026-11-29T10:00:00+02:00",
+          "updatedAt": "2026-11-29T10:00:00+02:00"
+        }
+      ]
+    },
+    {
+      "shopId": "shop-2",
+      "recordedByPhone": "260962000001",
+      "sale": {
+        "id": "sale-8",
+        "shopId": "shop-2",
+        "subtotal": 11000,
+        "discountTotal": 0,
+        "total": 11000,
+        "status": "active",
+        "reconcileStatus": "matched",
+        "createdAt": "2026-11-30T12:15:00+02:00",
+        "updatedAt": "2026-11-30T12:17:00+02:00"
+      },
+      "lines": [
+        {
+          "id": "sale-8-l1",
+          "saleId": "sale-8",
+          "variantId": "var-6a",
+          "quantity": 2,
+          "buyPrice": 3500,
+          "listPrice": 11000,
+          "discount": 0,
+          "finalPrice": 11000,
+          "createdAt": "2026-11-30T12:15:00+02:00",
+          "updatedAt": "2026-11-30T12:15:00+02:00"
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay-8",
+          "saleId": "sale-8",
+          "method": "mobile_money",
+          "provider": "Airtel",
+          "amount": 11000,
+          "mobileMoneyReference": "AIR2611301217",
+          "confirmedAt": "2026-11-30T12:17:00+02:00",
+          "matchedTxnId": "txn-4",
+          "createdAt": "2026-11-30T12:15:00+02:00",
+          "updatedAt": "2026-11-30T12:17:00+02:00"
+        }
+      ],
+      "stockMovements": [
+        {
+          "id": "sale-8-m1",
+          "variantId": "var-6a",
+          "quantityChange": -2,
+          "reason": "sale",
+          "saleId": "sale-8",
+          "createdAt": "2026-11-30T12:15:00+02:00",
+          "updatedAt": "2026-11-30T12:15:00+02:00"
+        }
+      ]
+    }
+  ],
+  "expenses": [
+    {
+      "id": "exp-1",
+      "shopId": "shop-1",
+      "category": "transport",
+      "amount": 12000,
+      "paidFrom": "cash",
+      "provider": "",
+      "note": "Delivery bus fare for new sneaker stock",
+      "spentAt": "2026-11-28T13:00:00+02:00",
+      "status": "approved",
+      "reviewedBy": "260971000001",
+      "reviewedAt": "2026-11-28T17:45:00+02:00",
+      "createdBy": "260971000001",
+      "createdByName": "Mwila Banda",
+      "createdAt": "2026-11-28T13:00:00+02:00",
+      "updatedAt": "2026-11-28T17:45:00+02:00"
+    },
+    {
+      "id": "exp-2",
+      "shopId": "shop-1",
+      "category": "airtime",
+      "amount": 5000,
+      "paidFrom": "mobile_money",
+      "provider": "MTN",
+      "note": "Shop phone data bundle for receipts",
+      "spentAt": "2026-11-30T11:00:00+02:00",
+      "status": "pending",
+      "createdBy": "260971000002",
+      "createdByName": "Chanda Mulenga",
+      "createdAt": "2026-11-30T11:00:00+02:00",
+      "updatedAt": "2026-11-30T11:00:00+02:00"
+    },
+    {
+      "id": "exp-3",
+      "shopId": "shop-2",
+      "category": "rent",
+      "amount": 250000,
+      "paidFrom": "mobile_money",
+      "provider": "Airtel",
+      "note": "November shop stall rent",
+      "spentAt": "2026-11-29T15:00:00+02:00",
+      "status": "approved",
+      "reviewedBy": "260962000001",
+      "reviewedAt": "2026-11-29T15:05:00+02:00",
+      "createdBy": "260962000001",
+      "createdByName": "Mutale Phiri",
+      "createdAt": "2026-11-29T15:00:00+02:00",
+      "updatedAt": "2026-11-29T15:05:00+02:00"
+    }
+  ],
+  "money_movements": [
+    {
+      "id": "mm-1",
+      "shopId": "shop-1",
+      "kind": "owner_drawing",
+      "amount": 10000,
+      "note": "Owner took cash for bank deposit",
+      "at": "2026-11-29T17:30:00+02:00",
+      "createdBy": "260971000001",
+      "createdAt": "2026-11-29T17:30:00+02:00",
+      "updatedAt": "2026-11-29T17:30:00+02:00"
+    }
+  ],
+  "reconciliations": [
+    {
+      "id": "rec-1",
+      "shopId": "shop-1",
+      "day": "2026-11-28",
+      "matchedCount": 1,
+      "saleNoPaymentCount": 0,
+      "paymentNoSaleCount": 0,
+      "openingFloat": 20000,
+      "countedCash": 56000,
+      "expectedCash": 56000,
+      "note": "Balanced close",
+      "status": "closed",
+      "closedAt": "2026-11-28T18:15:00+02:00",
+      "closedBy": "260971000001",
+      "countedBy": "260971000002",
+      "tolerance": 0,
+      "createdAt": "2026-11-28T18:15:00+02:00",
+      "updatedAt": "2026-11-28T18:15:00+02:00"
+    },
+    {
+      "id": "rec-2",
+      "shopId": "shop-1",
+      "day": "2026-11-29",
+      "matchedCount": 1,
+      "saleNoPaymentCount": 1,
+      "paymentNoSaleCount": 1,
+      "openingFloat": 20000,
+      "countedCash": 53000,
+      "expectedCash": 55000,
+      "note": "K20 short at cash count",
+      "status": "closed",
+      "closedAt": "2026-11-29T18:20:00+02:00",
+      "closedBy": "260971000001",
+      "countedBy": "260971000002",
+      "tolerance": 0,
+      "createdAt": "2026-11-29T18:20:00+02:00",
+      "updatedAt": "2026-11-29T18:20:00+02:00"
+    },
+    {
+      "id": "rec-3",
+      "shopId": "shop-1",
+      "day": "2026-11-30",
+      "matchedCount": 0,
+      "saleNoPaymentCount": 0,
+      "paymentNoSaleCount": 0,
+      "openingFloat": 20000,
+      "countedCash": null,
+      "expectedCash": 42000,
+      "note": "",
+      "status": "open",
+      "closedAt": null,
+      "closedBy": "",
+      "countedBy": "",
+      "tolerance": 0,
+      "createdAt": "2026-11-30T08:00:00+02:00",
+      "updatedAt": "2026-11-30T09:45:00+02:00"
+    }
+  ],
+  "reconciliation_items": [
+    {
+      "id": "ri-1",
+      "shopId": "shop-1",
+      "kind": "sale_no_payment",
+      "refId": "pay-5",
+      "day": "2026-11-29",
+      "status": "open",
+      "reason": "",
+      "note": "Awaiting Zamtel SMS confirmation",
+      "createdAt": "2026-11-29T18:20:00+02:00",
+      "updatedAt": "2026-11-29T18:20:00+02:00"
+    },
+    {
+      "id": "ri-2",
+      "shopId": "shop-1",
+      "kind": "payment_no_sale",
+      "refId": "txn-3",
+      "day": "2026-11-29",
+      "status": "open",
+      "reason": "",
+      "note": "Unmatched K220 Zamtel receipt",
+      "createdAt": "2026-11-29T18:20:00+02:00",
+      "updatedAt": "2026-11-29T18:20:00+02:00"
+    }
+  ],
+  "tax_periods": [
+    {
+      "id": "tax-2026-11",
+      "shopId": "shop-1",
+      "startsOn": "2026-11-01",
+      "endsOn": "2026-11-30",
+      "turnover": 223000,
+      "rateUsed": 0.05,
+      "estimatedTax": 11150,
+      "dueOn": "2026-12-14",
+      "paid": false,
+      "createdAt": "2026-11-30T18:00:00+02:00",
+      "updatedAt": "2026-11-30T18:00:00+02:00"
+    },
+    {
+      "id": "tax-2026-11-shop2",
+      "shopId": "shop-2",
+      "startsOn": "2026-11-01",
+      "endsOn": "2026-11-30",
+      "turnover": 22500,
+      "rateUsed": 0.05,
+      "estimatedTax": 1125,
+      "dueOn": "2026-12-14",
+      "paid": false,
+      "createdAt": "2026-11-30T18:00:00+02:00",
+      "updatedAt": "2026-11-30T18:00:00+02:00"
+    }
+  ],
+  "tax_pot_entries": [
+    {
+      "id": "pot-1",
+      "shopId": "shop-1",
+      "periodId": "tax-2026-11",
+      "amount": 5000,
+      "kind": "set_aside",
+      "saleId": "sale-1",
+      "createdAt": "2026-11-28T09:16:00+02:00",
+      "updatedAt": "2026-11-28T09:16:00+02:00"
+    },
+    {
+      "id": "pot-2",
+      "shopId": "shop-1",
+      "periodId": "tax-2026-11",
+      "amount": 6150,
+      "kind": "top_up",
+      "saleId": "",
+      "createdAt": "2026-11-30T18:05:00+02:00",
+      "updatedAt": "2026-11-30T18:05:00+02:00"
+    }
+  ]
+}
