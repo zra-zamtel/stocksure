@@ -136,6 +136,9 @@ class Sale(PhoneRecord):
     total = models.PositiveIntegerField(default=0)  # ngwee
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.ACTIVE)
     void_reason = models.CharField(max_length=255, blank=True)
+    # Why it was cancelled, as one of the fixed choices the app offers. It
+    # picks the ZRA refund reason code when the refund goes to Smart Invoice.
+    void_code = models.CharField(max_length=16, blank=True)
     reconcile_status = models.CharField(
         max_length=20, choices=Reconcile.choices, default=Reconcile.UNRESOLVED
     )

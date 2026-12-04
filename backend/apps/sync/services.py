@@ -589,6 +589,10 @@ def insert_movement(payload, shop: Shop, *, existing_is_ok=True) -> StockMovemen
     )
 
 
+# The fixed reasons the app offers when a sale is cancelled.
+VOID_CODES = ("wrong_amount", "wrong_items", "other")
+
+
 def _sale_body(payload: dict, entity_id: str) -> dict:
     sale = payload.get("sale") if isinstance(payload.get("sale"), dict) else payload
     nested_id = sale.get("id")
@@ -608,6 +612,8 @@ def _upsert_sale_fields(sale: Sale, data: dict) -> Sale:
         sale.status = _choice(data, "status", choices=Sale.Status.values)
     if "voidReason" in data or "void_reason" in data:
         sale.void_reason = _text(data, "voidReason", "void_reason", default="", max_length=255)
+    if "voidCode" in data or "void_code" in data:
+        sale.void_code = _choice(data, "voidCode", "void_code", choices=VOID_CODES)
     if "reconcileStatus" in data or "reconcile_status" in data:
         sale.reconcile_status = _choice(
             data, "reconcileStatus", "reconcile_status", choices=Sale.Reconcile.values

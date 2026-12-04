@@ -8,14 +8,14 @@ back the receipt details ZRA returns, through the normal sync pull.
 import hashlib
 import logging
 
-from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.sync.models import Sale, SyncChange
 
 from .models import SmartInvoiceLink, SmartInvoiceReceipt
-from .vsdc import get_vsdc
+from .vsdc import VsdcUnavailable, get_vsdc, practice_offline, set_practice_offline
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,11 @@ ENTITY = "smart_invoice_receipt"
 PAYMENT_CODES = {"cash": "01", "mobile_money": "06"}
 OTHER_PAYMENT = "07"
 TAX_TYPE_TURNOVER = "TOT"
+# Refund reason codes for the cancel reasons the app offers.
+REFUND_REASONS = {"wrong_amount": "09", "wrong_items": "11"}
 REFUND_REASON_OTHER = "13"
+# Sales sent in one go when catching up, so one request never runs long.
+CATCH_UP_LIMIT = 50
 # The simulation does not yet ask the trader to classify items; a real
 # deployment fetches codes from /itemClass/selectItemsClass.
 DEFAULT_ITEM_CLASS = "5059690800"
@@ -85,15 +89,8 @@ def connect(shop, tpin: str) -> SmartInvoiceLink:
     if shop.tpin != tpin:
         shop.tpin = tpin
         shop.save(update_fields=["tpin"])
-    for sale in Sale.objects.filter(shop=shop).order_by("created_at"):
-        send_sale(sale)
+    send_waiting(shop, limit=None)
     return link
-
-
-def _next_invoice_no(link: SmartInvoiceLink) -> int:
-    SmartInvoiceLink.objects.filter(pk=link.pk).update(next_invoice_no=F("next_invoice_no") + 1)
-    link.refresh_from_db(fields=["next_invoice_no"])
-    return link.next_invoice_no - 1
 
 
 def build_sale_request(link, sale, *, invoice_no: int, refund_of: SmartInvoiceReceipt | None = None) -> dict:
@@ -108,7 +105,7 @@ def build_sale_request(link, sale, *, invoice_no: int, refund_of: SmartInvoiceRe
     for seq, line in enumerate(lines, start=1):
         variant = line.variant
         label = " ".join(part for part in (variant.product.name, variant.size, variant.colour) if part)
-        unit = _kwacha(line.list_price // line.quantity) if line.quantity else 0.0
+        unit = round(line.list_price / line.quantity / 100, 4) if line.quantity else 0.0
         discount_rate = round(line.discount * 100 / line.list_price, 2) if line.list_price else 0.0
         items.append(
             {
@@ -175,7 +172,7 @@ def build_sale_request(link, sale, *, invoice_no: int, refund_of: SmartInvoiceRe
         "cnclReqDt": None,
         "cnclDt": None,
         "rfdDt": _stamp(now) if refund_of else None,
-        "rfdRsnCd": REFUND_REASON_OTHER if refund_of else None,
+        "rfdRsnCd": REFUND_REASONS.get(sale.void_code, REFUND_REASON_OTHER) if refund_of else None,
         "totItemCnt": len(items),
         "taxblAmtA": zero, "taxblAmtB": zero, "taxblAmtC": zero, "taxblAmtD": zero,
         "taxRtA": zero, "taxRtB": zero, "taxRtC": zero, "taxRtD": zero,
@@ -214,69 +211,138 @@ def phone_payload(receipt: SmartInvoiceReceipt) -> dict:
 
 
 def _send(link, sale, receipt_type, refund_of=None) -> SmartInvoiceReceipt | None:
-    if SmartInvoiceReceipt.objects.filter(sale=sale, receipt_type=receipt_type).exists():
-        return None
+    """Send one receipt, or send it again if ZRA refused it before.
+
+    The invoice number is taken under a lock on the link, so numbers never
+    repeat. A retry keeps its number, unless ZRA said it was already used
+    (994). If the VSDC does not answer, nothing is kept and the number is
+    given back: the sale simply waits.
+    """
     if sale.total <= 0:
         return None
     vsdc = get_vsdc()
-    invoice_no = _next_invoice_no(link)
-    request = build_sale_request(link, sale, invoice_no=invoice_no, refund_of=refund_of)
-    result = vsdc.save_sales(request)
-    data = result.get("data") or {}
-    published = data.get("vsdcRcptPbctDate")
-    try:
-        with transaction.atomic():
-            receipt = SmartInvoiceReceipt.objects.create(
-                shop=sale.shop,
-                sale=sale,
-                receipt_type=receipt_type,
-                invoice_no=invoice_no,
-                original_invoice_no=refund_of.invoice_no if refund_of else 0,
-                request=request,
-                result_code=result.get("resultCd", "999"),
-                result_message=(result.get("resultMsg") or "")[:200],
-                receipt_no=data.get("rcptNo"),
-                total_receipt_no=data.get("totRcptNo"),
-                internal_data=data.get("intrlData", ""),
-                receipt_signature=data.get("rcptSign", ""),
-                sdc_id=link.sdc_id,
-                mrc_no=link.mrc_no,
-                published_at=(
-                    timezone.make_aware(timezone.datetime.strptime(published, "%Y%m%d%H%M%S"))
-                    if published
-                    else None
-                ),
-                simulated=vsdc.simulated,
-            )
-    except IntegrityError:
-        return None
-    SyncChange.objects.create(
-        shop=sale.shop,
-        entity=ENTITY,
-        entity_id=f"{sale.id}:{receipt_type}",
-        operation="create",
-        payload=phone_payload(receipt),
-    )
+    with transaction.atomic():
+        locked = SmartInvoiceLink.objects.select_for_update().get(pk=link.pk)
+        existing = (
+            SmartInvoiceReceipt.objects.select_for_update()
+            .filter(sale=sale, receipt_type=receipt_type)
+            .first()
+        )
+        if existing and existing.result_code == "000":
+            return None
+        if existing and existing.result_code != "994":
+            invoice_no = existing.invoice_no
+        else:
+            invoice_no = locked.next_invoice_no
+            locked.next_invoice_no += 1
+            locked.save(update_fields=["next_invoice_no"])
+        request = build_sale_request(locked, sale, invoice_no=invoice_no, refund_of=refund_of)
+        result = vsdc.save_sales(request)  # VsdcUnavailable rolls all of this back
+        data = result.get("data") or {}
+        published = data.get("vsdcRcptPbctDate")
+        fields = {
+            "shop": sale.shop,
+            "invoice_no": invoice_no,
+            "original_invoice_no": refund_of.invoice_no if refund_of else 0,
+            "request": request,
+            "result_code": result.get("resultCd", "999"),
+            "result_message": (result.get("resultMsg") or "")[:200],
+            "receipt_no": data.get("rcptNo"),
+            "total_receipt_no": data.get("totRcptNo"),
+            "internal_data": data.get("intrlData", ""),
+            "receipt_signature": data.get("rcptSign", ""),
+            "sdc_id": data.get("sdcId") or locked.sdc_id,
+            "mrc_no": data.get("mrcNo") or locked.mrc_no,
+            "published_at": (
+                timezone.make_aware(timezone.datetime.strptime(published, "%Y%m%d%H%M%S"))
+                if published
+                else None
+            ),
+            "simulated": vsdc.simulated,
+        }
+        if existing:
+            for key, value in fields.items():
+                setattr(existing, key, value)
+            existing.save()
+            receipt = existing
+        else:
+            receipt = SmartInvoiceReceipt.objects.create(sale=sale, receipt_type=receipt_type, **fields)
+        SyncChange.objects.create(
+            shop=sale.shop,
+            entity=ENTITY,
+            entity_id=f"{sale.id}:{receipt_type}",
+            operation="update" if existing else "create",
+            payload=phone_payload(receipt),
+        )
     return receipt
+
+
+def _send_one(link, sale: Sale) -> None:
+    original = _send(link, sale, SmartInvoiceReceipt.Type.SALE)
+    original = original or SmartInvoiceReceipt.objects.filter(
+        sale=sale, receipt_type=SmartInvoiceReceipt.Type.SALE
+    ).first()
+    if sale.status == Sale.Status.VOID and original and original.result_code == "000":
+        _send(link, sale, SmartInvoiceReceipt.Type.REFUND, refund_of=original)
 
 
 def send_sale(sale: Sale) -> None:
     """Send a sale (and its refund, once voided). Safe to call repeatedly.
 
     A failure is logged and never blocks the sale itself: the shop keeps
-    trading and the sale is sent on the next sync.
+    trading and the sale is sent on the next sync. When this one goes through,
+    anything still waiting goes with it.
     """
     link = SmartInvoiceLink.objects.filter(shop_id=sale.shop_id).first()
     if link is None:
         return
     try:
-        original = SmartInvoiceReceipt.objects.filter(
-            sale=sale, receipt_type=SmartInvoiceReceipt.Type.SALE
-        ).first() or _send(link, sale, SmartInvoiceReceipt.Type.SALE)
-        if sale.status == Sale.Status.VOID and original and original.result_code == "000":
-            _send(link, sale, SmartInvoiceReceipt.Type.REFUND, refund_of=original)
+        _send_one(link, sale)
+    except VsdcUnavailable as exc:
+        logger.info("Smart Invoice is not answering; sale %s waits: %s", sale.id, exc)
+        return
     except Exception as exc:  # noqa: BLE001 - never block a sale on the bridge
         logger.warning("Smart Invoice could not send sale %s: %s", sale.id, exc)
+        return
+    send_waiting(sale.shop)
+
+
+def waiting_sales(shop):
+    """Sales ZRA has not accepted yet: never sent, refused, or a void whose refund is not in."""
+    accepted = SmartInvoiceReceipt.objects.filter(shop=shop, result_code="000")
+    sold = accepted.filter(receipt_type="S").values_list("sale_id", flat=True)
+    refunded = accepted.filter(receipt_type="R").values_list("sale_id", flat=True)
+    unsent = ~Q(id__in=sold)
+    refund_waiting = Q(status=Sale.Status.VOID) & ~Q(id__in=refunded)
+    return Sale.objects.filter(shop=shop, total__gt=0).filter(unsent | refund_waiting)
+
+
+def send_waiting(shop, limit: int = CATCH_UP_LIMIT) -> int:
+    """Send what is waiting, oldest first. Stops as soon as ZRA stops answering."""
+    link = SmartInvoiceLink.objects.filter(shop=shop).first()
+    if link is None:
+        return 0
+    sent = 0
+    for sale in waiting_sales(shop).order_by("created_at")[:limit]:
+        try:
+            _send_one(link, sale)
+        except VsdcUnavailable:
+            break
+        except Exception as exc:  # noqa: BLE001 - one bad sale must not stop the rest
+            logger.warning("Smart Invoice could not send sale %s: %s", sale.id, exc)
+            continue
+        sent += 1
+    return sent
+
+
+def set_zra_offline(shop, offline: bool) -> None:
+    """Practice mode only. Back online, everything waiting is sent."""
+    link = SmartInvoiceLink.objects.filter(shop=shop).first()
+    if link is None or not link.simulated:
+        raise SmartInvoiceError("This only works in practice mode.")
+    set_practice_offline(link.tpin, link.branch_id, offline)
+    if not offline:
+        send_waiting(shop)
 
 
 def status_for(shop) -> dict:
@@ -285,7 +351,6 @@ def status_for(shop) -> dict:
         return {"connected": False}
     receipts = SmartInvoiceReceipt.objects.filter(shop=shop)
     sent = receipts.filter(result_code="000")
-    sent_sale_ids = sent.filter(receipt_type="S").values_list("sale_id", flat=True)
     return {
         "connected": True,
         "simulated": link.simulated,
@@ -298,7 +363,8 @@ def status_for(shop) -> dict:
         "sentCount": sent.filter(receipt_type="S").count(),
         "refundCount": sent.filter(receipt_type="R").count(),
         "failedCount": receipts.exclude(result_code="000").count(),
-        "waitingCount": Sale.objects.filter(shop=shop).exclude(id__in=sent_sale_ids).count(),
+        "waitingCount": waiting_sales(shop).count(),
+        "zraOffline": link.simulated and practice_offline(link.tpin, link.branch_id),
         "lastSentAt": (
             sent.order_by("-created_at").values_list("created_at", flat=True).first().isoformat()
             if sent.exists()
