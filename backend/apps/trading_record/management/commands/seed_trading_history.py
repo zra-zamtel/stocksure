@@ -58,6 +58,10 @@ class Command(BaseCommand):
         parser.add_argument("--shop", help="Sync shop id (the id the phone uses).")
         parser.add_argument("--owner", help="Owner phone; used when the owner has exactly one sync shop.")
         parser.add_argument("--months", type=int, default=7, help="Months back from today (default 7).")
+        parser.add_argument(
+            "--days", type=int, default=0,
+            help="Only the last N days instead of whole months: a quick demo shop (a few minutes, not an hour).",
+        )
         parser.add_argument("--seed", type=int, default=2026)
         parser.add_argument("--reset", action="store_true", help="Remove earlier seeded history first.")
         parser.add_argument("--backfilled", action="store_true", help="Leave sync times at now.")
@@ -128,6 +132,8 @@ class Command(BaseCommand):
         first_day = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
         for _ in range(opts["months"] - 1):
             first_day = (first_day - timedelta(days=1)).replace(day=1)
+        if opts.get("days"):
+            first_day = today - timedelta(days=opts["days"])
         start_at = timezone.make_aware(datetime.combine(first_day - timedelta(days=1), time(8, 0)))
 
         log = []  # (entity, entity_id, payload, synced_at)
