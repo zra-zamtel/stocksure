@@ -462,6 +462,8 @@ def upsert_product(payload, shop: Shop, *, partial: bool = False) -> Product:
         product.unit = _text(payload, "unit", default="", max_length=20)
     if sent("saleWarning", "sale_warning"):
         product.sale_warning = _text(payload, "saleWarning", "sale_warning", default="", max_length=60)
+    if sent("archivedAt", "archived_at"):
+        product.archived_at = _optional_timestamp(payload, "archivedAt", "archived_at")
     product.updated_at = ids["updated_at"]
     product.save()
     return product

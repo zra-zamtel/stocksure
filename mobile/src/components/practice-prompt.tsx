@@ -32,7 +32,7 @@ export function PracticePrompt({
   return (
     <View style={styles.wrap}>
       <View style={styles.tag}>
-        <Icon name="science" size={16} color={colors.warning} />
+        <Icon name="smartphone" size={16} color={colors.textMuted} />
         <Text style={styles.tagText}>{t('practicePrompt.tag')}</Text>
       </View>
       <View style={styles.prompt} accessibilityLiveRegion="polite">

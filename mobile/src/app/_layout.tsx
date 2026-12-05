@@ -283,6 +283,10 @@ function RootNavigator() {
         <Stack.Screen name="product/[id]" />
       </Stack.Protected>
 
+      <Stack.Protected redirectTo={gate} guard={signedIn && canAccessScreen(user?.role, 'productEdit')}>
+        <Stack.Screen name="product/edit/[id]" />
+      </Stack.Protected>
+
       <Stack.Protected redirectTo={gate} guard={signedIn && canAccessScreen(user?.role, 'scan')}>
         <Stack.Screen name="scan" />
       </Stack.Protected>
@@ -330,6 +334,7 @@ function RootNavigator() {
         <Stack.Screen name="drawer-change" />
         <Stack.Screen name="smart-invoice" />
         <Stack.Screen name="hand-over" />
+        <Stack.Screen name="delete-account" />
         <Stack.Screen name="ussd-pin" />
       </Stack.Protected>
 

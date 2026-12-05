@@ -423,4 +423,11 @@ export const migrations: string[] = [
   `
   ALTER TABLE tax_pot_entry ADD COLUMN reference TEXT;
   `,
+
+  // v17 - the owner can remove a product. It is archived, never deleted: it
+  // leaves the shelf, Sell and the stock counts, but sales, receipts and the
+  // stock history still point at it.
+  `
+  ALTER TABLE product ADD COLUMN archived_at TEXT;
+  `,
 ];

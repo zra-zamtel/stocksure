@@ -91,7 +91,7 @@ def _k(ngwee) -> str:
 
 def _with_stock(shop):
     return (
-        ProductVariant.objects.filter(shop=shop)
+        ProductVariant.objects.filter(shop=shop, product__archived_at__isnull=True)
         .select_related("product")
         .annotate(stock=Coalesce(Sum("movements__quantity_change"), Value(0)))
     )

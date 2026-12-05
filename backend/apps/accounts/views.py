@@ -800,6 +800,69 @@ class ConfirmPasswordResetView(APIView):
         return Response(auth_payload(user), status=status.HTTP_200_OK)
 
 
+def _close_sign_in(user: User) -> None:
+    """No way back in: no password, no live refresh token, no USSD PIN."""
+    from rest_framework_simplejwt.token_blacklist.models import (
+        BlacklistedToken,
+        OutstandingToken,
+    )
+
+    from apps.ussd.models import UssdPin
+
+    user.is_active = False
+    user.set_unusable_password()
+    for token in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=token)
+    UssdPin.objects.filter(user=user).delete()
+    EmailCode.objects.filter(user=user).delete()
+    PinResetCode.objects.filter(user=user).delete()
+
+
+class DeleteAccountView(APIView):
+    """POST /api/auth/delete-account
+
+    The owner closes their account. The phone has already checked their PIN.
+    Their name, phone number and email are removed and nobody can sign in to
+    the shop again, the owner or their staff. The shop's sales, receipts and
+    tax records stay, no longer tied to a person, because tax law says they
+    must be kept.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+
+    def post(self, request):
+        user = request.user
+        if hasattr(user, "staff_profile") or Membership.objects.filter(
+            user=user, role=Membership.Role.ASSISTANT
+        ).exists():
+            return error(
+                "forbidden",
+                "Only the owner can delete the account. Ask the owner to remove you.",
+                status.HTTP_403_FORBIDDEN,
+            )
+        with transaction.atomic():
+            shops = list(Shop.objects.filter(owner=user))
+            staff = User.objects.filter(
+                memberships__shop__in=shops, memberships__role=Membership.Role.ASSISTANT
+            ).distinct()
+            for member in staff:
+                _close_sign_in(member)
+                member.save()
+            Shop.objects.filter(id__in=[shop.id for shop in shops]).update(is_active=False)
+
+            _close_sign_in(user)
+            # phone is the unique login, so it gets a placeholder nobody can type.
+            user.phone = f"del{user.pk}"[:15]
+            user.full_name = ""
+            user.email = ""
+            user.email_verified_at = None
+            user.client_id = None
+            user.save()
+        return Response({"deleted": True}, status=status.HTTP_200_OK)
+
+
 class SetDevicePinView(APIView):
     """POST /api/auth/device-pin
 

@@ -1265,3 +1265,58 @@ class ChangeEmailTests(AuthTestCase):
         response = self.change(user=staff)
 
         self.assertEqual(response.status_code, 403)
+
+
+class DeleteAccountTests(AuthTestCase):
+    url = "/api/v1/auth/delete-account"
+
+    def setUp(self):
+        super().setUp()
+        self.owner, self.shop = make_owner()
+
+    def test_owner_is_anonymised_and_signed_out_but_the_shop_stays(self):
+        from apps.sync.models import Shop as SyncShop
+
+        SyncShop.objects.create(
+            id="shop_1", owner=self.owner, name="Test Shoes",
+            created_at=timezone.now(), updated_at=timezone.now(),
+        )
+        refresh = RefreshToken.for_user(self.owner)
+        staff, _, _ = make_staff(self.owner)
+
+        response = self.post(self.url, {}, auth(self.owner))
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.owner.refresh_from_db()
+        self.assertEqual((self.owner.full_name, self.owner.email), ("", ""))
+        self.assertNotIn("0971234567", self.owner.phone)
+        self.assertFalse(self.owner.is_active)
+        self.assertFalse(self.owner.has_usable_password())
+        staff.refresh_from_db()
+        self.assertFalse(staff.is_active)
+        # The tax record stays.
+        self.assertTrue(SyncShop.objects.filter(id="shop_1").exists())
+        self.shop.refresh_from_db()
+        self.assertFalse(self.shop.is_active)
+        # Neither the old refresh token nor the old password works.
+        self.assertEqual(
+            self.post("/api/v1/auth/refresh/", {"refresh": str(refresh)}).status_code, 401
+        )
+        login = self.post(
+            "/api/v1/auth/login", {"email": "elton@example.com", "password": "correct horse battery"}
+        )
+        self.assertNotEqual(login.status_code, 200)
+        # The phone number and email are free for a new account.
+        User.objects.create_user("0971234567", "x", email="elton@example.com")
+
+    def test_staff_cannot_delete_the_account(self):
+        staff, _, _ = make_staff(self.owner)
+
+        response = self.post(self.url, {}, auth(staff))
+
+        self.assertEqual(response.status_code, 403)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)
+
+    def test_needs_a_signed_in_owner(self):
+        self.assertEqual(self.post(self.url, {}).status_code, 401)
