@@ -154,6 +154,7 @@ export async function listProductsWithStock(db: SQLiteDatabase): Promise<Product
        FROM product p
        LEFT JOIN product_variant v ON v.product_id = p.id
        LEFT JOIN variant_stock s ON s.variant_id = v.id
+      WHERE p.archived_at IS NULL
       ORDER BY p.name, v.created_at, v.rowid`
   );
 
@@ -319,7 +320,7 @@ export async function homePulse(db: SQLiteDatabase, day: string): Promise<HomePu
        JOIN sale s ON s.id = l.sale_id
        JOIN product_variant v ON v.id = l.variant_id
        JOIN product p ON p.id = v.product_id
-      WHERE s.status = 'active' AND ${inRange('s.created_at')}
+      WHERE s.status = 'active' AND p.archived_at IS NULL AND ${inRange('s.created_at')}
       GROUP BY p.id
       ORDER BY units DESC, p.name ASC
       LIMIT 1`,
@@ -348,7 +349,7 @@ export async function lowStockVariants(db: SQLiteDatabase): Promise<LowStockRow[
        FROM product_variant v
        JOIN product p ON p.id = v.product_id
        JOIN variant_stock s ON s.variant_id = v.id
-      WHERE s.quantity <= v.low_stock_level
+      WHERE s.quantity <= v.low_stock_level AND p.archived_at IS NULL
       ORDER BY s.quantity ASC, p.name ASC`
   );
   return rows.map((row) => ({
@@ -386,6 +387,7 @@ export async function expiringVariants(
        JOIN product p ON p.id = v.product_id
        LEFT JOIN variant_stock s ON s.variant_id = v.id
       WHERE v.expiry_date IS NOT NULL
+        AND p.archived_at IS NULL
         AND v.expiry_date <= ?
         AND COALESCE(s.quantity, 0) > 0
       ORDER BY v.expiry_date, p.name`,
@@ -1464,7 +1466,7 @@ export async function findVariantByBarcode(
             v.attributes_json AS attributesJson
        FROM product_variant v
        JOIN product p ON p.id = v.product_id
-      WHERE v.barcode = ? OR v.barcode = ?
+      WHERE (v.barcode = ? OR v.barcode = ?) AND p.archived_at IS NULL
       LIMIT 1`,
     normalised,
     barcode.trim()
@@ -1774,6 +1776,123 @@ export async function setProductPhoto(db: SQLiteDatabase, productId: string, pho
     await db.runAsync('UPDATE product SET photo_uri = ?, updated_at = ? WHERE id = ?', uri, stamp, productId);
     // Only what changed: the server applies product updates as partial changes.
     await enqueueSync(db, 'product', productId, 'update', { id: productId, photoUri: uri, updatedAt: stamp });
+  });
+}
+
+export interface UpdateProductInput {
+  productId: string;
+  name: string;
+  category?: string;
+  unit?: string;
+  saleWarning?: string;
+  /** Only the variants whose prices or stock alert change; the rest stay. */
+  variants: { id: string; buyPrice: Ngwee; sellPrice: Ngwee; lowStockLevel: number }[];
+}
+
+/**
+ * Changes a product's name, details and prices. A new price applies from the
+ * next sale on: past sale lines keep the price they were sold at. Stock is not
+ * changed here; that is a restock.
+ */
+export async function updateProduct(db: SQLiteDatabase, input: UpdateProductInput): Promise<void> {
+  const name = input.name.trim();
+  if (!name) throw new Error('Product name is required');
+  for (const variant of input.variants) {
+    if (variant.buyPrice < 0 || variant.sellPrice < 0) throw new Error('Prices cannot be negative');
+    if (!Number.isInteger(variant.lowStockLevel) || variant.lowStockLevel < 0) {
+      throw new Error('Stock alert must be a whole number, zero or more');
+    }
+  }
+  const product = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM product WHERE id = ? AND archived_at IS NULL',
+    input.productId
+  );
+  if (!product) throw new Error('Product not found');
+  const current = await db.getAllAsync<{ id: string; buyPrice: number; sellPrice: number; lowStockLevel: number }>(
+    `SELECT id, buy_price AS buyPrice, sell_price AS sellPrice, low_stock_level AS lowStockLevel
+       FROM product_variant WHERE product_id = ? ORDER BY created_at, rowid`,
+    input.productId
+  );
+  const byId = new Map(current.map((row) => [row.id, row]));
+  for (const variant of input.variants) {
+    if (!byId.has(variant.id)) throw new Error('That size or type is not part of this product');
+  }
+  const changed = input.variants.filter((variant) => {
+    const was = byId.get(variant.id)!;
+    return (
+      was.buyPrice !== variant.buyPrice ||
+      was.sellPrice !== variant.sellPrice ||
+      was.lowStockLevel !== variant.lowStockLevel
+    );
+  });
+  // The product's default prices follow its first variant, as on create.
+  const firstId = current[0]?.id;
+  const first = input.variants.find((variant) => variant.id === firstId) ?? byId.get(firstId ?? '');
+
+  const category = input.category?.trim() || null;
+  const unit = input.unit?.trim() || DEFAULT_UNIT;
+  const saleWarning = input.saleWarning?.trim() || null;
+  const stamp = nowIso();
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE product SET name = ?, category = ?, unit = ?, sale_warning = ?,
+         default_buy_price = COALESCE(?, default_buy_price), default_sell_price = COALESCE(?, default_sell_price),
+         updated_at = ?
+       WHERE id = ?`,
+      name,
+      category,
+      unit,
+      saleWarning,
+      first?.buyPrice ?? null,
+      first?.sellPrice ?? null,
+      stamp,
+      input.productId
+    );
+    await enqueueSync(db, 'product', input.productId, 'update', {
+      id: input.productId,
+      name,
+      category,
+      unit,
+      saleWarning,
+      ...(first ? { defaultBuyPrice: first.buyPrice, defaultSellPrice: first.sellPrice } : {}),
+      updatedAt: stamp,
+    });
+    for (const variant of changed) {
+      await db.runAsync(
+        'UPDATE product_variant SET buy_price = ?, sell_price = ?, low_stock_level = ?, updated_at = ? WHERE id = ?',
+        variant.buyPrice,
+        variant.sellPrice,
+        variant.lowStockLevel,
+        stamp,
+        variant.id
+      );
+      await enqueueSync(db, 'product_variant', variant.id, 'update', {
+        id: variant.id,
+        buyPrice: variant.buyPrice,
+        sellPrice: variant.sellPrice,
+        lowStockLevel: variant.lowStockLevel,
+        updatedAt: stamp,
+      });
+    }
+  });
+}
+
+/**
+ * Removes a product from the shop. It is archived, not deleted: it leaves the
+ * product list, Sell, scanning and the stock counts, but every sale, receipt
+ * and stock movement that names it stays as it was, for the tax record.
+ */
+export async function archiveProduct(db: SQLiteDatabase, productId: string): Promise<void> {
+  const product = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM product WHERE id = ? AND archived_at IS NULL',
+    productId
+  );
+  if (!product) throw new Error('Product not found');
+  const stamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE product SET archived_at = ?, updated_at = ? WHERE id = ?', stamp, stamp, productId);
+    await enqueueSync(db, 'product', productId, 'update', { id: productId, archivedAt: stamp, updatedAt: stamp });
   });
 }
 
@@ -2989,6 +3108,7 @@ export async function insightRows(db: SQLiteDatabase, since: string): Promise<In
        FROM product p
        JOIN product_variant v ON v.product_id = p.id
        LEFT JOIN variant_stock st ON st.variant_id = v.id
+      WHERE p.archived_at IS NULL
       GROUP BY p.id, p.name`
   );
   return { sales, lines, payments, stock };

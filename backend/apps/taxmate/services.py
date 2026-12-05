@@ -255,7 +255,7 @@ def current_shop_context(shop):
 
     # Compact, shop-scoped summaries only: no item descriptions, customers,
     # payment references, raw messages or tax identifiers enter the AI prompt.
-    variants = SyncedVariant.objects.filter(shop=sync_shop).annotate(on_hand=Sum("movements__quantity_change"))
+    variants = SyncedVariant.objects.filter(shop=sync_shop, product__archived_at__isnull=True).annotate(on_hand=Sum("movements__quantity_change"))
     stock_rows = list(variants.values("on_hand", "low_stock_level"))
     stock_total = sum(row["on_hand"] or 0 for row in stock_rows)
     low_stock_count = sum(1 for row in stock_rows if (row["on_hand"] or 0) <= row["low_stock_level"])

@@ -177,6 +177,7 @@ function mapProduct(p: JsonRecord): JsonRecord {
     discount_json: json(p.discountJson),
     unit: text(p.unit),
     sale_warning: text(p.saleWarning ?? p.sale_warning),
+    archived_at: text(p.archivedAt ?? p.archived_at),
     created_at: text(p.createdAt),
     updated_at: text(p.updatedAt),
   };

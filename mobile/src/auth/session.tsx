@@ -50,6 +50,7 @@ import {
 import {
   ApiError,
   changeEmailOnServer,
+  deleteAccountOnServer,
   confirmPinResetOnServer,
   loginOwnerOnServer,
   refreshDeviceTokenOnServer,
@@ -224,6 +225,11 @@ type AuthValue = {
    * Everything already uploaded stays on the owner's account.
    */
   handOverPhone: (pin: string, options?: { discardUnsaved?: boolean }) => Promise<void>;
+  /**
+   * Deletes the owner's online account after their PIN, then clears this
+   * phone. Refuses while changes wait to upload: the tax record must be whole.
+   */
+  deleteAccount: (pin: string) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -939,6 +945,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [clearShop, db, refresh, user?.role]
   );
 
+  const deleteAccount = useCallback(
+    async (pin: string) => {
+      const owner = await getOwner(db);
+      if (!owner || user?.role !== 'owner') throw new HandOverError('not-owner');
+      if (!(await verifyPin(pin, owner.pinHash))) throw new HandOverError('pin');
+      if ((await pendingCount(db)) > 0) throw new HandOverError('pending');
+      let token = deviceToken ?? (await readDeviceToken());
+      if (!token) token = await renewDeviceToken();
+      if (!token) throw new ApiError('unauthorized', 'Sign in with your email again.');
+      try {
+        await deleteAccountOnServer(token);
+      } catch (cause) {
+        if (!(cause instanceof ApiError && cause.code === 'unauthorized')) throw cause;
+        const renewed = await renewDeviceToken();
+        if (!renewed) throw cause;
+        await deleteAccountOnServer(renewed);
+      }
+      await clearShop();
+      await refresh();
+    },
+    [clearShop, db, deviceToken, refresh, renewDeviceToken, user?.role]
+  );
+
   const discardUnsavedShop = useCallback(async () => {
     const owner = await getOwner(db);
     if (!owner || user?.role !== 'owner' || owner.email) throw new HandOverError('not-owner');
@@ -992,11 +1021,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetPin,
       signOut,
       handOverPhone,
+      deleteAccount,
       refresh,
       renewDeviceToken,
     };
   }, [
     handOverPhone,
+    deleteAccount,
     renewDeviceToken,
     beginOwnerLogin,
     beginOwnerGoogleLogin,

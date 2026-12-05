@@ -334,6 +334,13 @@ export default function SettingsScreen() {
         <Text style={styles.hint}>{t('handOver.settingsHint')}</Text>
       </View>
 
+      <View style={styles.group}>
+        <Group title={t('deleteAccount.settingsGroup')}>
+          <ListRow label={t('deleteAccount.title')} onPress={() => router.push('/delete-account')} last />
+        </Group>
+        <Text style={styles.hint}>{t('deleteAccount.settingsHint')}</Text>
+      </View>
+
       <View style={styles.footer}>
         <Text style={styles.muted}>{t('settings.version')} 0.1.0</Text>
       </View>

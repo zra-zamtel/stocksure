@@ -63,6 +63,8 @@ import {
   saveMoneySettings,
   saveShopDetails,
   setProductPhoto,
+  updateProduct,
+  archiveProduct,
   setVariantBarcode,
   taxSnapshot,
   totalsForDay,
@@ -949,6 +951,70 @@ describe('IT-PHOTO product photos', () => {
 
     await expect(setProductPhoto(db, productId, '  ')).rejects.toThrow('No photo');
     await expect(setProductPhoto(db, 'missing', 'file:///y.jpg')).rejects.toThrow('not found');
+  });
+});
+
+describe('IT-EDIT editing and removing products', () => {
+  it('IT-EDIT-01 changes name and prices; past sales keep their price', async () => {
+    const { productId, variantId } = await product(5);
+    const { saleId } = await recordSale(db, cashSale(variantId, 1));
+    const soldFor = (await getSaleDetail(db, saleId))!.lines[0].finalPrice;
+
+    await updateProduct(db, {
+      productId,
+      name: ' Renamed ',
+      category: 'Shoes',
+      variants: [{ id: variantId, buyPrice: 9000, sellPrice: 20000, lowStockLevel: 1 }],
+    });
+
+    const listed = (await listProductsWithStock(db)).find((item) => item.id === productId)!;
+    expect(listed).toMatchObject({ name: 'Renamed', category: 'Shoes', defaultSellPrice: 20000 });
+    expect(listed.variants[0]).toMatchObject({ buyPrice: 9000, sellPrice: 20000, lowStockLevel: 1, quantity: 4 });
+    expect((await getSaleDetail(db, saleId))!.lines[0].finalPrice).toBe(soldFor);
+
+    const variantUpdate = await db.getFirstAsync<{ payload: string }>(
+      "SELECT payload FROM sync_queue WHERE entity = 'product_variant' AND operation = 'update' AND entity_id = ?",
+      variantId
+    );
+    expect(JSON.parse(variantUpdate!.payload)).toMatchObject({ sellPrice: 20000, buyPrice: 9000, lowStockLevel: 1 });
+  });
+
+  it('IT-EDIT-02 queues no variant change when only the name changes, and refuses bad input', async () => {
+    const { productId, variantId } = await product(2);
+    const listed = (await listProductsWithStock(db)).find((item) => item.id === productId)!;
+    const v = listed.variants[0];
+    await updateProduct(db, {
+      productId,
+      name: 'Only the name',
+      variants: [{ id: variantId, buyPrice: v.buyPrice, sellPrice: v.sellPrice, lowStockLevel: v.lowStockLevel }],
+    });
+    expect(await count(db, 'sync_queue', "entity = 'product_variant' AND operation = 'update'")).toBe(0);
+    await expect(updateProduct(db, { productId, name: '  ', variants: [] })).rejects.toThrow('name');
+    await expect(
+      updateProduct(db, { productId, name: 'X', variants: [{ id: 'var_other', buyPrice: 1, sellPrice: 1, lowStockLevel: 0 }] })
+    ).rejects.toThrow('not part');
+  });
+
+  it('IT-EDIT-03 removing a product hides it but keeps its sales and history', async () => {
+    const { productId, variantId } = await product(5);
+    const { saleId } = await recordSale(db, cashSale(variantId, 1));
+    await archiveProduct(db, productId);
+
+    expect((await listProductsWithStock(db)).some((item) => item.id === productId)).toBe(false);
+    expect((await lowStockVariants(db)).some((row) => row.productId === productId)).toBe(false);
+    expect(await getSaleDetail(db, saleId)).not.toBeNull();
+    expect((await getSaleDetail(db, saleId))!.lines).toHaveLength(1);
+    expect((await listMovements(db, variantId)).length).toBeGreaterThan(0);
+
+    const queued = await db.getFirstAsync<{ payload: string }>(
+      "SELECT payload FROM sync_queue WHERE entity = 'product' AND operation = 'update' AND entity_id = ?",
+      productId
+    );
+    expect(JSON.parse(queued!.payload)).toHaveProperty('archivedAt');
+    await expect(archiveProduct(db, productId)).rejects.toThrow('not found');
+    await expect(
+      updateProduct(db, { productId, name: 'Back', variants: [] })
+    ).rejects.toThrow('not found');
   });
 });
 

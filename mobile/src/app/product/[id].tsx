@@ -17,6 +17,7 @@ import {
   Field,
   FormError,
   Icon,
+  IconButton,
   LoadingList,
   Pill,
   Row,
@@ -256,7 +257,16 @@ export default function ProductScreen() {
   }
 
   return (
-    <Screen back title={product.name} subtitle={product.category}>
+    <Screen
+      back
+      title={product.name}
+      subtitle={product.category}
+      action={
+        can('products.manage') ? (
+          <IconButton name="edit" label={t('products.edit')} onPress={() => router.push(`/product/edit/${product.id}`)} />
+        ) : undefined
+      }
+    >
       <View style={styles.pictureRow}>
         <ProductTile
           id={product.id}

@@ -94,7 +94,7 @@ class OwnerDashboardView(ShopScopedMixin, APIView):
             .annotate(units=Sum("quantity"), revenue=Sum("final_price"))
             .order_by("-units")[:5]
         )
-        variants = ProductVariant.objects.filter(shop=shop).annotate(
+        variants = ProductVariant.objects.filter(shop=shop, product__archived_at__isnull=True).annotate(
             qty=Coalesce(Sum("movements__quantity_change"), 0)
         )
         last_close = Reconciliation.objects.filter(shop=shop).order_by("-day").first()

@@ -21,7 +21,7 @@ const easeOutBack = (x: number) => 1 + 2.5 * (x - 1) ** 3 + 1.5 * (x - 1) ** 2;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 const SEEN_KEY = 'stocksure.splashSeen';
-const EXIT_MS = 280;
+const EXIT_MS = 380;
 
 /**
  * Timings in ms. First launch plays the full story; returning launches run
@@ -29,26 +29,26 @@ const EXIT_MS = 280;
  */
 const TIMINGS = {
   full: {
-    enterEnd: 280,
-    coinStarts: [260, 560, 860] as readonly number[],
-    coinDrop: 290,
-    fullPause: 160,
-    glideStart: 1320,
-    glideLen: 820,
-    tagStart: 1920,
-    tagLen: 360,
-    min: 2550,
+    enterEnd: 420,
+    coinStarts: [380, 820, 1260] as readonly number[],
+    coinDrop: 420,
+    fullPause: 240,
+    glideStart: 1920,
+    glideLen: 1200,
+    tagStart: 2800,
+    tagLen: 520,
+    min: 3850,
   },
   short: {
-    enterEnd: 180,
-    coinStarts: [160, 350, 540] as readonly number[],
-    coinDrop: 200,
-    fullPause: 90,
-    glideStart: 830,
-    glideLen: 560,
-    tagStart: 1220,
-    tagLen: 260,
-    min: 1600,
+    enterEnd: 300,
+    coinStarts: [260, 560, 860] as readonly number[],
+    coinDrop: 320,
+    fullPause: 160,
+    glideStart: 1340,
+    glideLen: 880,
+    tagStart: 1960,
+    tagLen: 400,
+    min: 2650,
   },
 } as const;
 
@@ -94,18 +94,18 @@ function computeFrame(elapsed: number, timing: Timing): Frame {
     if (t >= 0 && t <= 1) coins[index] = t;
 
     const landedAt = start + timing.coinDrop;
-    const fillStep = clamp01((elapsed - (landedAt - 40)) / 180);
+    const fillStep = clamp01((elapsed - (landedAt - 40)) / 240);
     fill += easeOutCubic(fillStep) / timing.coinStarts.length;
 
     const sinceLand = elapsed - landedAt;
-    if (sinceLand >= 0 && sinceLand < 220) {
+    if (sinceLand >= 0 && sinceLand < 280) {
       // Smooth damped bell pulse for the squash-and-stretch bounce.
-      bounce = Math.max(bounce, Math.sin((sinceLand / 220) * Math.PI));
+      bounce = Math.max(bounce, Math.sin((sinceLand / 280) * Math.PI));
     }
   });
 
   const lastLand = timing.coinStarts[timing.coinStarts.length - 1] + timing.coinDrop;
-  const sparkleT = (elapsed - lastLand) / 340;
+  const sparkleT = (elapsed - lastLand) / 460;
   const sparkle = sparkleT > 0 && sparkleT < 1 ? Math.sin(sparkleT * Math.PI) : 0;
 
   const glide = easeInOutCubic(clamp01((elapsed - timing.glideStart) / timing.glideLen));
