@@ -18,7 +18,7 @@ import os
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -29,10 +29,13 @@ from apps.sync.models import Sale, Shop, SyncChange
 
 # email, phone, owner name, shop name, town, TPIN ("" = none), months of history (0 = no shop)
 ACCOUNTS = [
-    ("tax.ready@stocksure.test", "260970000111", "Mwila Test", "Mwila Shoes", "Lusaka", "1001234567", 3),
-    ("no.tpin@stocksure.test", "260970000112", "Chanda Test", "Chanda Fashion", "Kabwe", "", 3),
+    # Quickest first: a history takes many minutes against the shared database.
     ("new.shop@stocksure.test", "260970000113", "Bwalya Test", "", "", "", 0),
+    ("no.tpin@stocksure.test", "260970000112", "Chanda Test", "Chanda Fashion", "Kabwe", "", 1),
+    ("tax.ready@stocksure.test", "260970000111", "Mwila Test", "Mwila Shoes", "Lusaka", "1001234567", 3),
 ]
+
+HISTORY_ATTEMPTS = 3
 
 
 class Command(BaseCommand):
@@ -72,17 +75,31 @@ class Command(BaseCommand):
                     with transaction.atomic():
                         shop = self._shop(owner, shop_name, town, tpin)
                 prefix = f"t{phone[-3:]}-"
-                if not Sale.objects.filter(shop=shop, id__startswith=prefix).exists():
-                    call_command(
-                        "seed_trading_history", shop=shop.id, months=months,
-                        id_prefix=prefix, stdout=self.stdout,
-                    )
+                self._history(shop, months, prefix)
             what = "no shop yet: starts at setup" if not months else (
                 f"{shop_name}, {months} months of sales, " + ("TPIN set" if tpin else "no TPIN")
             )
             self.stdout.write(self.style.SUCCESS(f"  {email}: {what}"))
 
         self.stdout.write("Logins: docs/testing/test-accounts.md")
+
+    def _history(self, shop, months, prefix):
+        """seed_trading_history in one transaction; a dropped connection rolls it
+        back whole, so try again on a fresh connection."""
+        for attempt in range(1, HISTORY_ATTEMPTS + 1):
+            try:
+                if Sale.objects.filter(shop=shop, id__startswith=prefix).exists():
+                    return
+                call_command(
+                    "seed_trading_history", shop=shop.id, months=months,
+                    id_prefix=prefix, stdout=self.stdout,
+                )
+                return
+            except OperationalError as cause:
+                if attempt == HISTORY_ATTEMPTS:
+                    raise
+                self.stdout.write(self.style.WARNING(f"  Lost the database ({cause}). Trying again."))
+                connection.close()
 
     def _shop(self, owner, name, town, tpin):
         """The shop exactly as the phone's onboarding pushes it, finished."""

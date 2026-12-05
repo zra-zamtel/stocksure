@@ -4,7 +4,7 @@ Owner accounts for trying the app on a phone. Made by:
 
 ```bash
 cd backend
-python manage.py seed_test_accounts           # adds any that are missing
+python manage.py seed_test_accounts           # adds what is missing; run again if it stops
 python manage.py seed_test_accounts --reset   # deletes and rebuilds all three
 ```
 
@@ -19,7 +19,7 @@ ran the command. Ask whoever ran it.
 | Email | What it is for |
 | --- | --- |
 | `tax.ready@stocksure.test` | Mwila Shoes, Lusaka. 3 months of sales, TPIN set. Pay ZRA goes straight to the payment and the practice Zamtel Money prompt. Request to pay on a sale. Insights and the Trading Record have history. |
-| `no.tpin@stocksure.test` | Chanda Fashion, Kabwe. Same history, no TPIN. Pay ZRA asks for the TPIN first. |
+| `no.tpin@stocksure.test` | Chanda Fashion, Kabwe. Last month and this month of sales, no TPIN. Pay ZRA asks for the TPIN first. |
 | `new.shop@stocksure.test` | No shop yet. Signing in starts setup from the beginning. |
 
 ## Signing in
