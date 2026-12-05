@@ -56,7 +56,9 @@ export function SmartInvoicePanel() {
   const [sendPhase, setSendPhase] = useState<number | null>(null);
   const [connectPhase, setConnectPhase] = useState<number | null>(null);
   const busyRef = useRef(false);
-  busyRef.current = busy;
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   const describe = useCallback(
     (cause: unknown) => {

@@ -116,9 +116,6 @@ export default function HomeScreen() {
       : null,
   ].filter((line): line is string => line !== null);
 
-  // The one thing to act on now: something expired or expiring beats running low.
-  const urgentExpiry = profile.modules.includes('expiry') ? expiring[0] : undefined;
-  const urgentStock = alerts[0];
   const productById = new Map(products.map((product) => [product.id, product]));
 
   const goStock = (filter: StockFilter) => router.push({ pathname: '/(tabs)/products', params: { filter } });

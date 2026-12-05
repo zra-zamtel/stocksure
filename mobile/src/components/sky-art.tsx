@@ -15,7 +15,7 @@ export const LOOK: Record<SkyStage, { stops: [string, string, string]; ink: stri
 };
 
 // Fixed spots (percent of the card) so the stars never jump between renders.
-const STARS: ReadonlyArray<readonly [number, number, number]> = [
+const STARS: readonly (readonly [number, number, number])[] = [
   [8, 14, 1.4], [18, 40, 1], [27, 18, 1.2], [38, 52, 0.9], [46, 12, 1.5], [57, 34, 1],
   [66, 20, 1.2], [74, 56, 0.9], [83, 16, 1.4], [90, 38, 1], [12, 70, 1], [33, 78, 1.1],
   [52, 72, 0.9], [70, 82, 1.2], [93, 68, 1],
