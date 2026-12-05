@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
 import { Button, Card, Choice, Field, Pill, Row, SectionTitle } from '@/components/ui';
 import { useShop } from '@/db/hooks';
@@ -43,6 +44,8 @@ export function SmartInvoicePanel() {
   const [tpin, setTpin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What Send now did, in a dialog: tapping it and seeing nothing change reads as broken.
+  const [result, setResult] = useState<Confirm | null>(null);
 
   const describe = useCallback(
     (cause: unknown) => {
@@ -127,21 +130,64 @@ export function SmartInvoicePanel() {
     if (!deviceToken) return;
     setBusy(true);
     setError(null);
+    const sentBefore = status?.connected ? status.sentCount : 0;
+    const failedBefore = status?.connected ? status.failedCount : 0;
     try {
       // Up first, so the server has every sale; then send; then bring the
       // receipt numbers down.
       await syncRenewing(deviceToken);
-      if (shop) {
-        setStatus(
-          await withKey(deviceToken, (key) => sendSmartInvoiceNowOnServer({ deviceToken: key, shopId: shop.id }))
-        );
-      }
-      await syncRenewing(deviceToken);
+      if (!shop) return;
+      const next = await withKey(deviceToken, (key) =>
+        sendSmartInvoiceNowOnServer({ deviceToken: key, shopId: shop.id })
+      );
+      setStatus(next);
+      await syncRenewing(deviceToken).catch(() => undefined);
+      if (next.connected) setResult(sendResult(next, sentBefore, failedBefore));
     } catch (cause) {
-      setError(describe(cause));
+      setResult({
+        title: t('si.result.failedTitle'),
+        message: describe(cause),
+        icon: 'error',
+        tone: 'danger',
+        confirmLabel: t('common.close'),
+        onConfirm: () => undefined,
+      });
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The dialog after Send now: sent, nothing new, waiting on ZRA, or refused. */
+  function sendResult(next: Connected, sentBefore: number, failedBefore: number): Confirm {
+    const close = { confirmLabel: t('common.done'), onConfirm: () => undefined };
+    const sent = Math.max(0, next.sentCount - sentBefore);
+    if (next.failedCount > failedBefore || (sent === 0 && next.failedCount > 0)) {
+      return {
+        ...close,
+        title: t('si.result.refusedTitle'),
+        message: t('si.failed', { count: next.failedCount }),
+        icon: 'warning',
+        tone: 'warning',
+      };
+    }
+    if (next.waitingCount > 0) {
+      return {
+        ...close,
+        title: t('si.result.waitingTitle'),
+        message: next.zraOffline
+          ? t('si.result.waiting', { count: next.waitingCount })
+          : t('si.waitingHint'),
+        icon: 'cloud_off',
+        tone: 'warning',
+      };
+    }
+    return {
+      ...close,
+      title: sent > 0 ? t('si.result.sentTitle') : t('si.result.upToDateTitle'),
+      message: sent > 0 ? t('si.result.sent', { count: sent }) : t('si.result.upToDate'),
+      icon: 'check_circle',
+      tone: 'success',
+    };
   }
 
   /** Practice only: make ZRA stop answering, or come back and take what waited. */
@@ -251,6 +297,7 @@ export function SmartInvoicePanel() {
       ) : null}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
+      <ConfirmSheet request={result} onClose={() => setResult(null)} />
     </>
   );
 }

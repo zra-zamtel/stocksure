@@ -300,7 +300,15 @@ export default function PayZraScreen() {
       watching.current = true;
       await settle(started);
     } catch (cause) {
-      setError(describe(cause));
+      // The request never reached the owner's phone: say so plainly, not only in a notice.
+      setDialog({
+        title: t('pay.failedTitle'),
+        message: describe(cause),
+        icon: 'error',
+        tone: 'danger',
+        confirmLabel: t('common.close'),
+        onConfirm: () => undefined,
+      });
     } finally {
       busyRef.current = false;
       setBusy(false);
