@@ -190,7 +190,8 @@ function mapVariant(p: JsonRecord): JsonRecord {
     size: text(p.size),
     colour: text(p.colour) ?? text(p.color),
     attributes_json: attributesJson(p.attributes ?? p.attributesJson ?? p.attributes_json),
-    barcode: text(p.barcode),
+    // An empty barcode means none: the unique index only allows one ''.
+    barcode: text(p.barcode) || (p.barcode === '' ? null : undefined),
     buy_price: integer(p.buyPrice),
     sell_price: integer(p.sellPrice),
     low_stock_level: integer(p.lowStockLevel),

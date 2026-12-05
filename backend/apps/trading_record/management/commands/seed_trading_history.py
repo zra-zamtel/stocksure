@@ -148,7 +148,7 @@ class Command(BaseCommand):
             for v_index, size in enumerate(sizes):
                 vid = f"{self.prefix}var-{p_index}-{v_index}"
                 payload = {"id": vid, "shopId": shop.id, "productId": pid, "size": size, "colour": "",
-                           "barcode": "", "buyPrice": buy, "sellPrice": sell, "lowStockLevel": 2,
+                           "barcode": None, "buyPrice": buy, "sellPrice": sell, "lowStockLevel": 2,
                            "createdAt": _iso(start_at), "updatedAt": _iso(start_at)}
                 sync.upsert_variant(payload, shop)
                 push("product_variant", vid, payload, start_at)
@@ -227,7 +227,7 @@ class Command(BaseCommand):
                 sale_payload = {
                     "sale": {"id": sid, "shopId": shop.id, "subtotal": sum(r["listPrice"] for r in line_rows),
                              "discountTotal": sum(r["discount"] for r in line_rows), "total": total,
-                             "status": "active", "reconcileStatus": reconcile,
+                             "status": "active", "reconcileStatus": reconcile, "recordedBy": str(owner.id),
                              "createdAt": _iso(at), "updatedAt": _iso(at)},
                     "lines": line_rows,
                     "payments": [payment],
@@ -275,8 +275,9 @@ class Command(BaseCommand):
             sync.upsert_tax_period(payload, shop)
             push("tax_period", period_id, payload, made)
 
-        # Pull log in the order things happened, so a phone applies parents first.
-        log.sort(key=lambda row: row[3])
+        # Pull log in the order it was built: parents (product, variant, the SMS a
+        # payment matches) always come before what points at them. Sorting by the
+        # simulated sync time shuffled variants ahead of their own product.
         rows = SyncChange.objects.bulk_create(
             [SyncChange(shop=shop, queue_id=f"{self.prefix}q-{i}", entity=e, entity_id=eid, operation="create",
                         payload=p, client_created_at=synced) for i, (e, eid, p, synced) in enumerate(log)]

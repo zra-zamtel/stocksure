@@ -39,6 +39,31 @@ class SeedTestAccountsTests(TestCase):
         # One shop per owner: the registration placeholder was adopted, not left behind.
         self.assertEqual(Shop.objects.filter(owner=owner).count(), 1)
 
+    def test_every_pulled_row_is_one_the_phone_can_store(self):
+        """What made the restore fail on a phone: variants pulled before their
+        product, empty-string barcodes (the phone's unique index allows one),
+        and sales without recordedBy (NOT NULL on the phone)."""
+        owner = User.objects.get(email="tax.ready@stocksure.test")
+        seen: set[str] = set()
+        cursor = "0"
+        while True:
+            page = self.client.get(f"/api/v1/sync/pull?cursor={cursor}&limit=500", **auth(owner)).json()
+            for change in page["changes"]:
+                payload = change["payload"]
+                if change["entity"] == "product_variant":
+                    self.assertIn(payload["productId"], seen, change["entityId"])
+                    self.assertNotEqual(payload.get("barcode"), "")
+                if change["entity"] == "stock_movement":
+                    self.assertIn(payload["variantId"], seen, change["entityId"])
+                if change["entity"] == "sale":
+                    self.assertTrue(payload["sale"].get("recordedBy"), change["entityId"])
+                    for line in payload["lines"]:
+                        self.assertIn(line["variantId"], seen, change["entityId"])
+                seen.add(change["entityId"])
+            if len(page["changes"]) < 500:
+                break
+            cursor = page["nextCursor"]
+
     def test_the_new_shop_account_has_nothing_to_restore(self):
         owner = User.objects.get(email="new.shop@stocksure.test")
         self.assertFalse(Sale.objects.filter(shop__owner=owner).exists())
