@@ -157,12 +157,14 @@ export function SmartInvoicePanel() {
       if (next.connected) setResult(sendResult(next, sentBefore, failedBefore));
     } catch (cause) {
       setResult({
+        result: true,
         title: t('si.result.failedTitle'),
         message: describe(cause),
-        icon: 'error',
+        icon: 'close',
         tone: 'danger',
-        confirmLabel: t('common.close'),
-        onConfirm: () => undefined,
+        confirmLabel: t('common.retry'),
+        keepLabel: t('common.close'),
+        onConfirm: () => void sendNow(),
       });
     } finally {
       setBusy(false);
@@ -171,14 +173,25 @@ export function SmartInvoicePanel() {
 
   /** The dialog after Send now: sent, nothing new, waiting on ZRA, or refused. */
   function sendResult(next: Connected, sentBefore: number, failedBefore: number): Confirm {
-    const close = { confirmLabel: t('common.done'), onConfirm: () => undefined };
     const sent = Math.max(0, next.sentCount - sentBefore);
+    // The same short receipt under every outcome, so the owner sees the totals.
+    const close = {
+      result: true,
+      confirmLabel: t('common.done'),
+      onConfirm: () => undefined,
+      facts: [
+        { label: t('si.stat.sent'), value: String(next.sentCount) },
+        { label: t('si.stat.waiting'), value: String(next.waitingCount) },
+        { label: t('si.device'), value: next.sdcId },
+        { label: t('si.lastSent'), value: next.lastSentAt ? formatDateTime(next.lastSentAt) : t('common.notYet') },
+      ],
+    };
     if (next.failedCount > failedBefore || (sent === 0 && next.failedCount > 0)) {
       return {
         ...close,
         title: t('si.result.refusedTitle'),
         message: t('si.failed', { count: next.failedCount }),
-        icon: 'warning',
+        icon: 'priority_high',
         tone: 'warning',
       };
     }
@@ -197,7 +210,7 @@ export function SmartInvoicePanel() {
       ...close,
       title: sent > 0 ? t('si.result.sentTitle') : t('si.result.upToDateTitle'),
       message: sent > 0 ? t('si.result.sent', { count: sent }) : t('si.result.upToDate'),
-      icon: 'check_circle',
+      icon: 'check',
       tone: 'success',
     };
   }

@@ -121,25 +121,38 @@ export default function PayZraScreen() {
       if (watching.current && next.status === 'failed') {
         watching.current = false;
         setDialog({
+          result: true,
           title: t('pay.failedTitle'),
           message: next.failure || t('pay.error.server'),
-          icon: 'error',
+          amount: formatKwacha(next.amount),
+          icon: 'close',
           tone: 'danger',
           confirmLabel: t('common.close'),
           onConfirm: () => undefined,
+          facts: [
+            { label: t('pay.prn'), value: grouped(next.prn) },
+            { label: t('pay.from'), value: formatPhone(next.phone) },
+          ],
         });
       }
       if (next.status !== 'paid' || applied.current === next.prn) return;
       if (watching.current) {
         watching.current = false;
         setDialog({
+          result: true,
           title: t('pay.paidTitle'),
           message: t('pay.paid', { amount: formatKwacha(next.amount) }),
           amount: formatKwacha(next.amount),
-          icon: 'check_circle',
+          icon: 'check',
           tone: 'success',
           confirmLabel: t('common.done'),
           onConfirm: () => undefined,
+          facts: [
+            { label: t('pay.zraReceipt'), value: next.zraReceiptNo },
+            { label: t('pay.prn'), value: grouped(next.prn) },
+            { label: t('pay.walletRef'), value: next.walletReference },
+            ...(next.paidAt ? [{ label: t('pay.paidAt'), value: formatDateTime(next.paidAt) }] : []),
+          ],
         });
       }
       applied.current = next.prn;
@@ -250,9 +263,11 @@ export default function PayZraScreen() {
             afterTaxChange();
             reload();
             setDialog({
+              result: true,
               title: t('pay.recordedTitle'),
               message: t('tax.pot.paidBody', { amount: formatKwacha(amount) }),
-              icon: 'check_circle',
+              amount: formatKwacha(amount),
+              icon: 'check',
               tone: 'success',
               confirmLabel: t('common.done'),
               onConfirm: () => goBack(router),
@@ -302,12 +317,15 @@ export default function PayZraScreen() {
     } catch (cause) {
       // The request never reached the owner's phone: say so plainly, not only in a notice.
       setDialog({
+        result: true,
         title: t('pay.failedTitle'),
         message: describe(cause),
-        icon: 'error',
+        amount: formatKwacha(amount),
+        icon: 'close',
         tone: 'danger',
-        confirmLabel: t('common.close'),
-        onConfirm: () => undefined,
+        confirmLabel: t('common.retry'),
+        keepLabel: t('common.close'),
+        onConfirm: () => void pay(),
       });
     } finally {
       busyRef.current = false;
