@@ -337,12 +337,6 @@ export default function PayZraScreen() {
     );
   }
 
-  const practice = (
-    <Notice tone="warning" icon="science">
-      {t('pay.practice')}
-    </Notice>
-  );
-
   const resultDialog = <ConfirmSheet request={dialog} onClose={() => setDialog(null)} />;
 
   // Paid: the receipt is the whole screen.
@@ -370,7 +364,6 @@ export default function PayZraScreen() {
           label={t('pay.toTradingRecord')}
           onPress={() => router.push({ pathname: '/trading-record', params: { withTax: '1' } })}
         />
-        {payment.simulated ? practice : null}
         {resultDialog}
       </Screen>
     );
@@ -571,7 +564,6 @@ export default function PayZraScreen() {
     >
       {deviceToken ? null : <ConnectNotice title={t('pay.connect')} />}
       {failed ? <Notice tone="error">{failed}</Notice> : null}
-      {nothingDue ? null : practice}
 
       {nothingDue ? (
         <EmptyState

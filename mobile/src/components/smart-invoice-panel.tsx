@@ -213,10 +213,6 @@ export function SmartInvoicePanel() {
 
   return (
     <>
-      <Notice tone="warning" icon="science">
-        {t('si.practice')}
-      </Notice>
-
       {/* Smart Invoice talks to the server, so an unconnected phone reconnects
           right here; the status reloads by itself once the key is saved. */}
       {deviceToken ? null : <ConnectNotice title={t('connect.forSmartInvoice')} />}

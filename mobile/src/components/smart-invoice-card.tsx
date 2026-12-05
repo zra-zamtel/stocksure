@@ -72,7 +72,6 @@ export function SmartInvoiceCard({ saleId }: { saleId: string }) {
             label={!sale ? t('si.card.waiting') : ok ? t('si.card.sent') : t('si.card.failed')}
             tone={!sale ? 'warning' : ok ? 'success' : 'danger'}
           />
-          {data.link.simulated || sale?.simulated ? <Pill label={t('si.card.practice')} tone="neutral" /> : null}
         </View>
 
         {!sale ? <Text style={styles.muted}>{t('si.card.waitingHint')}</Text> : null}
