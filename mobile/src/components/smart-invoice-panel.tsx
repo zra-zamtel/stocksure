@@ -219,7 +219,6 @@ export function SmartInvoicePanel() {
 
       {connected ? (
         <>
-          <Notice tone="success">{t('si.connected', { name: connected.taxpayerName })}</Notice>
           <View style={styles.stats}>
             <Stat value={connected.sentCount} label={t('si.stat.sent')} tone="success" />
             <Stat value={connected.waitingCount} label={t('si.stat.waiting')} tone="warning" />
@@ -235,6 +234,7 @@ export function SmartInvoicePanel() {
 
           <SectionTitle>{t('si.details')}</SectionTitle>
           <Card>
+            <Row label={t('si.taxpayer')} value={connected.taxpayerName} />
             <Row label={t('si.tpin')} value={connected.tpin} />
             <Row label={t('si.device')} value={connected.sdcId} />
             <Row label={t('si.branch')} value={connected.branchId} />

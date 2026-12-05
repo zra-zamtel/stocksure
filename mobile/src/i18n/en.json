@@ -691,7 +691,7 @@
   "si.tpin": "Tax number",
   "si.connect": "Connect my shop",
   "si.connecting": "Connecting…",
-  "si.connected": "Your shop is connected. Sales go to ZRA as {name}.",
+  "si.taxpayer": "Name",
   "si.stat.sent": "Sent",
   "si.stat.waiting": "Waiting",
   "si.stat.refunds": "Refunds",
