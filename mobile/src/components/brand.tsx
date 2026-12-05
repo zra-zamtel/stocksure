@@ -33,8 +33,10 @@ export function BrandMark({
 /** "StockSure" with "Sure" in blue. Falls back to the system bold if the font is not loaded. */
 export function Wordmark({ size = 32, style }: { size?: number; style?: StyleProp<TextStyle> }) {
   return (
+    // A logo keeps its size: system text size would push it past the screen
+    // edge, and a one-line limit then cut it to "StockS…" on Android.
     <Text
-      numberOfLines={1}
+      allowFontScaling={false}
       style={[styles.word, { fontSize: size, letterSpacing: -size * 0.02 }, style]}
       accessibilityRole="header"
       accessibilityLabel="StockSure"
