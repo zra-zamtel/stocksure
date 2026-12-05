@@ -9,6 +9,7 @@ const TAXMATE_ASK_PATH = '/api/taxmate/ask/';
 const EMAIL_CODE_REQUEST_PATH = '/api/v1/auth/email-code/request';
 const EMAIL_CODE_VERIFY_PATH = '/api/v1/auth/email-code/verify';
 const EMAIL_CHANGE_PATH = '/api/v1/auth/email-change';
+const DELETE_ACCOUNT_PATH = '/api/v1/auth/delete-account';
 const PASSWORD_RESET_REQUEST_PATH = '/api/v1/auth/password-reset/request';
 const PASSWORD_RESET_CONFIRM_PATH = '/api/v1/auth/password-reset/confirm';
 const DEVICE_PIN_PATH = '/api/v1/auth/device-pin';
@@ -435,6 +436,20 @@ export type EmailChangeResult = {
  * Fix a mistyped email before it is confirmed. The sign-up device key proves
  * it is the same owner; a fresh code goes to the new address.
  */
+/**
+ * Closes the owner's account on the server: their name, phone and email are
+ * removed and nobody can sign in again. The shop's sales and tax records stay.
+ */
+export async function deleteAccountOnServer(deviceToken: string): Promise<void> {
+  const response = await postJson(DELETE_ACCOUNT_PATH, {}, { Authorization: `Bearer ${deviceToken}` });
+  if (response.ok) return;
+  const payload = await readErrorPayload(response);
+  if (response.status === 401) throw new ApiError('unauthorized', payload?.detail ?? 'Sign in again to delete the account.');
+  if (response.status === 403) throw new ApiError('forbidden', payload?.detail ?? 'Only the owner can delete the account.');
+  if (response.status === 429) throw new ApiError('too-many-attempts', payload?.detail ?? 'Too many tries. Wait a minute.');
+  throw new ApiError('server', payload?.detail ?? 'Could not delete the account. Try again.');
+}
+
 export async function changeEmailOnServer(input: {
   deviceToken: string;
   email: string;

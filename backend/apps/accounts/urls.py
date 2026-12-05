@@ -3,6 +3,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     ChangeEmailView,
+    DeleteAccountView,
     ConfirmPasswordResetView,
     ConfirmPinResetView,
     ConfirmStaffSignInView,
@@ -48,6 +49,8 @@ urlpatterns = [
     path("password-reset/request/", RequestPasswordResetView.as_view(), name="password-reset-request-slash"),
     path("password-reset/confirm", ConfirmPasswordResetView.as_view(), name="password-reset-confirm"),
     path("password-reset/confirm/", ConfirmPasswordResetView.as_view(), name="password-reset-confirm-slash"),
+    path("delete-account", DeleteAccountView.as_view(), name="delete-account"),
+    path("delete-account/", DeleteAccountView.as_view(), name="delete-account-slash"),
     path("device-pin", SetDevicePinView.as_view(), name="device-pin"),
     path("device-pin/", SetDevicePinView.as_view(), name="device-pin-slash"),
     path("pin-reset/request", RequestPinResetView.as_view(), name="pin-reset-request"),

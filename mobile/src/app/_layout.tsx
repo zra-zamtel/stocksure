@@ -334,6 +334,7 @@ function RootNavigator() {
         <Stack.Screen name="drawer-change" />
         <Stack.Screen name="smart-invoice" />
         <Stack.Screen name="hand-over" />
+        <Stack.Screen name="delete-account" />
         <Stack.Screen name="ussd-pin" />
       </Stack.Protected>
 
