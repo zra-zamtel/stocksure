@@ -16,7 +16,7 @@ export const MARK_DOT = { cx: 20, cy: 72, r: 7 } as const;
 export function BrandMark({
   size = 72,
   ink = colors.charcoal,
-  accent = colors.primary,
+  accent = colors.success,
 }: {
   size?: number;
   ink?: string;
@@ -48,5 +48,5 @@ export const WORDMARK_FONT = 'SpaceGrotesk_700Bold';
 
 const styles = themed(() => StyleSheet.create({
   word: { fontFamily: WORDMARK_FONT, color: colors.charcoal },
-  sure: { color: colors.primaryInk },
+  sure: { color: colors.success },
 }));

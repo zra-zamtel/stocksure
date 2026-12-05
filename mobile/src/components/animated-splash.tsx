@@ -1,7 +1,7 @@
 import * as SplashScreen from 'expo-splash-screen';
 import Storage from 'expo-sqlite/kv-store';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -24,17 +24,20 @@ const SEEN_KEY = 'stocksure.splashSeen';
 const MINT = '#7BE3B0';
 
 /**
- * One continuous motion: the S spins a single turn while "tockSure" unfurls
- * beside it and the green tick pops in last. The row is centred, so as the name
- * opens out the S glides left by itself. The full version plays on the first
- * launch; after that the same story runs at about half the length.
+ * One continuous motion: the S spins a single turn while gliding left from the
+ * middle, "tockSure" fades in beside it, and the green tick pops in last. Only
+ * transforms and opacity move, so the layout never changes while it plays. The
+ * full version plays on the first launch; later launches are shorter, but still
+ * long enough to read.
  */
 const TIMINGS = {
-  full: { spin: 1300, reveal: 1000, revealAt: 450, tick: 1500, tag: 1700, min: 2700 },
-  short: { spin: 700, reveal: 500, revealAt: 200, tick: 800, tag: 900, min: 1500 },
+  full: { spin: 1600, revealAt: 700, reveal: 900, tick: 1900, tag: 2100, min: 3600 },
+  short: { spin: 1100, revealAt: 450, reveal: 700, tick: 1300, tag: 1500, min: 2500 },
 } as const;
-const EXIT_MS = 280;
+const EXIT_MS = 320;
 const NAME_SIZE = 40;
+const GAP = 8;
+const TICK = 26;
 
 function readSeen() {
   try {
@@ -51,6 +54,11 @@ function readSeen() {
 export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
+  const win = useWindowDimensions();
+  // Sized outright, not only pinned to the corners: some phones laid the
+  // overlay out narrower than the screen and showed the next screen beside it.
+  const width = Math.max(win.width, Dimensions.get('screen').width);
+  const height = Math.max(win.height, Dimensions.get('screen').height);
   const [timing] = useState(() => (readSeen() ? TIMINGS.short : TIMINGS.full));
   const [played, setPlayed] = useState(false);
   const [nameWidth, setNameWidth] = useState(0);
@@ -62,17 +70,17 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
   const tag = useSharedValue(reduceMotion ? 1 : 0);
   const screen = useSharedValue(1);
 
-  // Start once the name has been measured, so it opens to its real width.
+  // Start once the name has been measured, so the row is centred from the first frame.
   useEffect(() => {
     if (reduceMotion || nameWidth === 0) return;
     spin.value = withTiming(1, { duration: timing.spin, easing: Easing.inOut(Easing.cubic) });
     reveal.value = withDelay(timing.revealAt, withTiming(1, { duration: timing.reveal, easing: Easing.out(Easing.cubic) }));
-    tick.value = withDelay(timing.tick, withSequence(withTiming(1.25, { duration: 180 }), withTiming(1, { duration: 140 })));
-    tag.value = withDelay(timing.tag, withTiming(1, { duration: 400, easing: Easing.out(Easing.cubic) }));
+    tick.value = withDelay(timing.tick, withSequence(withTiming(1.25, { duration: 200 }), withTiming(1, { duration: 160 })));
+    tag.value = withDelay(timing.tag, withTiming(1, { duration: 500, easing: Easing.out(Easing.cubic) }));
   }, [nameWidth, reduceMotion, reveal, spin, tag, tick, timing]);
 
   useEffect(() => {
-    const id = setTimeout(() => setPlayed(true), reduceMotion ? 600 : timing.min);
+    const id = setTimeout(() => setPlayed(true), reduceMotion ? 900 : timing.min);
     try {
       Storage.setItemSync(SEEN_KEY, '1');
     } catch {
@@ -89,10 +97,14 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
     return () => clearTimeout(id);
   }, [onDone, played, ready, screen]);
 
-  const sStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }] }));
+  // At the start the S sits in the middle: half of everything that follows it.
+  const shift = (nameWidth + GAP + TICK + GAP) / 2;
+  const sStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shift * (1 - spin.value) }, { rotate: `${spin.value * 360}deg` }],
+  }));
   const nameStyle = useAnimatedStyle(() => ({
-    width: nameWidth * reveal.value,
     opacity: reveal.value,
+    transform: [{ translateX: -24 * (1 - reveal.value) }],
   }));
   const tickStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, tick.value * 2),
@@ -106,14 +118,14 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
 
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, styles.screen, screenStyle]}
+      style={[styles.screen, { width, height }, screenStyle]}
       onLayout={() => void SplashScreen.hideAsync().catch(() => undefined)}
       accessibilityLabel={`StockSure. ${t('splash.tagline')}`}
       accessible
       pointerEvents={ready && played ? 'none' : 'auto'}
     >
       {/* A lighter blue wash, fixed colours: the splash does not follow the theme. */}
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">
+      <Svg style={StyleSheet.absoluteFill} width={width} height={height} viewBox="0 0 100 100" preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="splash" x1="0" y1="0" x2="0.5" y2="1">
             <Stop offset="0" stopColor="#3F83F0" />
@@ -123,22 +135,22 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
         <Rect x="0" y="0" width="100" height="100" fill="url(#splash)" />
       </Svg>
 
-      <View style={styles.row}>
-        <Animated.View style={sStyle}>
+      <View style={[styles.row, { opacity: nameWidth > 0 ? 1 : 0 }]}>
+        <Animated.View style={[styles.sSlot, sStyle]}>
           <Svg width={64} height={64} viewBox={MARK_VIEWBOX}>
             <Path d={MARK_S_PATH} fill="none" stroke="#FFFFFF" strokeWidth={MARK_STROKE} strokeLinejoin="round" />
             <Circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r} fill={MINT} />
           </Svg>
         </Animated.View>
 
-        <Animated.View style={[styles.nameClip, nameStyle]}>
+        <Animated.View style={nameStyle}>
           <Text style={styles.name} numberOfLines={1}>
             tock<Text style={{ color: MINT }}>Sure</Text>
           </Text>
         </Animated.View>
 
         <Animated.View style={tickStyle}>
-          <Svg width={26} height={26} viewBox="0 0 32 32">
+          <Svg width={TICK} height={TICK} viewBox="0 0 32 32">
             <Circle cx={16} cy={16} r={14} fill="#17A267" />
             <Path d="M9.5 16.5 L14 21 L22.5 11.5" fill="none" stroke="#FFFFFF" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
           </Svg>
@@ -146,7 +158,7 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
       </View>
 
       <Animated.View style={tagStyle}>
-        <Text style={styles.tagline}>{t('splash.tagline')}</Text>
+        <Text style={[styles.tagline, { maxWidth: Math.min(280, width - spacing.xxl * 2) }]}>{t('splash.tagline')}</Text>
       </Animated.View>
 
       {/* Off screen: only here to measure how wide the name is. */}
@@ -162,14 +174,18 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
 
 const styles = StyleSheet.create({
   screen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 18,
-    padding: spacing.xxl,
     zIndex: 10,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nameClip: { overflow: 'hidden', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: GAP },
+  // Above the name, so the S passes over it while it fades in.
+  sSlot: { zIndex: 2 },
   name: { fontFamily: WORDMARK_FONT, fontSize: NAME_SIZE, letterSpacing: -NAME_SIZE * 0.02, color: '#FFFFFF' },
   measure: { position: 'absolute', opacity: 0, left: -1000, top: 0 },
   tagline: {
@@ -177,7 +193,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: '#EAF3FF',
     textAlign: 'center',
-    maxWidth: 280,
     fontStyle: 'italic',
   },
 });
