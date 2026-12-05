@@ -105,6 +105,38 @@ Parameters:
     Type: String
     Default: "cron(0 6 * * ? *)"
     Description: EventBridge schedule in UTC. 06:00 UTC is 08:00 in Lusaka.
+  CollectionsProvider:
+    Type: String
+    Default: "apps.collections.providers.SimulatedProvider"
+    AllowedValues:
+      - "apps.collections.providers.SimulatedProvider"
+      - "apps.collections.providers.LipilaProvider"
+    Description: Request-to-pay provider. LipilaProvider sends real mobile money prompts.
+  CollectionsTimeoutSeconds:
+    Type: String
+    Default: "120"
+    Description: Seconds a request-to-pay waits for the customer's PIN before it expires.
+  CollectionsCustomerFeePercent:
+    Type: String
+    Default: "0"
+    Description: Mobile money fee passed on to the customer (Lipila charges 2.5).
+  LipilaApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Lipila API key; must match LipilaBaseUrl (sandbox or production).
+  LipilaBaseUrl:
+    Type: String
+    Default: "https://blz.lipila.io"
+    Description: https://blz.lipila.io is production; https://api.lipila.dev is the sandbox.
+  LipilaCallbackUrl:
+    Type: String
+    Default: ""
+    Description: Optional URL Lipila calls when a payment settles.
+  LipilaNarration:
+    Type: String
+    Default: "StockSure sale"
+    Description: Text shown to the customer on the mobile money prompt.
 
 Globals:
   Function:
@@ -146,6 +178,13 @@ Globals:
         EXPOSE_EMAIL_TOKEN: "0"
         EXPOSE_RESET_CODE: "0"
         PAYMENT_MATCH_WINDOW_MINUTES: "30"
+        COLLECTIONS_PROVIDER: !Ref CollectionsProvider
+        COLLECTIONS_TIMEOUT_SECONDS: !Ref CollectionsTimeoutSeconds
+        COLLECTIONS_CUSTOMER_FEE_PERCENT: !Ref CollectionsCustomerFeePercent
+        LIPILA_API_KEY: !Ref LipilaApiKey
+        LIPILA_BASE_URL: !Ref LipilaBaseUrl
+        LIPILA_CALLBACK_URL: !Ref LipilaCallbackUrl
+        LIPILA_NARRATION: !Ref LipilaNarration
         # "Save your shop" with Google: the StockSure Web client ID (not secret).
         GOOGLE_CLIENT_IDS: "710665168517-gs513tk7g35370l41pk9giu3ct27gcfa.apps.googleusercontent.com"
 
