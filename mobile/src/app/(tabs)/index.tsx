@@ -403,7 +403,7 @@ function TodayBackdrop() {
       </Defs>
       <Rect x="0" y="0" width="100" height="100" fill="url(#todayBg)" />
       <Polygon points="58,0 100,0 100,100 38,100" fill="#FFFFFF" opacity={0.07} />
-    </Svg>
+    </FillSvg>
   );
 }
 
