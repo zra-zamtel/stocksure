@@ -37,7 +37,6 @@ export default function TabsLayout() {
   // Sit the bar above Android's 3-button bar or gesture strip, with a little
   // breathing room even on phones that report no bottom inset.
   const bottomPad = Math.max(insets.bottom, 0) + 10;
-  const reduceMotion = useReducedMotion();
   const router = useRouter();
   // TaxMate floats over every tab screen for owners (the server answers owners only).
   const askTaxMate = useMemo<FloatingAction | null>(
@@ -63,7 +62,8 @@ export default function TabsLayout() {
         headerShown: false,
         // Screens slide a few points and cross-fade when switching tabs. The
         // paper colour behind them stops a white flash mid-transition.
-        animation: reduceMotion ? 'none' : 'shift',
+        // No cross-fade: for a moment it showed grey ghosts of the other tab.
+        animation: 'none',
         transitionSpec: {
           animation: 'timing',
           config: { duration: 220, easing: Easing.out(Easing.cubic) },

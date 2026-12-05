@@ -31,7 +31,7 @@ const MINT = '#7BE3B0';
  * long enough to read.
  */
 const TIMINGS = {
-  full: { spin: 1600, revealAt: 700, reveal: 900, tick: 1900, tag: 2100, min: 3600 },
+  full: { spin: 1900, revealAt: 800, reveal: 1100, tick: 2400, tag: 2700, min: 4600 },
   short: { spin: 1100, revealAt: 450, reveal: 700, tick: 1300, tag: 1500, min: 2500 },
 } as const;
 const EXIT_MS = 320;

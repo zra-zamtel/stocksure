@@ -31,7 +31,7 @@ export function BrandMark({
 }
 
 /** "StockSure" with "Sure" in blue. Falls back to the system bold if the font is not loaded. */
-export function Wordmark({ size = 32, style }: { size?: number; style?: StyleProp<TextStyle> }) {
+export function Wordmark({ size = 32, style, dropS = false }: { size?: number; style?: StyleProp<TextStyle>; dropS?: boolean }) {
   return (
     <Text
       numberOfLines={1}
@@ -39,7 +39,8 @@ export function Wordmark({ size = 32, style }: { size?: number; style?: StylePro
       accessibilityRole="header"
       accessibilityLabel="StockSure"
     >
-      Stock<Text style={styles.sure}>Sure</Text>
+      {dropS ? 'tock' : 'Stock'}
+      <Text style={styles.sure}>Sure</Text>
     </Text>
   );
 }

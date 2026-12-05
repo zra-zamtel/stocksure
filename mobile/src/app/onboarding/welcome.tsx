@@ -16,7 +16,7 @@ export default function WelcomeScreen() {
     <SetupStep
       title={t('welcome.title')}
       subtitle={t('splash.tagline')}
-      hero={<Logo size={44} />}
+      hero={<Logo size={44} align="start" />}
       footer={<Button label={t('welcome.create')} onPress={() => router.push('/onboarding/start')} />}
     >
       <View style={styles.links}>
@@ -32,5 +32,6 @@ export default function WelcomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  links: { gap: spacing.sm, alignItems: 'flex-start' },
+  // TextLink pads its sides; pull it back so it lines up with the title.
+  links: { gap: spacing.sm, alignItems: 'flex-start', marginLeft: -spacing.sm },
 });

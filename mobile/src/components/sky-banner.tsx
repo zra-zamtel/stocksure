@@ -2,6 +2,7 @@ import type { AndroidSymbol } from 'expo-symbols';
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { FillSvg } from '@/components/fill-svg';
 import { Icon } from '@/components/ui';
 import type { SkyStage } from '@/lib/sky';
 import { radii, spacing, typeScale } from '@/theme/tokens';
@@ -29,7 +30,7 @@ const SCRIPT = Platform.select({ ios: 'Georgia-Italic', default: 'serif' });
 function SkyArt({ stage }: { stage: SkyStage }) {
   const look = LOOK[stage];
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">
+    <FillSvg>
       <Defs>
         <LinearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1">
           <Stop offset="0" stopColor={look.stops[0]} />
@@ -44,7 +45,7 @@ function SkyArt({ stage }: { stage: SkyStage }) {
           ))
         : null}
       {stage === 'day' ? <Path d="M60 88 q4 -9 12 -6 q5 -8 13 -2 q9 0 8 8 z" fill="#FFFFFF" opacity={0.7} /> : null}
-    </Svg>
+    </FillSvg>
   );
 }
 
@@ -92,7 +93,7 @@ export function SkyBanner({
 }) {
   const look = LOOK[stage];
   return (
-    <View style={styles.banner} accessible accessibilityRole="header" accessibilityLabel={`${greeting}, ${name}. ${shop}`}>
+    <View style={[styles.banner, { backgroundColor: look.stops[1] }]} accessible accessibilityRole="header" accessibilityLabel={`${greeting}, ${name}. ${shop}`}>
       <SkyArt stage={stage} />
       <Orb stage={stage} />
       <View style={styles.topRow}>
@@ -102,7 +103,7 @@ export function SkyBanner({
             {dateLine}
           </Text>
         </View>
-        {action}
+        {action ? <View style={styles.actionPill}>{action}</View> : null}
       </View>
       <View style={styles.copy}>
         <Text style={[styles.greeting, { color: look.ink, fontFamily: SCRIPT }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -130,7 +131,9 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   dayLine: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
   dayText: { flexShrink: 1, fontSize: typeScale.label, fontWeight: '700' },
-  orb: { position: 'absolute', right: spacing.lg, top: 64 },
+  orb: { position: 'absolute', right: spacing.lg, top: 78 },
+  // A frosted pill, so the buttons sit in the sky instead of on top of it.
+  actionPill: { borderRadius: radii.pill, paddingHorizontal: spacing.sm, backgroundColor: 'rgba(255, 255, 255, 0.45)' },
   // Keeps the words clear of the sun or moon at the right edge.
   copy: { paddingRight: 56, gap: 2 },
   greeting: { fontStyle: 'italic', fontSize: 42, lineHeight: 48, letterSpacing: -0.5 },

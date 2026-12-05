@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import type { AndroidSymbol } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
+import { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
+import { FillSvg } from '@/components/fill-svg';
 import { useAuth } from '@/auth/session';
 import { displayName } from '@/components/auth';
 import { BackupStatusButton } from '@/components/backup-status';
@@ -39,7 +40,7 @@ import { colors, elevation, fonts, iconSize, radii, spacing, themed, touch, type
 
 // Today's card is always blue, in light and dark, so its text colours are fixed.
 const todayInk = {
-  base: '#1F5FE0',
+  base: '#17479F', // behind the gradient, for the first frame
   onSky: '#FFFFFF',
   onSkyMuted: '#CFE0FF',
   upOnSky: '#7BE3B0',
@@ -393,7 +394,7 @@ type StockFilter = 'low' | 'out' | 'expiring';
 /** Blue gradient with one lighter slanted shape, behind the Today card. */
 function TodayBackdrop() {
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100" pointerEvents="none">
+    <FillSvg>
       <Defs>
         <LinearGradient id="todayBg" x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0" stopColor="#1F5FE0" />
@@ -443,7 +444,12 @@ const styles = themed(() => StyleSheet.create({
   },
   trendText: { fontSize: typeScale.caption, fontWeight: '700', color: todayInk.onSky },
   trendUp: { color: todayInk.upOnSky },
-  heroFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  heroFoot: {
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.lg,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   heroStat: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   heroMeta: { fontSize: typeScale.body, color: todayInk.onSkyMuted, fontWeight: '600' },
   heroProfit: {

@@ -11,10 +11,10 @@ import Storage from 'expo-sqlite/kv-store';
 
 const light = {
   // Brand: deep blue, clean white and fresh green on a cool, pale page.
-  bg: '#F1F4F8', // page
-  surface: '#FFFFFF', // cards are white
-  surfaceAlt: '#E7ECF3',
-  border: '#DCE3EC',
+  bg: '#F8F6F1', // warm white page
+  surface: '#FFFEFB', // cards a shade lighter than the page
+  surfaceAlt: '#EFEBE3',
+  border: '#E4DED2',
   text: '#0F1B2D', // ink
   textMuted: '#5B6B80', // 5.2:1 on white
   primary: '#1F5FE0', // blue for fills (white text on it is 5.6:1)
@@ -22,7 +22,7 @@ const light = {
   primarySoft: '#E6EEFD',
   primaryText: '#FFFFFF',
   charcoal: '#0F1B2D',
-  sand: '#DCE3EC',
+  sand: '#E4DED2',
   // Status roles, the same everywhere: green = healthy (stock fine, tax put
   // aside), amber = waiting on you (a day to close, a question), red =
   // a problem (low or out of stock, cash below zero, a sync error).
@@ -114,8 +114,8 @@ type ChartTokens = {
 const chartLight: ChartTokens = {
   accent: '#1F5FE0',
   muted: '#6DA7EC',
-  grid: '#E3E9F1',
-  axis: '#C2CCDA',
+  grid: '#ECE7DC',
+  axis: '#D3CBBB',
   series: ['#1F5FE0', '#EB6834', '#1BAF7A', '#EDA100', '#E87BA4'],
   /** Ink for a label printed inside a series fill, by slot. */
   seriesInk: ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#0F1B2D', '#FFFFFF'],
