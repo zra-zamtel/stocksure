@@ -1,4 +1,4 @@
-import { MaterialSymbols_400Regular } from '@expo-google-fonts/material-symbols/400Regular';
+import { MaterialSymbols_300Light } from '@expo-google-fonts/material-symbols/300Light';
 import { SpaceGrotesk_700Bold, useFonts } from '@expo-google-fonts/space-grotesk';
 import {
   DarkTheme,
@@ -160,7 +160,7 @@ function AppShell() {
   // Re-render on a theme change so the shell's own background follows it.
   useScheme();
   // Both fonts load before the splash lifts, so no icon or heading paints blank.
-  const [fontsLoaded, fontError] = useFonts({ SpaceGrotesk_700Bold, MaterialSymbols_400Regular });
+  const [fontsLoaded, fontError] = useFonts({ SpaceGrotesk_700Bold, MaterialSymbols_300Light });
   const [splashDone, setSplashDone] = useState(false);
   const finishSplash = useCallback(() => setSplashDone(true), []);
   const ready = status !== 'loading' && (fontsLoaded || fontError !== null);
@@ -231,6 +231,7 @@ function RootNavigator() {
       {/* Open in every state: a signed-in owner taps the link to confirm their email. */}
 
       <Stack.Protected redirectTo={gate} guard={!hasAccount && pendingOwner === null}>
+        <Stack.Screen name="onboarding/welcome" />
         <Stack.Screen name="onboarding/start" />
         <Stack.Screen name="onboarding/your-shop" />
       </Stack.Protected>

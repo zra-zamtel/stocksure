@@ -411,6 +411,7 @@ export default function ReconcileScreen() {
         </PressScale>
       ) : null}
 
+      {canResolve ? <SectionTitle>{t('money.group.mobile')}</SectionTitle> : null}
       {questions.length + claims > 0 ? <SectionTitle>{t('money.needsYou')}</SectionTitle> : null}
       {current?.card()}
 

@@ -1,4 +1,7 @@
 {
+  "welcome.title": "Welcome to StockSure",
+  "welcome.create": "Create my shop",
+  "money.group.mobile": "Mobile money",
   "app.name": "StockSure",
   "common.back": "Back",
   "common.next": "Next",
@@ -969,7 +972,7 @@
   "products.category.all": "All categories",
   "settings.profile": "Shop profile",
 
-  "nav.today": "Today",
+  "nav.today": "Home",
   "nav.stock": "Stock",
   "nav.money": "Money",
   "nav.sell": "Sell",

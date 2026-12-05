@@ -310,7 +310,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
 }
 
 /** The Material Symbols font, loaded once at start-up in the root layout. */
-export const ICON_FONT = 'MaterialSymbols_400Regular';
+export const ICON_FONT = 'MaterialSymbols_300Light';
 const GLYPHS = MATERIAL_SYMBOLS as Record<string, number>;
 
 /**

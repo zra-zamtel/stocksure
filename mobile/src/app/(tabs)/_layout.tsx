@@ -100,7 +100,7 @@ export default function TabsLayout() {
           name="index"
           options={{
             title: t('nav.today'),
-            tabBarIcon: ({ color, focused }) => <TabIcon name="today" color={color} focused={focused} />,
+            tabBarIcon: ({ color, focused }) => <TabIcon name="home" color={color} focused={focused} />,
           }}
         />
       <Tabs.Screen

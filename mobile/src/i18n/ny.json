@@ -1,4 +1,7 @@
 {
+  "welcome.title": "Takulandirani ku StockSure",
+  "welcome.create": "Tsegulani shopu yanga",
+  "money.group.mobile": "Mobile Money",
   "app.name": "StockSure",
   "common.back": "Bwererani",
   "common.next": "Pitirizani",
@@ -952,7 +955,7 @@
   "products.category.all": "Magulu onse",
   "settings.profile": "Mtundu wa shopu",
 
-  "nav.today": "Lero",
+  "nav.today": "Kunyumba",
   "nav.stock": "Katundu",
   "nav.money": "Ndalama",
   "nav.sell": "Gulitsani",
