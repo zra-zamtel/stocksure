@@ -307,6 +307,28 @@ describe('IT-SYNC pull and apply', () => {
     ).toEqual({ expiry_date: '2028-01-31', batch_no: 'B12', buy_price: 1000 });
   });
 
+  it('stores an empty pulled barcode as none, so two variants without one both fit', async () => {
+    await applyPulledChange(db, {
+      entity: 'product',
+      entityId: 'prod_1',
+      operation: 'create',
+      payload: { id: 'prod_1', name: 'Sneaker', defaultBuyPrice: 1000, defaultSellPrice: 2000, createdAt: NOW, updatedAt: NOW },
+      cursor: '1',
+      clientCreatedAt: NOW,
+    });
+    for (const id of ['var_1', 'var_2']) {
+      await applyPulledChange(db, {
+        entity: 'product_variant',
+        entityId: id,
+        operation: 'create',
+        payload: { id, productId: 'prod_1', size: id, barcode: '', buyPrice: 1000, sellPrice: 2000, createdAt: NOW, updatedAt: NOW },
+        cursor: id,
+        clientCreatedAt: NOW,
+      });
+    }
+    expect(await count(db, 'product_variant', 'barcode IS NULL')).toBe(2);
+  });
+
   it('stores a pulled variant\'s attributes, and keeps them when an update leaves them out', async () => {
     await applyPulledChange(db, {
       entity: 'shop',
