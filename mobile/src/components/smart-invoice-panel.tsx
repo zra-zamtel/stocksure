@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Choice, Field, LoadingList, Pill, Row, SectionTitle } from '@/components/ui';
+import { Button, Card, Choice, Field, LoadingList, Row, SectionTitle } from '@/components/ui';
 import { useShop, useSmartInvoiceLink } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
@@ -327,11 +327,16 @@ function Step({ n, text }: { n: number; text: string }) {
   );
 }
 
+/** A count and its name. The name is plain text, not a pill, so the whole
+ * word fits in a third of the screen even with large system text. */
 function Stat({ value, label, tone }: { value: number; label: string; tone: 'success' | 'warning' | 'neutral' }) {
+  const color = tone === 'success' && value > 0 ? colors.success : tone === 'warning' && value > 0 ? colors.warning : colors.text;
   return (
     <Card style={styles.stat}>
-      <Text style={[styles.statValue, tone === 'success' && { color: colors.success }]}>{value}</Text>
-      <Pill label={label} tone={tone} />
+      <Text style={[styles.statValue, { color }]}>{value}</Text>
+      <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+        {label}
+      </Text>
     </Card>
   );
 }
@@ -349,7 +354,8 @@ const styles = themed(() => StyleSheet.create({
   stepNoText: { fontWeight: '800', color: colors.primaryInk },
   stepText: { flex: 1, fontSize: typeScale.body, color: colors.text },
   stats: { flexDirection: 'row', gap: spacing.sm },
-  stat: { flex: 1, alignItems: 'center', gap: spacing.xs },
+  stat: { flex: 1, alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm },
+  statLabel: { fontSize: typeScale.label, fontWeight: '600', color: colors.textMuted },
   statValue: { fontSize: typeScale.title, fontWeight: '800', color: colors.text },
   muted: { fontSize: typeScale.label, color: colors.textMuted },
 }));

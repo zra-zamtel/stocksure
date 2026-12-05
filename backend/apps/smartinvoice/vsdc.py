@@ -84,6 +84,16 @@ def _check_amounts(request: dict) -> str | None:
     return None
 
 
+def sandbox_sdc_id(digest):
+    """A 12-character device ID from a hex digest: SDC and nine digits."""
+    return f"SDC{int(digest[:12], 16) % 10**9:09d}"
+
+
+def sandbox_mrc_no(digest):
+    """A machine registration number from a hex digest: ten digits."""
+    return f"{int(digest[12:24], 16) % 10**10:010d}"
+
+
 class SimulatedVsdc(BaseVsdc):
     """A sandbox VSDC. Nothing leaves the server."""
 
@@ -98,8 +108,9 @@ class SimulatedVsdc(BaseVsdc):
             branch_id=branch_id,
             defaults={
                 "device_serial": device_serial,
-                "sdc_id": f"SDC-SIM-{digest[:6]}",
-                "mrc_no": f"SIM{digest[6:14]}",
+                # Plain numbers, the way a certified device's IDs read.
+                "sdc_id": sandbox_sdc_id(digest),
+                "mrc_no": sandbox_mrc_no(digest),
             },
         )
         return _answer(
