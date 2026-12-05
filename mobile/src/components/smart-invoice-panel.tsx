@@ -4,9 +4,10 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
+import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Choice, Field, Pill, Row, SectionTitle } from '@/components/ui';
-import { useShop } from '@/db/hooks';
+import { Button, Card, Choice, Field, LoadingList, Row, SectionTitle } from '@/components/ui';
+import { useShop, useSmartInvoiceLink } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
@@ -39,10 +40,14 @@ export function SmartInvoicePanel() {
   const { deviceToken, renewDeviceToken } = useAuth();
   const syncRenewing = useSyncRenewing();
   const { data: shop } = useShop();
+  // Linked on this phone before: never show the connect form for it, even offline.
+  const { data: savedLink } = useSmartInvoiceLink();
   const [status, setStatus] = useState<SmartInvoiceStatus | null>(null);
   const [tpin, setTpin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What Send now did, in a dialog: tapping it and seeing nothing change reads as broken.
+  const [result, setResult] = useState<Confirm | null>(null);
 
   const describe = useCallback(
     (cause: unknown) => {
@@ -71,10 +76,20 @@ export function SmartInvoicePanel() {
       );
       setStatus(next);
       setError(null);
+      // Connected from another phone or set up for this account: remember it
+      // here too, so the Tax tab and this screen know straight away next time.
+      if (next.connected) {
+        await saveSmartInvoiceLink(db, {
+          tpin: next.tpin,
+          sdcId: next.sdcId,
+          connectedAt: next.connectedAt,
+          simulated: next.simulated,
+        });
+      }
     } catch (cause) {
       setError(describe(cause));
     }
-  }, [deviceToken, describe, shop, withKey]);
+  }, [db, deviceToken, describe, shop, withKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,21 +142,77 @@ export function SmartInvoicePanel() {
     if (!deviceToken) return;
     setBusy(true);
     setError(null);
+    const sentBefore = status?.connected ? status.sentCount : 0;
+    const failedBefore = status?.connected ? status.failedCount : 0;
     try {
       // Up first, so the server has every sale; then send; then bring the
       // receipt numbers down.
       await syncRenewing(deviceToken);
-      if (shop) {
-        setStatus(
-          await withKey(deviceToken, (key) => sendSmartInvoiceNowOnServer({ deviceToken: key, shopId: shop.id }))
-        );
-      }
-      await syncRenewing(deviceToken);
+      if (!shop) return;
+      const next = await withKey(deviceToken, (key) =>
+        sendSmartInvoiceNowOnServer({ deviceToken: key, shopId: shop.id })
+      );
+      setStatus(next);
+      await syncRenewing(deviceToken).catch(() => undefined);
+      if (next.connected) setResult(sendResult(next, sentBefore, failedBefore));
     } catch (cause) {
-      setError(describe(cause));
+      setResult({
+        result: true,
+        title: t('si.result.failedTitle'),
+        message: describe(cause),
+        icon: 'close',
+        tone: 'danger',
+        confirmLabel: t('common.retry'),
+        keepLabel: t('common.close'),
+        onConfirm: () => void sendNow(),
+      });
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The dialog after Send now: sent, nothing new, waiting on ZRA, or refused. */
+  function sendResult(next: Connected, sentBefore: number, failedBefore: number): Confirm {
+    const sent = Math.max(0, next.sentCount - sentBefore);
+    // The same short receipt under every outcome, so the owner sees the totals.
+    const close = {
+      result: true,
+      confirmLabel: t('common.done'),
+      onConfirm: () => undefined,
+      facts: [
+        { label: t('si.stat.sent'), value: String(next.sentCount) },
+        { label: t('si.stat.waiting'), value: String(next.waitingCount) },
+        { label: t('si.device'), value: next.sdcId },
+        { label: t('si.lastSent'), value: next.lastSentAt ? formatDateTime(next.lastSentAt) : t('common.notYet') },
+      ],
+    };
+    if (next.failedCount > failedBefore || (sent === 0 && next.failedCount > 0)) {
+      return {
+        ...close,
+        title: t('si.result.refusedTitle'),
+        message: t('si.failed', { count: next.failedCount }),
+        icon: 'priority_high',
+        tone: 'warning',
+      };
+    }
+    if (next.waitingCount > 0) {
+      return {
+        ...close,
+        title: t('si.result.waitingTitle'),
+        message: next.zraOffline
+          ? t('si.result.waiting', { count: next.waitingCount })
+          : t('si.waitingHint'),
+        icon: 'cloud_off',
+        tone: 'warning',
+      };
+    }
+    return {
+      ...close,
+      title: sent > 0 ? t('si.result.sentTitle') : t('si.result.upToDateTitle'),
+      message: sent > 0 ? t('si.result.sent', { count: sent }) : t('si.result.upToDate'),
+      icon: 'check',
+      tone: 'success',
+    };
   }
 
   /** Practice only: make ZRA stop answering, or come back and take what waited. */
@@ -164,20 +235,19 @@ export function SmartInvoicePanel() {
   }
 
   const connected = status?.connected ? (status as Connected) : null;
+  // Until the server answers, show a placeholder, not the connect form: an
+  // owner who is already connected must never be asked to connect again.
+  const checking = Boolean(deviceToken) && status === null && !error;
+  const showConnectForm = Boolean(deviceToken) && !checking && (status?.connected === false || (status === null && !savedLink));
 
   return (
     <>
-      <Notice tone="warning" icon="science">
-        {t('si.practice')}
-      </Notice>
-
       {/* Smart Invoice talks to the server, so an unconnected phone reconnects
           right here; the status reloads by itself once the key is saved. */}
       {deviceToken ? null : <ConnectNotice title={t('connect.forSmartInvoice')} />}
 
       {connected ? (
         <>
-          <Notice tone="success">{t('si.connected', { name: connected.taxpayerName })}</Notice>
           <View style={styles.stats}>
             <Stat value={connected.sentCount} label={t('si.stat.sent')} tone="success" />
             <Stat value={connected.waitingCount} label={t('si.stat.waiting')} tone="warning" />
@@ -193,6 +263,7 @@ export function SmartInvoicePanel() {
 
           <SectionTitle>{t('si.details')}</SectionTitle>
           <Card>
+            <Row label={t('si.taxpayer')} value={connected.taxpayerName} />
             <Row label={t('si.tpin')} value={connected.tpin} />
             <Row label={t('si.device')} value={connected.sdcId} />
             <Row label={t('si.branch')} value={connected.branchId} />
@@ -223,7 +294,9 @@ export function SmartInvoicePanel() {
             </>
           ) : null}
         </>
-      ) : deviceToken ? (
+      ) : checking ? (
+        <LoadingList label={t('state.loading')} count={2} />
+      ) : showConnectForm ? (
         // Not connected yet: three steps, the tax number, one button. Without
         // a device key the connect card above is the only thing to do.
         <>
@@ -251,6 +324,7 @@ export function SmartInvoicePanel() {
       ) : null}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
+      <ConfirmSheet request={result} onClose={() => setResult(null)} />
     </>
   );
 }
@@ -266,11 +340,16 @@ function Step({ n, text }: { n: number; text: string }) {
   );
 }
 
+/** A count and its name. The name is plain text, not a pill, so the whole
+ * word fits in a third of the screen even with large system text. */
 function Stat({ value, label, tone }: { value: number; label: string; tone: 'success' | 'warning' | 'neutral' }) {
+  const color = tone === 'success' && value > 0 ? colors.success : tone === 'warning' && value > 0 ? colors.warning : colors.text;
   return (
     <Card style={styles.stat}>
-      <Text style={[styles.statValue, tone === 'success' && { color: colors.success }]}>{value}</Text>
-      <Pill label={label} tone={tone} />
+      <Text style={[styles.statValue, { color }]}>{value}</Text>
+      <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+        {label}
+      </Text>
     </Card>
   );
 }
@@ -288,7 +367,8 @@ const styles = themed(() => StyleSheet.create({
   stepNoText: { fontWeight: '800', color: colors.primaryInk },
   stepText: { flex: 1, fontSize: typeScale.body, color: colors.text },
   stats: { flexDirection: 'row', gap: spacing.sm },
-  stat: { flex: 1, alignItems: 'center', gap: spacing.xs },
+  stat: { flex: 1, alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.sm },
+  statLabel: { fontSize: typeScale.label, fontWeight: '600', color: colors.textMuted },
   statValue: { fontSize: typeScale.title, fontWeight: '800', color: colors.text },
   muted: { fontSize: typeScale.label, color: colors.textMuted },
 }));
