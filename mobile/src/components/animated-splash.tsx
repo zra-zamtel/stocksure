@@ -38,6 +38,8 @@ const EXIT_MS = 320;
 const NAME_SIZE = 40;
 const GAP = 8;
 const TICK = 26;
+// The S's drawing has empty margin around it; pull the name in so they read as one word.
+const NAME_PULL = -12;
 
 function readSeen() {
   try {
@@ -98,7 +100,7 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
   }, [onDone, played, ready, screen]);
 
   // At the start the S sits in the middle: half of everything that follows it.
-  const shift = (nameWidth + GAP + TICK + GAP) / 2;
+  const shift = (nameWidth + NAME_PULL + GAP + TICK + GAP) / 2;
   const sStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shift * (1 - spin.value) }, { rotate: `${spin.value * 360}deg` }],
   }));
@@ -143,7 +145,7 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
           </Svg>
         </Animated.View>
 
-        <Animated.View style={nameStyle}>
+        <Animated.View style={[{ marginLeft: NAME_PULL }, nameStyle]}>
           <Text style={styles.name} numberOfLines={1}>
             tock<Text style={{ color: MINT }}>Sure</Text>
           </Text>

@@ -387,7 +387,7 @@ export default function ReconcileScreen() {
   const undoBar = waiting ? <UndoBar message={waiting.message} onUndo={undo} /> : undefined;
 
   return (
-    <Screen title={t('nav.money')} footer={undoBar}>
+    <Screen banner title={t('nav.money')} footer={undoBar}>
       {message ? <Notice tone="success">{message}</Notice> : null}
       {actionError ? <Notice tone="error">{actionError}</Notice> : null}
 

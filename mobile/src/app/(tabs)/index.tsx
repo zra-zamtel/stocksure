@@ -16,8 +16,7 @@ import { SaveShopCard, useSaveShopCard } from '@/components/save-shop-card';
 import { PromoCarousel } from '@/components/promo-carousel';
 import { SkyBanner } from '@/components/sky-banner';
 import { Button, Icon, IconBadge, Pill, Screen, SectionTitle, Skeleton } from '@/components/ui';
-import { estimateTurnoverTax, profileForShop, todayLocal } from '@/core';
-import { taxRules } from '@/data/fake';
+import { profileForShop, todayLocal } from '@/core';
 import {
   useDayTotals,
   useExpiring,
@@ -27,7 +26,6 @@ import {
   usePendingExpenses,
   useProducts,
   useShop,
-  useTaxSnapshot,
 } from '@/db/hooks';
 import type { ProductWithStock } from '@/db/repos';
 import { useI18n } from '@/i18n';
@@ -79,8 +77,6 @@ export default function HomeScreen() {
   const managesProducts = can('products.manage');
   const saveCard = useSaveShopCard();
   const { data: pulse } = useHomePulse();
-  const seesTax = can('tax.view');
-  const { data: taxSnap } = useTaxSnapshot();
   // Items sold with no cost price would count their whole price as profit.
   const profitKnown = totals.unknownCostLines === 0;
 
@@ -163,20 +159,8 @@ export default function HomeScreen() {
       };
     }),
   ].slice(0, 4);
+  // Rotating cards: what is selling, whether the money matches, what is running low.
   const slides: Highlight[] = [];
-  if (waitingLines.length > 0) {
-    slides.push({
-      key: 'money',
-      kicker: t('home.hl.money'),
-      icon: openCount > 0 ? 'help' : 'pending_actions',
-      title: waitingLines.join(' · '),
-      sub: openCount > 0 ? t('home.hl.moneySub') : undefined,
-      cta: t('home.hl.check'),
-      tone: 'amber',
-      // With only staff claims waiting, go straight to them.
-      onPress: () => router.push(openCount > 0 ? '/reconcile' : '/expense/review'),
-    });
-  }
   if (pulse.hot) {
     const hot = pulse.hot;
     slides.push({
@@ -191,19 +175,41 @@ export default function HomeScreen() {
       onPress: () => router.push('/(tabs)/products'),
     });
   }
-  if (seesTax) {
-    const estimate = estimateTurnoverTax(taxSnap.turnover, taxRules, taxSnap.yearToDate);
+  slides.push(
+    waitingLines.length > 0
+      ? {
+          key: 'money',
+          kicker: t('home.hl.money'),
+          icon: openCount > 0 ? 'help' : 'pending_actions',
+          title: waitingLines.join(' · '),
+          sub: openCount > 0 ? t('home.hl.moneySub') : undefined,
+          cta: t('home.hl.check'),
+          tone: 'amber',
+          // With only staff claims waiting, go straight to them.
+          onPress: () => router.push(openCount > 0 ? '/reconcile' : '/expense/review'),
+        }
+      : {
+          key: 'money',
+          kicker: t('home.hl.money'),
+          icon: 'check_circle',
+          title: t('money.phone.allMatched'),
+          cta: t('home.hl.check'),
+          tone: 'green',
+          onPress: () => router.push('/reconcile'),
+        },
+  );
+  if (watch.length > 0) {
+    const first = watch[0];
     slides.push({
-      key: 'tax',
-      kicker: t('tax.title'),
-      icon: 'account_balance',
-      title: taxSnap.period?.paid
-        ? t('home.hl.taxPaid')
-        : t('home.hl.taxDue', { amount: formatKwacha(estimate.estimatedTax) }),
-      sub: taxSnap.period ? t('tax.by', { date: formatDay(taxSnap.period.dueOn) }) : t('tax.noDate'),
-      cta: t('home.hl.openTax'),
-      tone: 'green',
-      onPress: () => router.push('/(tabs)/tax'),
+      key: 'stock',
+      kicker: t('home.hl.stock'),
+      icon: 'inventory_2',
+      title: first.label,
+      sub: first.status,
+      cta: first.cta,
+      tone: first.tone === 'danger' ? 'red' : 'amber',
+      art: photoOf(first.productId, first.label, 88),
+      onPress: first.onPress,
     });
   }
 
