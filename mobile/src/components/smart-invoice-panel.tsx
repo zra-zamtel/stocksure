@@ -6,8 +6,8 @@ import { useAuth } from '@/auth/session';
 import { Notice } from '@/components/auth';
 import { ConfirmSheet, type Confirm } from '@/components/confirm-sheet';
 import { ConnectNotice } from '@/components/connect-device';
-import { Button, Card, Choice, Field, Pill, Row, SectionTitle } from '@/components/ui';
-import { useShop } from '@/db/hooks';
+import { Button, Card, Choice, Field, LoadingList, Pill, Row, SectionTitle } from '@/components/ui';
+import { useShop, useSmartInvoiceLink } from '@/db/hooks';
 import { saveSmartInvoiceLink } from '@/db/repos';
 import { useSyncRenewing } from '@/db/use-sync';
 import { useI18n } from '@/i18n';
@@ -40,6 +40,8 @@ export function SmartInvoicePanel() {
   const { deviceToken, renewDeviceToken } = useAuth();
   const syncRenewing = useSyncRenewing();
   const { data: shop } = useShop();
+  // Linked on this phone before: never show the connect form for it, even offline.
+  const { data: savedLink } = useSmartInvoiceLink();
   const [status, setStatus] = useState<SmartInvoiceStatus | null>(null);
   const [tpin, setTpin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,10 +76,20 @@ export function SmartInvoicePanel() {
       );
       setStatus(next);
       setError(null);
+      // Connected from another phone or set up for this account: remember it
+      // here too, so the Tax tab and this screen know straight away next time.
+      if (next.connected) {
+        await saveSmartInvoiceLink(db, {
+          tpin: next.tpin,
+          sdcId: next.sdcId,
+          connectedAt: next.connectedAt,
+          simulated: next.simulated,
+        });
+      }
     } catch (cause) {
       setError(describe(cause));
     }
-  }, [deviceToken, describe, shop, withKey]);
+  }, [db, deviceToken, describe, shop, withKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -210,6 +222,10 @@ export function SmartInvoicePanel() {
   }
 
   const connected = status?.connected ? (status as Connected) : null;
+  // Until the server answers, show a placeholder, not the connect form: an
+  // owner who is already connected must never be asked to connect again.
+  const checking = Boolean(deviceToken) && status === null && !error;
+  const showConnectForm = Boolean(deviceToken) && !checking && (status?.connected === false || (status === null && !savedLink));
 
   return (
     <>
@@ -265,7 +281,9 @@ export function SmartInvoicePanel() {
             </>
           ) : null}
         </>
-      ) : deviceToken ? (
+      ) : checking ? (
+        <LoadingList label={t('state.loading')} count={2} />
+      ) : showConnectForm ? (
         // Not connected yet: three steps, the tax number, one button. Without
         // a device key the connect card above is the only thing to do.
         <>
