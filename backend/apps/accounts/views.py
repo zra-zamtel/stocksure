@@ -802,7 +802,10 @@ class ConfirmPasswordResetView(APIView):
 
 def _close_sign_in(user: User) -> None:
     """No way back in: no password, no live refresh token, no USSD PIN."""
-    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+    from rest_framework_simplejwt.token_blacklist.models import (
+        BlacklistedToken,
+        OutstandingToken,
+    )
 
     from apps.ussd.models import UssdPin
 
