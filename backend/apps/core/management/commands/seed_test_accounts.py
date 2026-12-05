@@ -25,7 +25,7 @@ from apps.accounts.models import User
 from apps.accounts.views import create_mobile_owner
 from apps.shops.models import Shop as LegacyShop
 from apps.sync import services as sync
-from apps.sync.models import SyncChange
+from apps.sync.models import Sale, Shop, SyncChange
 
 # email, phone, owner name, shop name, town, TPIN ("" = none), months of history (0 = no shop)
 ACCOUNTS = [
@@ -53,22 +53,30 @@ class Command(BaseCommand):
                 User.objects.filter(phone__in=phones).delete()
             self.stdout.write("Removed the earlier test accounts.")
 
+        # Each step is skipped when it is already there, so a run that stopped
+        # halfway (the database connection dropped) finishes when run again.
         for email, phone, name, shop_name, town, tpin, months in ACCOUNTS:
-            if User.objects.filter(phone=phone).exists() or User.objects.filter(email=email).exists():
-                self.stdout.write(f"  {email}: already there (use --reset to rebuild)")
-                continue
-            with transaction.atomic():
-                owner = create_mobile_owner(
-                    phone=phone, password=password, name=name, email=email,
-                    client_id=None, email_verified=True,
-                )
-                if months:
-                    shop = self._shop(owner, shop_name, town, tpin)
+            owner = User.objects.filter(phone=phone).first()
+            if owner is None:
+                if User.objects.filter(email=email).exists():
+                    self.stdout.write(self.style.WARNING(f"  {email}: taken by another account, skipped"))
+                    continue
+                with transaction.atomic():
+                    owner = create_mobile_owner(
+                        phone=phone, password=password, name=name, email=email,
+                        client_id=None, email_verified=True,
+                    )
             if months:
-                call_command(
-                    "seed_trading_history", shop=shop.id, months=months,
-                    id_prefix=f"t{phone[-3:]}-", stdout=self.stdout,
-                )
+                shop = Shop.objects.filter(id=f"test-shop-{phone}").first()
+                if shop is None:
+                    with transaction.atomic():
+                        shop = self._shop(owner, shop_name, town, tpin)
+                prefix = f"t{phone[-3:]}-"
+                if not Sale.objects.filter(shop=shop, id__startswith=prefix).exists():
+                    call_command(
+                        "seed_trading_history", shop=shop.id, months=months,
+                        id_prefix=prefix, stdout=self.stdout,
+                    )
             what = "no shop yet: starts at setup" if not months else (
                 f"{shop_name}, {months} months of sales, " + ("TPIN set" if tpin else "no TPIN")
             )

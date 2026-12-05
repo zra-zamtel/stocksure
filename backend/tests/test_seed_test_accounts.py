@@ -6,7 +6,11 @@ from django.test import TestCase
 
 from apps.accounts.models import User
 from apps.core.management.commands.seed_test_accounts import ACCOUNTS
+from apps.shops.models import Shop as LegacyShop
 from apps.sync.models import Sale, Shop
+from apps.trading_record.management.commands.seed_trading_history import (
+    Command as SeedHistory,
+)
 
 from .test_sync import auth
 
@@ -38,6 +42,19 @@ class SeedTestAccountsTests(TestCase):
     def test_the_new_shop_account_has_nothing_to_restore(self):
         owner = User.objects.get(email="new.shop@stocksure.test")
         self.assertFalse(Sale.objects.filter(shop__owner=owner).exists())
+
+    def test_a_run_that_stopped_halfway_finishes_when_run_again(self):
+        # As the dropped connection left it: no.tpin has its shop but its history
+        # rolled back, and new.shop was never made.
+        owner = User.objects.get(email="no.tpin@stocksure.test")
+        history = SeedHistory()
+        history.prefix = "t112-"
+        history._reset(Shop.objects.get(owner=owner))
+        LegacyShop.objects.filter(owner__email="new.shop@stocksure.test").delete()
+        User.objects.get(email="new.shop@stocksure.test").delete()
+        call_command("seed_test_accounts", password=PASSWORD, stdout=StringIO())
+        self.assertTrue(Sale.objects.filter(shop__owner=owner).exists())
+        self.assertTrue(User.objects.filter(email="new.shop@stocksure.test").exists())
 
     def test_refuses_without_a_password(self):
         with self.assertRaises(CommandError):
