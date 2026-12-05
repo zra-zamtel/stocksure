@@ -1,3 +1,4 @@
+import { PageBanner } from '@/components/page-banner';
 import { createContext, memo, useContext, useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useRouter } from 'expo-router';
 import { goBack } from '../lib/go-back';
@@ -45,6 +46,8 @@ type ScreenProps = {
   footer?: ReactNode;
   /** One small action beside the title, such as the settings gear. */
   action?: ReactNode;
+  /** Draw the title as the slim sky greeting card (the main tabs). */
+  banner?: boolean;
   /** A visible "Back" above the title, for pushed screens without their own close button. */
   back?: boolean;
   /** Optional custom back action, e.g. to close an inline sub-form instead of popping the route. */
@@ -178,7 +181,7 @@ function useKeyboardVisible(): boolean {
 export type FloatingAction = { icon: AndroidSymbol; label: string; onPress: () => void };
 export const FloatingActionContext = createContext<FloatingAction | null>(null);
 
-export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, onBack, offBar = false, toast }: ScreenProps) {
+export function Screen({ title, eyebrow, subtitle, children, scroll = true, footer, action, back = false, onBack, offBar = false, toast, banner = false }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Inside the tabs the bar floats over the screen with no background of its
   // own; this screen draws the fade behind it. Elsewhere this is 0.
@@ -224,7 +227,9 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
           <Text style={styles.backLabel}>{t('common.back')}</Text>
         </Pressable>
       ) : null}
-      {title || action ? (
+      {banner && title ? (
+        <PageBanner title={title} subtitle={subtitle} action={action} />
+      ) : title || action ? (
         <View style={styles.titleRow}>
           {title ? (
             <View style={styles.titleText}>
@@ -237,7 +242,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
           {action}
         </View>
       ) : null}
-      {subtitle ? <Text style={styles.screenSubtitle}>{subtitle}</Text> : null}
+      {subtitle && !(banner && title) ? <Text style={styles.screenSubtitle}>{subtitle}</Text> : null}
       {children}
     </View>
   );
@@ -310,7 +315,7 @@ export function Screen({ title, eyebrow, subtitle, children, scroll = true, foot
 }
 
 /** The Material Symbols font, loaded once at start-up in the root layout. */
-export const ICON_FONT = 'MaterialSymbols_400Regular';
+export const ICON_FONT = 'MaterialSymbols_300Light';
 const GLYPHS = MATERIAL_SYMBOLS as Record<string, number>;
 
 /**

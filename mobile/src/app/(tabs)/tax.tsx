@@ -58,6 +58,7 @@ export default function TaxScreen() {
 
   return (
     <Screen
+      banner
       title={t('tax.title')}
       subtitle={period ? `${formatDay(period.startsOn)} – ${formatDay(period.endsOn)}` : undefined}
       footer={

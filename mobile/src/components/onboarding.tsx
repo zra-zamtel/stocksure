@@ -198,11 +198,12 @@ export function OptionGrid({ children }: { children: ReactNode }) {
 }
 
 /** The StockSure mark beside the name, for the top of welcome and sign-in screens. */
-export function Logo({ size = 44 }: { size?: number }) {
+export function Logo({ size = 44, align = 'center' }: { size?: number; align?: 'center' | 'start' }) {
   return (
-    <View style={styles.logo} accessible accessibilityRole="image" accessibilityLabel="StockSure">
+    <View style={[styles.logo, align === 'start' && styles.logoStart]} accessible accessibilityRole="image" accessibilityLabel="StockSure">
       <BrandMark size={size} />
-      <Wordmark size={size * 0.62} />
+      {/* The mark is the S, so the name carries on with "tock". */}
+      <Wordmark size={size * 0.62} dropS style={{ marginLeft: -size * 0.2 }} />
     </View>
   );
 }
@@ -281,5 +282,6 @@ const styles = themed(() => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logo: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: spacing.sm },
+  logo: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 0 },
+  logoStart: { alignSelf: 'flex-start' },
 }));

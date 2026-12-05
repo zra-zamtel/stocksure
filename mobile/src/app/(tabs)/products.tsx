@@ -149,6 +149,7 @@ export default function ProductsScreen() {
 
   return (
     <Screen
+      banner
       title={t('products.title')}
       action={
         managesProducts && shop?.usesBarcodes ? (

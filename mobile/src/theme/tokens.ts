@@ -10,50 +10,50 @@ import Storage from 'expo-sqlite/kv-store';
 // wrapped in `themed()` so they are rebuilt for it.
 
 const light = {
-  // Brand: Charcoal, Sand and Electric Blue on warm paper.
-  bg: '#F5F0E6', // paper
-  surface: '#FBF8F2', // cards sit a shade lighter than the paper
-  surfaceAlt: '#EDE5D6',
-  border: '#D8CBB3', // sand
-  text: '#1E1E1C', // charcoal
-  textMuted: '#6B655B',
-  primary: '#2F6BFF', // electric blue, for fills (white text on it is 4.5:1)
-  primaryInk: '#2559D9', // blue for text and icons on paper (5.3:1)
-  primarySoft: '#E4ECFF',
+  // Brand: deep blue, clean white and fresh green on a cool, pale page.
+  bg: '#F8F6F1', // warm white page
+  surface: '#FFFEFB', // cards a shade lighter than the page
+  surfaceAlt: '#EFEBE3',
+  border: '#E4DED2',
+  text: '#0F1B2D', // ink
+  textMuted: '#5B6B80', // 5.2:1 on white
+  primary: '#1F5FE0', // blue for fills (white text on it is 5.6:1)
+  primaryInk: '#1A4FC0', // blue for text and icons on white (7.0:1)
+  primarySoft: '#E6EEFD',
   primaryText: '#FFFFFF',
-  charcoal: '#1E1E1C',
-  sand: '#D8CBB3',
-  // Status roles, the same everywhere: emerald = healthy (stock fine, tax put
-  // aside), amber = waiting on you (a day to close, a question), coral red =
+  charcoal: '#0F1B2D',
+  sand: '#E4DED2',
+  // Status roles, the same everywhere: green = healthy (stock fine, tax put
+  // aside), amber = waiting on you (a day to close, a question), red =
   // a problem (low or out of stock, cash below zero, a sync error).
-  danger: '#B83A2E', // coral red, 5.4:1 on surface
+  danger: '#C0392B', // 5.3:1 on white
   dangerSoft: '#FCE9E6',
   warning: '#8A5A00', // amber ink for text; for a badge use warningFill
   warningSoft: '#FFF4DA',
-  // A solid amber badge, with charcoal on it (9.0:1).
+  // A solid amber badge, with ink on it (9.0:1).
   warningFill: '#F2B33D',
-  onWarningFill: '#1E1E1C',
-  success: '#0F7A52', // emerald, 5.0:1 on surface
+  onWarningFill: '#0F1B2D',
+  success: '#0F7A52', // green, 5.4:1 on white
   successSoft: '#E2F4EC',
   info: '#0B4A8F',
   infoSoft: '#E7F0FB',
-  // The one dark surface: the hero card that answers "how is today going?".
-  ink: '#1E1E1C',
-  onInk: '#FBF8F2',
-  onInkMuted: '#B9B2A5', // 8.4:1 on ink
-  inkLine: '#3A3935',
-  successOnInk: '#6FD39A',
-  blueOnInk: '#8FB1FF',
-  // Android press ripple, a faint charcoal so it reads on paper and on cards.
-  ripple: 'rgba(30, 30, 28, 0.08)',
+  // The one deep surface: the card that answers "how is today going?".
+  ink: '#0E2C5E',
+  onInk: '#FFFFFF',
+  onInkMuted: '#B8C7E0', // 8.6:1 on ink
+  inkLine: '#27457D',
+  successOnInk: '#6FE0A8',
+  blueOnInk: '#9CC0FF',
+  // Android press ripple, a faint ink so it reads on white and on the page.
+  ripple: 'rgba(15, 27, 45, 0.08)',
   // A red button's fill; `danger` is tuned for text and icons.
   dangerFill: '#B3261E',
   // The opposite of the page, for a selected segment or chip: a fill and the
   // text on it. `charcoal` is brand ink (it flips), so never put text on it.
-  inverse: '#1E1E1C',
+  inverse: '#0F1B2D',
   onInverse: '#FFFFFF',
   // Dims the page behind a sheet.
-  scrim: 'rgba(20, 19, 18, 0.45)',
+  scrim: 'rgba(10, 15, 22, 0.45)',
   // A pale disc behind an icon on a blue fill.
   onPrimaryTint: 'rgba(255, 255, 255, 0.18)',
 };
@@ -61,40 +61,40 @@ const light = {
 export type Palette = { [K in keyof typeof light]: string };
 
 const dark: Palette = {
-  // Warm charcoal paper, cards a step lighter, sand turned to a dim rule.
-  bg: '#141312',
-  surface: '#1D1C1A',
-  surfaceAlt: '#292724',
-  border: '#3B3833',
-  text: '#F2EDE3', // 14.6:1 on surface
-  textMuted: '#ABA396', // 6.8:1 on surface
+  // Deep navy page, cards a step lighter, the border a dim blue rule.
+  bg: '#0A0F16',
+  surface: '#121A26',
+  surfaceAlt: '#1A2433',
+  border: '#25324A',
+  text: '#EAF0F8',
+  textMuted: '#9AA9BF', // 6.9:1 on surface
   primary: '#2A63F5', // fills; white on it is 5.0:1
   primaryInk: '#8FB1FF', // blue text and icons, 8.0:1 on surface
-  primarySoft: '#1B2540',
+  primarySoft: '#16264A',
   primaryText: '#FFFFFF',
-  charcoal: '#F2EDE3', // the brand ink flips to paper so the mark still reads
-  sand: '#3B3833',
+  charcoal: '#EAF0F8', // the brand ink flips to light so the mark still reads
+  sand: '#25324A',
   danger: '#FF8F7F',
   dangerSoft: '#3A1D1A',
   warning: '#F0C063',
   warningSoft: '#33280F',
   warningFill: '#F0B429',
-  onWarningFill: '#141312',
+  onWarningFill: '#0A0F16',
   success: '#5FD4A6',
   successSoft: '#123026',
   info: '#94BCF2',
   infoSoft: '#172536',
-  // The hero card stays the darkest-feeling surface by lifting it, not sinking it.
-  ink: '#262420',
-  onInk: '#FBF8F2',
-  onInkMuted: '#B9B2A5',
-  inkLine: '#3B3833',
-  successOnInk: '#6FD39A',
-  blueOnInk: '#8FB1FF',
+  // The deep card stays the strongest surface by lifting it, not sinking it.
+  ink: '#142748',
+  onInk: '#FFFFFF',
+  onInkMuted: '#B8C7E0',
+  inkLine: '#27457D',
+  successOnInk: '#6FE0A8',
+  blueOnInk: '#9CC0FF',
   ripple: 'rgba(255, 255, 255, 0.10)',
   dangerFill: '#D93A33', // white on it is 4.6:1
-  inverse: '#F2EDE3',
-  onInverse: '#141312', // 15.9:1 on inverse
+  inverse: '#EAF0F8',
+  onInverse: '#0A0F16', // 16:1 on inverse
   scrim: 'rgba(0, 0, 0, 0.6)',
   onPrimaryTint: 'rgba(255, 255, 255, 0.18)',
 };
@@ -112,22 +112,22 @@ type ChartTokens = {
 // surface. Categorical slots are handed out in this fixed order, never cycled;
 // the lighter blue is the "everything else" step beside the highlighted bar.
 const chartLight: ChartTokens = {
-  accent: '#2F6BFF',
+  accent: '#1F5FE0',
   muted: '#6DA7EC',
-  grid: '#E6DFD1',
-  axis: '#C9BCA4',
-  series: ['#2F6BFF', '#EB6834', '#1BAF7A', '#EDA100', '#E87BA4'],
+  grid: '#ECE7DC',
+  axis: '#D3CBBB',
+  series: ['#1F5FE0', '#EB6834', '#1BAF7A', '#EDA100', '#E87BA4'],
   /** Ink for a label printed inside a series fill, by slot. */
-  seriesInk: ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#1E1E1C', '#FFFFFF'],
+  seriesInk: ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#0F1B2D', '#FFFFFF'],
 };
 
 const chartDark: ChartTokens = {
   accent: '#4F82FF',
   muted: '#3F5F99',
-  grid: '#2E2B27',
-  axis: '#4A463F',
+  grid: '#222D3F',
+  axis: '#3B4960',
   series: ['#4F82FF', '#F07A4A', '#2FC28B', '#F0B429', '#EE8FB3'],
-  seriesInk: ['#141312', '#1E1E1C', '#1E1E1C', '#1E1E1C', '#1E1E1C'],
+  seriesInk: ['#0A0F16', '#0F1B2D', '#0F1B2D', '#0F1B2D', '#0F1B2D'],
 };
 
 /**
@@ -163,9 +163,9 @@ const PREFERENCE_KEY = 'stocksure.theme';
 function readPreference(): ThemePreference {
   try {
     const value = Storage.getItemSync(PREFERENCE_KEY);
-    return value === 'light' || value === 'dark' ? value : 'system';
+    return value === 'light' || value === 'dark' || value === 'system' ? value : 'light';
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 
@@ -209,8 +209,7 @@ export function themePreference(): ThemePreference {
 export function setThemePreference(next: ThemePreference) {
   preference = next;
   try {
-    if (next === 'system') Storage.removeItemSync(PREFERENCE_KEY);
-    else Storage.setItemSync(PREFERENCE_KEY, next);
+    Storage.setItemSync(PREFERENCE_KEY, next);
   } catch {
     // The choice still applies for this run.
   }
@@ -266,14 +265,14 @@ export function themed<T extends object>(factory: () => T): T {
 // Swiss-style depth: one soft, low shadow for raised cards; nothing floats higher.
 export const elevation = {
   card: {
-    shadowColor: '#3B2F1A',
+    shadowColor: '#0F1B2D',
     shadowOpacity: 0.06,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
   raised: {
-    shadowColor: '#3B2F1A',
+    shadowColor: '#0F1B2D',
     shadowOpacity: 0.12,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },

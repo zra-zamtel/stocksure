@@ -53,7 +53,7 @@
         "expo-font",
         {
           "fonts": [
-            "node_modules/@expo-google-fonts/material-symbols/400Regular/MaterialSymbols_400Regular.ttf",
+            "node_modules/@expo-google-fonts/material-symbols/300Light/MaterialSymbols_300Light.ttf",
             "node_modules/@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf"
           ]
         }

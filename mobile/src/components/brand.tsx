@@ -16,7 +16,7 @@ export const MARK_DOT = { cx: 20, cy: 72, r: 7 } as const;
 export function BrandMark({
   size = 72,
   ink = colors.charcoal,
-  accent = colors.primary,
+  accent = colors.success,
 }: {
   size?: number;
   ink?: string;
@@ -31,7 +31,7 @@ export function BrandMark({
 }
 
 /** "StockSure" with "Sure" in blue. Falls back to the system bold if the font is not loaded. */
-export function Wordmark({ size = 32, style }: { size?: number; style?: StyleProp<TextStyle> }) {
+export function Wordmark({ size = 32, style, dropS = false }: { size?: number; style?: StyleProp<TextStyle>; dropS?: boolean }) {
   return (
     <Text
       numberOfLines={1}
@@ -39,7 +39,8 @@ export function Wordmark({ size = 32, style }: { size?: number; style?: StylePro
       accessibilityRole="header"
       accessibilityLabel="StockSure"
     >
-      Stock<Text style={styles.sure}>Sure</Text>
+      {dropS ? 'tock' : 'Stock'}
+      <Text style={styles.sure}>Sure</Text>
     </Text>
   );
 }
@@ -48,5 +49,5 @@ export const WORDMARK_FONT = 'SpaceGrotesk_700Bold';
 
 const styles = themed(() => StyleSheet.create({
   word: { fontFamily: WORDMARK_FONT, color: colors.charcoal },
-  sure: { color: colors.primaryInk },
+  sure: { color: colors.success },
 }));
