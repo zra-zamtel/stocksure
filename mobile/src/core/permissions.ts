@@ -90,6 +90,7 @@ export const SCREEN_PERMISSIONS = {
   tradingRecord: 'money.insights',
   paymentMessage: 'reconcile.resolve',
   productNew: 'products.manage',
+  productEdit: 'products.manage',
   productDetail: 'products.manage',
   scan: 'products.manage',
   saleNew: 'sales.record',

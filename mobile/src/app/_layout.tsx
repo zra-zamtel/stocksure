@@ -283,6 +283,10 @@ function RootNavigator() {
         <Stack.Screen name="product/[id]" />
       </Stack.Protected>
 
+      <Stack.Protected redirectTo={gate} guard={signedIn && canAccessScreen(user?.role, 'productEdit')}>
+        <Stack.Screen name="product/edit/[id]" />
+      </Stack.Protected>
+
       <Stack.Protected redirectTo={gate} guard={signedIn && canAccessScreen(user?.role, 'scan')}>
         <Stack.Screen name="scan" />
       </Stack.Protected>

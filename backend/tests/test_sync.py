@@ -660,6 +660,29 @@ class SyncTestCase(SyncBase):
         product = Product.objects.get(id="prod_1")
         self.assertEqual((product.name, product.default_sell_price, product.unit, product.sale_warning), ("Sneaker", 50000, "bottle", "18+"))
 
+    def test_archiving_a_product_keeps_it_and_its_fields(self):
+        self.push(
+            [
+                self.change("q_shop", "shop", "shop_1", shop_payload()),
+                self.change("q_product", "product", "prod_1", product_payload()),
+            ]
+        )
+        response = self.push(
+            [
+                self.change(
+                    "q_archive",
+                    "product",
+                    "prod_1",
+                    {"id": "prod_1", "archivedAt": NOW, "updatedAt": NOW},
+                    operation="update",
+                )
+            ]
+        )
+        self.assertEqual(response.json()["rejected"], [])
+        product = Product.objects.get(id="prod_1")
+        self.assertIsNotNone(product.archived_at)
+        self.assertEqual(product.name, "Sneaker")
+
     def test_an_impossible_expiry_date_is_rejected(self):
         self.push_schema()
         response = self.push(

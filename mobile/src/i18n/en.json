@@ -1627,5 +1627,16 @@
   "practicePrompt.question": "Pay {amount} to {payee}?",
   "practicePrompt.approve": "Approve",
   "practicePrompt.decline": "Decline",
-  "practicePrompt.theShop": "the shop"
+  "practicePrompt.theShop": "the shop",
+  "products.edit": "Edit product",
+  "product.edit.title": "Edit product",
+  "product.edit.prices": "Prices",
+  "product.edit.lowStock": "Warn me when stock is at",
+  "product.edit.priceNote": "New prices apply from the next sale. Past sales keep the price they were sold at. To add stock, use Restock.",
+  "product.remove.button": "Remove product",
+  "product.remove.title": "Remove {name}?",
+  "product.remove.message": "It leaves your product list and Sell. Past sales and receipts keep it.",
+  "product.remove.messageStock": "{count} still in stock will leave your stock count. Past sales and receipts keep it.",
+  "product.remove.confirm": "Remove",
+  "product.remove.keep": "Keep it"
 }

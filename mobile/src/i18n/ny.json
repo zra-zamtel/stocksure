@@ -1610,5 +1610,16 @@
   "practicePrompt.question": "Lipirani {amount} kwa {payee}?",
   "practicePrompt.approve": "Vomerezani",
   "practicePrompt.decline": "Kanani",
-  "practicePrompt.theShop": "shopu"
+  "practicePrompt.theShop": "shopu",
+  "products.edit": "Sinthani katundu",
+  "product.edit.title": "Sinthani katundu",
+  "product.edit.prices": "Mitengo",
+  "product.edit.lowStock": "Mundidziwitse katundu akafika",
+  "product.edit.priceNote": "Mitengo yatsopano iyamba pa malonda otsatira. Malonda akale amasunga mtengo umene anagulitsidwa. Kuti muonjeze katundu, dinani Onjezani katundu.",
+  "product.remove.button": "Chotsani katundu",
+  "product.remove.title": "Muchotse {name}?",
+  "product.remove.message": "Chidzachoka pa mndandanda wa katundu ndi pa Gulitsani. Malonda akale ndi malisiti zimasunga.",
+  "product.remove.messageStock": "{count} amene alipo adzachoka pa chiwerengero cha katundu. Malonda akale ndi malisiti zimasunga.",
+  "product.remove.confirm": "Chotsani",
+  "product.remove.keep": "Sungani"
 }
